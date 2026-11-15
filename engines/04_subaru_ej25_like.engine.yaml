@@ -63,9 +63,12 @@ engine:
       - { rpm: 5200, advance_deg: 20 }
       - { rpm: 6800, advance_deg: 18 }
   # Effective high-boost pent-roof tumble. This is a flame-speed calibration,
-  # not an output multiplier.
+  # not an output multiplier. 1.68, not 1.50, since the flame's residual
+  # dilution follows Poulos and Heywood (2026-11-15): it keeps the burn rate
+  # at the rated-power point, 6,000 rpm, where this engine's residual is
+  # 9.4 % (6.6 % at 4,000).
   combustion_calibration:
-    chamber_turbulence_intensity_ratio: 1.50
+    chamber_turbulence_intensity_ratio: 1.68
   uses:
     injection: sequential_port
     camshafts: turbo_street

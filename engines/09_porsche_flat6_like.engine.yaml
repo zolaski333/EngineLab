@@ -45,8 +45,12 @@ engine:
       - { rpm: 7400, advance_deg: 26.5 }
   # Effective air-cooled chamber closure, anchored to the type-964 Carrera 2
   # with the same displacement, bore/stroke and 11.3:1 compression ratio.
+  # 0.50, not 0.55, since the flame's residual dilution follows Poulos and
+  # Heywood (2026-11-15): this engine's 1.7 % residual is the catalogue's
+  # lowest, so the re-anchored turbulence constant sped it up the most; 0.50
+  # keeps its burn rate at the rated point.
   combustion_calibration:
-    chamber_turbulence_intensity_ratio: 0.55
+    chamber_turbulence_intensity_ratio: 0.50
   uses:
     injection: sequential_port
     camshafts: aircooled_flat6

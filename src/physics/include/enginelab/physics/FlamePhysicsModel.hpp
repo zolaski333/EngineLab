@@ -55,6 +55,11 @@ public:
                                                       double equivalenceRatio,
                                                       double temperatureK,
                                                       double pressurePa) noexcept;
+    /** The laminar speed's residual dilution: Poulos and Heywood's
+     * (1 - 4.062 f + 4.706 f^2) on Heywood's residual fraction f, converted
+     * from the products-only `burnedProductFraction` the cell carries. */
+    [[nodiscard]] static double residualDilutionFactor(const FuelConfig& fuel,
+                                                       double burnedProductFraction) noexcept;
     [[nodiscard]] static double turbulentFlameSpeedMps(const FuelConfig& fuel,
                                                         const FlameConditions& conditions) noexcept;
     [[nodiscard]] static double combustionEfficiency(const FlameConditions& conditions) noexcept;

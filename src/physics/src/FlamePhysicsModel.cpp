@@ -26,27 +26,49 @@ double FlamePhysicsModel::laminarFlameSpeedMps(const FuelConfig& fuel,
         * std::pow(pressureRatio, beta) * fuelCalibration, 0.01, 8.0);
 }
 
+double FlamePhysicsModel::residualDilutionFactor(const FuelConfig& fuel,
+                                                 double burnedProductFraction) noexcept {
+    // The cell's burned fraction counts combustion products alone; the
+    // nitrogen that came with their oxygen stays in the inert species. A
+    // stoichiometric exhaust is P product moles against P + 3.7619 O, so
+    // Heywood's residual fraction is that ratio times the products' share
+    // (x3.766 for gasoline).
+    const auto products = std::max(1.0e-6, fuel.productMolesPerFuelMole);
+    const auto oxygen = std::max(0.0, fuel.oxygenMolesPerFuelMole);
+    const auto residual = std::clamp(burnedProductFraction, 0.0, 1.0)
+        * (products + 3.7619 * oxygen) / products;
+    // Poulos and Heywood (SAE 830334, eq. 25), from Rhodes and Keck's
+    // indolene data: S_L x (1 - 4.062 f + 4.706 f^2). The quadratic turns
+    // up past its minimum (0.124 at f 0.43), where it describes nothing.
+    const auto f = std::clamp(residual, 0.0, 0.43);
+    return 1.0 - 4.062 * f + 4.706 * f * f;
+}
+
 double FlamePhysicsModel::turbulentFlameSpeedMps(const FuelConfig& fuel,
                                                   const FlameConditions& conditions) noexcept {
     const auto laminar = laminarFlameSpeedMps(fuel, conditions.equivalenceRatio,
                                                conditions.temperatureK, conditions.pressurePa);
-    // The load term slows a throttled flame; it stops at a full cylinder.
-    // Turbulence intensity follows the piston, not the intake pressure, so
-    // boost does not stir the charge harder: letting the term run to a load
-    // of 1.5 burned a boosted charge up to 36 % faster than the same engine
-    // unboosted, and the earlier, higher peak pressure knocked.
+    // Turbulence intensity follows the piston, not the intake pressure
+    // (Tabaczynski, SAE 770647): neither a throttle nor boost changes how
+    // hard the charge is stirred. A throttled flame is slow because its
+    // charge holds more residual (Hires, Tabaczynski and Novak), which the
+    // dilution below carries; a load term on top of it counted that twice.
     const auto turbulence = std::max(0.0, conditions.meanPistonSpeedMps)
         * std::clamp(conditions.chamberTurbulenceIntensityRatio, 0.1, 4.0)
-        * std::clamp(fuel.turbulenceFlameSpeedGain, 0.0, 8.0)
-        * (0.28 + 0.72 * std::clamp(conditions.load, 0.0, 1.0));
-    const auto dilutionAttenuation = std::clamp(1.0 - conditions.residualDilutionSensitivity
-        * std::clamp(conditions.burnedGasFraction, 0.0, 0.85), 0.25, 1.0);
+        * std::clamp(fuel.turbulenceFlameSpeedGain, 0.0, 8.0);
+    // Residual gas dilutes the laminar speed (Poulos and Heywood). The
+    // turbulent front feels it as S_L^(2/3): Hires, Tabaczynski and Novak
+    // (SAE 780232, eqs. 19, 30, 33) burn an entrained eddy in lambda/S_L,
+    // so the burn rate goes as (u' S_L)^(2/3) L^(1/3) / nu^(1/3).
+    const auto laminarDilution = residualDilutionFactor(fuel,
+        conditions.burnedGasFraction);
+    const auto turbulentDilution = std::cbrt(laminarDilution * laminarDilution);
     // In a running SI engine the integral turbulent flame speed scales with
     // turbulence intensity (u'), not with sqrt(u'/S_L).  The previous square-
     // root closure limited high-speed flames to a few m/s and left most fuel
     // unburned at EVO. The coefficient represents the fraction of the bulk
     // piston-driven turbulence effective at wrinkling the flame front.
-    const auto turbulentContribution = turbulence * 1.12;
+    const auto turbulentContribution = turbulence * 1.29;
     // Dilution must attenuate the laminar component too.  Using S_L as the
     // lower clamp silently cancelled the residual-gas term at low turbulence.
     //
@@ -65,7 +87,7 @@ double FlamePhysicsModel::turbulentFlameSpeedMps(const FuelConfig& fuel,
         * std::clamp(conditions.temperatureK, 250.0, 3'500.0));
     const auto maximumFlameSpeedMps =
         maximumDeflagrationMach * acousticSpeedMps;
-    return std::clamp((laminar + turbulentContribution) * dilutionAttenuation,
+    return std::clamp(laminar * laminarDilution + turbulentContribution * turbulentDilution,
                       laminar * 0.25, maximumFlameSpeedMps);
 }
 
