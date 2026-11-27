@@ -82,6 +82,11 @@ EngineConfig makeEngine(std::string name, EngineLayout layout, std::uint32_t cou
     config.camshafts = cams;
     config.intake.plenumVolumeLitres = config.plenumVolumeLitres;
     config.intake.throttleDiameterMm = config.throttleDiameterMm;
+    // Idle air per litre, as the engine designer sizes it: the 12 mm2 field
+    // default left the 5.0 L V8 idling at 473 rpm for 720, and on the sourced
+    // dilution law (issue #9) it no longer started.
+    const auto litres = static_cast<double>(count) * 0.25 * std::numbers::pi * bore * bore * stroke * 1.0e-6;
+    config.intake.idleBypassAreaMm2 = 12.0 * litres;
     config.ignition.revLimitRpm = redline;
     config.cylinders.reserve(count);
     const auto spacing = 720.0 / static_cast<double>(count);
@@ -210,6 +215,8 @@ EngineConfig makeDefaultRadialFive() {
     config.coolingEfficiency = 2.6;
     config.plenumVolumeLitres = 6.4;
     config.throttleDiameterMm = 82.0;
+    // Idle air per litre, as makeEngine() and the designer size it (6.5 L).
+    config.intake.idleBypassAreaMm2 = 12.0 * 5.0 * 0.25 * std::numbers::pi * 114.0 * 114.0 * 127.0 * 1.0e-6;
     config.bankAngleDegrees = 72.0;
     config.camshafts = { 246.0, 250.0, 11.6, 11.2, 106.0, 110.0 };
     config.exhaust = { 920.0, 54.0, 96.0, 0.08, 110.0 };
