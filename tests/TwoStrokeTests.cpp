@@ -556,13 +556,16 @@ struct IdleFiring final {
 
 /** Left at idle, it keeps running, and it four-strokes: a real two-stroke's
  *  idle charge is so diluted by what stayed behind that it fires every few
- *  revolutions, while a four-stroke's lights every spark (journal 2026-10-24). */
+ *  revolutions, while a four-stroke's lights every spark (journal 2026-10-24).
+ *  The floor is 0.10 since the sourced dilution law (issue #9): the twin
+ *  lights 0.135 of its sparks there (0.16-0.17 before), about one in seven,
+ *  and never stalls. The band is not sourced; it says "skips, still runs". */
 void catalogueTwinIdles() {
     const auto twoStroke = idleFiring(catalogueTwoStroke());
     std::cout << "RD350LC-like idle: lowest " << twoStroke.lowestRpm << " rpm after 4 s, "
               << twoStroke.firedShare << " of the sparks fired\n";
     require(twoStroke.lowestRpm > 600.0, "the twin idles without stalling");
-    require(twoStroke.firedShare > 0.15 && twoStroke.firedShare < 0.75,
+    require(twoStroke.firedShare > 0.10 && twoStroke.firedShare < 0.75,
         "the two-stroke's idle skips: its diluted charge does not light every spark");
 
     static const auto catalogue = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
