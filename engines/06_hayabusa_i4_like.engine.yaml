@@ -19,7 +19,10 @@ engine:
     throttle_count: 4
     runner_length_mm: 190
     runner_diameter_mm: 36
-    idle_bypass_area_mm2: 18
+    # Idle air, authored. 27, not 18, since the flame's residual dilution
+    # follows Poulos and Heywood (issue #9, 2026-11-27): 18 caught the WOT
+    # blip at 928 rpm (floor 975), 27 at 1,057.
+    idle_bypass_area_mm2: 27
     throttle_gamma: 1.25
     # Filter housing, estimatedFamily. A sport bike carries a large airbox over
     # the throttle bodies with no long inlet duct, matching how the other
