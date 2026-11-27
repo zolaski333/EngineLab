@@ -5,6 +5,24 @@ All notable changes to EngineLab are listed here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break
 file formats, always with an in-memory migration).
 
+## [Unreleased]
+
+### Changed
+
+- **The flame feels residual gas as published (issue #9).** A charge
+  diluted by what stayed in the cylinder burns slower by Poulos and
+  Heywood's law, felt by the turbulent front as Hires, Tabaczynski and
+  Novak derive it; a throttle no longer slows the flame on top of that.
+  Every maker's full-load point still passes; idles change (their sound
+  too), and four catalogue engines get more idle air to keep theirs:
+  flat-6, 2JZ, Hayabusa, CP4.
+
+### Fixed
+
+- **The built-in engines idle at their target.** Their idle air was the
+  same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
+  They now take 12 mm2 a litre, as the engine designer sizes it.
+
 ## [0.15.1] — 2026-11-27
 
 ### Added

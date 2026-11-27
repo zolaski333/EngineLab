@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-27 — Issue #9: the sourced dilution law kept, its idles recalibrated
+
+- The 2026-11-15 law (Poulos-Heywood on S_L, its 2/3 power on the turbulent part, coefficient 1.29, no load term), rebased on main; owner 2026-11-27: idle sound may change. CatalogReference passes; RD350 sweep 2,000-9,000 rpm within 1 % of main.
+- Idle air, one engine at a time, each passing `IdleStabilityRegression` alone, then all together (full suite): flat-6 22 -> 60 mm2, 2JZ 22 -> 33, Hayabusa 18 -> 27, CP4 16 -> 24 (authored values, no maker figure).
+- Built-in engines (not in the catalogue, the scripts' bases): the field's 12 mm2 left the 5.0 L V8 at 473 rpm for 720 on main, and on the law neither it nor the radial started (`EngineLab.Vtec`). Now 12 mm2 a litre, the designer's rule: all seven idle within 2 % of target 3 s after the start (radial 645/640).
+- Three gates moved, each measured against main: RD350 idle lights 0.135 of its sparks (0.16-0.17; floor 0.15 -> 0.10, unsourced); its trace reaches 7,000 rpm ~0.5 s later (settle 1 -> 1.5 s); the I5's resume is main's AFR curve to the digit (10.40 at 0.100 s), read 4 ms sooner on the film's fall (33.5 -> 38.4 %; rich envelope 0.35 -> 0.40). Full ctest 126/126 (`AudioRender` timed out once at -j 4, passes alone).
+- Sound, `AudioRenderHarness` catalogue: every engine within 0.25 dB rms but the I5 (-0.87 dB): its rev's loudest 0.3 s comes ~150 ms sooner, peak 0.457 against 0.445, so a timing shift, not a timbre one. A/B pair `EngineLab-essais/ab-dilution-issue-9/`, not listened to.
+- Not changed: `ignitionDelaySeconds` and `combustionEfficiency` still read the products-only fraction with their unsourced constants (next petrol-efficiency step). Not seen in the app.
+
 ## 2026-11-27 — Issues #8 (the pool's lost wake-up) and #10 (the interface cut off on scaled screens)
 
 - #8 (alxndrustinov): the pool's master stores the generation then loads the parked count; a parking worker stores the count then loads the generation. Under release/acquire both may read the old values: the worker sleeps, the master skips the notify and spins forever (seen on arm64). Now seq_cst, as reported. On x86-64 both are locked read-modify-writes already, so no test can show it here: `DynoSweepHarness --step 1000` K20A and RD350 byte-identical before/after.
