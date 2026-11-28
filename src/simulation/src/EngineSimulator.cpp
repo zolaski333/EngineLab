@@ -4632,7 +4632,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.combustionCalibration.chamberTurbulenceIntensityRatio
                         * tumbleTurbulenceScale(config_, cylinder)
                         * combustionCycleMultiplier_[cylinderIndex],
-                    config_.combustionCalibration.ignitionSiteCount };
+                    config_.combustionCalibration.ignitionSiteCount,
+                    config_.cycle == EngineCycle::fourStroke };
                 ignitionPending_[cylinderIndex] = !cylinderMisfires_[cylinderIndex];
                 ignitionDelayRemainingSeconds_[cylinderIndex] = ignitionPending_[cylinderIndex]
                     ? FlamePhysicsModel::ignitionDelaySeconds(config_.combustionCalibration, flameConditions) : 0.0;
@@ -4682,7 +4683,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 config_.combustionCalibration.chamberTurbulenceIntensityRatio
                     * tumbleTurbulenceScale(config_, cylinder)
                     * combustionCycleMultiplier_[cylinderIndex],
-                config_.combustionCalibration.ignitionSiteCount };
+                config_.combustionCalibration.ignitionSiteCount,
+                config_.cycle == EngineCycle::fourStroke };
             if (compressionIgnitionEngine) {
                 const auto wasAutoIgnited =
                     compressionIgnitionStates_[cylinderIndex].autoIgnited;

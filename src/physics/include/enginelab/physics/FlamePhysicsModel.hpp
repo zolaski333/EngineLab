@@ -17,6 +17,10 @@ struct FlameConditions final {
     double residualDilutionSensitivity { 0.78 };
     double chamberTurbulenceIntensityRatio { 1.0 };
     std::uint32_t ignitionSiteCount { 1 };
+    /** A four-stroke piston engine, the kind NACA Report 616 measured: its
+     *  completeness is the sourced 0.97. A two-stroke or a rotary keeps the
+     *  older, unsourced curve (see combustionEfficiency). */
+    bool fourStrokePiston { true };
 };
 
 /** Persistent state of the flame kernel for one cylinder and one cycle. */

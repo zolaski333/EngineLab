@@ -104,7 +104,23 @@ double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig
         * mixturePenalty * residualPenalty, 0.0, 0.02);
 }
 
-double FlamePhysicsModel::combustionEfficiency(const FlameConditions& /*conditions*/) noexcept {
+double FlamePhysicsModel::combustionEfficiency(const FlameConditions& conditions) noexcept {
+    if (!conditions.fourStrokePiston) {
+        // Two-strokes and rotaries: outside the source below (six
+        // single-cylinder four-strokes and a radial). The older curve,
+        // unsourced, stays until a source covers them: their designs were
+        // measured on it (two-strokes within 2 % of their makers, journal
+        // 2026-10-28), and on 0.97 the RD350 gained 3-13 % of torque and its
+        // idle hunted, the 13B 5-17 % (journal 2026-11-28).
+        const auto phiError = conditions.equivalenceRatio - 1.08;
+        const auto mixtureEfficiency = std::clamp(1.0 - 0.72 * phiError * phiError, 0.18, 1.0);
+        const auto dilutionEfficiency = std::clamp(1.0 - 1.15
+            * std::clamp(conditions.burnedGasFraction, 0.0, 0.75), 0.20, 1.0);
+        const auto turbulenceEfficiency = std::clamp(0.82
+            + std::max(0.0, conditions.meanPistonSpeedMps) * 0.018, 0.82, 1.0);
+        return std::clamp(0.94 * mixtureEfficiency * dilutionEfficiency * turbulenceEfficiency,
+                          0.12, 0.94);
+    }
     // Gerrish and Voss, NACA Report 616 (1938), p. 142 and fig. 4: the
     // combustion efficiency of spark engines "is approximately constant at a
     // value of about 97 percent for lean mixtures" and rises about linearly
