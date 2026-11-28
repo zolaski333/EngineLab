@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Petrol efficiency, step 2: completeness from NACA Report 616 (experiment, not mergeable)
+
+- One factor: `combustionEfficiency` = 0.97 of the burnable fuel at every mixture, re-read at the source (Gerrish and Voss, NACA Report 616, 1938, p. 142 and fig. 4: "about 97 percent for lean mixtures"; the rich fall, fig. 4's 0.67-0.70 at A/F 10, is the oxygen limit the burnable fuel already applies). It replaces the unsourced 0.94 x mixture x dilution x piston-speed product. Nothing else changed.
+- Fuel-air ceiling (`tools/fuel_air_cycle.py`, Cantera 3.2.0 in a scratch venv, not in the build; isooctane LHV 44.65 MJ/kg): rc 10, lambda 1.0, 0.460. Before the change, gross indicated on burnt fuel sat at 88-92 % of the ceiling on burnt fuel, not above it (the 2026-11-20 from-memory claim is refuted).
+- WOT catalogue (`DynoSweepHarness --step 1000`): torque +4-5 % mid and high range, +10-16 % at 2,000 rpm (the old piston-speed penalty), EJ25 +30 % and 13B +17 % at 2,000. Completeness 0.82-0.84 -> 0.86-0.88 at the maps' lambda 0.88-0.91; gross on burnt 0.46 -> 0.455. At lambda 1.0 (K20A) completeness 0.97, BSFC 198-207 g/kWh, brake efficiency 0.41-0.42: above the EPA A25A-FKS peak (39.8 %). The over-conversion of burnt fuel is now exposed rather than hidden by unburnt fuel.
+- Idles (`--idle --settle 4`): every catalogue engine within a few rpm of before; completeness 0.70 -> 0.88-0.90, MAP down 1-2 kPa (the idle controller trims the air).
+- Sound, `AudioRenderHarness`: Audi I5 +5.38 dB rms (low/mid 71/29 -> 46/53 %), 2JZ -2.00, EL-20 I4 +1.76, EJ25 -0.87, the rest within 0.9 dB. A/B pair `EngineLab-essais/ab-completeness-step2/` (K20A, 2JZ, LS3, CP4, Hayabusa, I5; levelled to -20 LUFS), not listened to.
+- Full ctest at -j 4, timeouts rerun alone: 120/127. Failing on the change: Core zero-lift (sealed cylinders keep re-igniting past 2 s: the old dilution term was what quenched an all-residual charge), flat-6 power +15.6 % against 15 %, I5 boost ratio 2.585 against 2.56, anti-lag max time (active 1.0 s for 0.5 s), ExhaustSimulation open outlet 1.154 x air+fuel against 1.15, RD350 idle drift 69 rpm, AudioRender (I5 134 dB SPL against 132; flat-6 into the output limiter). LoadedAccelerationCatalogDfcoResume passes alone (148 s).
+- Not done: no gate moved, nothing fixed downstream; not heard, not seen in the app.
+
 ## 2026-11-28 — Petrol efficiency, step 1: the energy balance and its baseline (measurement only)
 
 - Instrument: `DynoSweepHarness --energy-balance file` splits each point's metered fuel into brake, friction, pumping, wall heat (sealed part apart), exhaust and unburnt, from a ledger the simulator now keeps in `EngineState` (telemetry only: main CSV md5-identical before/after on K20A, 2JZ, RC8 saved-ECU, flag given or not). The shares close within 0.5 % on every running row; the unburnt share matches the fuel sent to the exhaust within ~0.01. Modes `--throttle`, `--map-kpa`, `--idle`, `--lambda`. `EngineLab.EnergyBalance` fails on the old harness. Full ctest at -j 4: 126/127, `AudioRender` timed out (180 s), passes alone (137 s).

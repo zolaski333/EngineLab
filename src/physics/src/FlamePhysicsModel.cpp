@@ -104,15 +104,21 @@ double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig
         * mixturePenalty * residualPenalty, 0.0, 0.02);
 }
 
-double FlamePhysicsModel::combustionEfficiency(const FlameConditions& conditions) noexcept {
-    const auto phiError = conditions.equivalenceRatio - 1.08;
-    const auto mixtureEfficiency = std::clamp(1.0 - 0.72 * phiError * phiError, 0.18, 1.0);
-    const auto dilutionEfficiency = std::clamp(1.0 - 1.15
-        * std::clamp(conditions.burnedGasFraction, 0.0, 0.75), 0.20, 1.0);
-    const auto turbulenceEfficiency = std::clamp(0.82
-        + std::max(0.0, conditions.meanPistonSpeedMps) * 0.018, 0.82, 1.0);
-    return std::clamp(0.94 * mixtureEfficiency * dilutionEfficiency * turbulenceEfficiency,
-                      0.12, 0.94);
+double FlamePhysicsModel::combustionEfficiency(const FlameConditions& /*conditions*/) noexcept {
+    // Gerrish and Voss, NACA Report 616 (1938), p. 142 and fig. 4: the
+    // combustion efficiency of spark engines "is approximately constant at a
+    // value of about 97 percent for lean mixtures" and rises about linearly
+    // with the air-fuel ratio for rich ones. The rich rise is the oxygen the
+    // charge lacks, which the flame's burnable fuel (min(fuel, O2 needed))
+    // already takes away before this factor applies, so the share of the
+    // burnable fuel that burns is 0.97 at every mixture (fig. 4 reads
+    // ~0.67-0.70 at A/F 10, 0.97 x lambda 0.69). Their efficiency counts the
+    // heat left in CO, H2 and CH4 (Orsat analysis, no heavier hydrocarbon
+    // found), six single-cylinder engines and a radial, 1,500-2,100 rpm.
+    // Nothing here depends on dilution or piston speed: a slow or diluted
+    // flame still burning at exhaust opening is stopped there, and what it
+    // had not reached leaves unburnt.
+    return 0.97;
 }
 
 void FlamePhysicsModel::ignite(FlameEvent& event, const FuelConfig& fuel,
