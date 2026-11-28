@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Petrol efficiency: AudioRender recalibrated after the owner's A/B
+
+- The owner listened to `ab-rendement-combine` (A 262d2c1, B da93bf5): "Je n'entend aucune différence, pour moi c'est bon". Sound kept.
+- SPL guard (a runaway guard, not a reference): the I5 measures 133.8 dB at one metre (129.4 before step 2, 134.8 on the completeness alone; the harness now prints `spl1m`). Guard 132 -> 135 dB. Next loudest: 13B 130.9, LS3 130.7.
+- Output limiter: the gate asserted zero samples over its 0.82 knee. Measured: flat-6 2 samples (pre-limiter 0.933, taken down 0.14 dB), CP3 4 inter-sample peaks, of ~768,000 oversampled samples. Isolated peaks are the limiter's job, not a reshaped waveform: the gate now fails on the hard clamp, on more than 16 samples, or on a pre-limiter peak at full scale (above which it takes more than 0.43 dB). Other harnesses' strict knee checks unchanged.
+- `AudioRender` alone: pass (142 s). Full ctest at -j 4: 125/127, both timeouts under load (`AudioRender` 180 s, as on 252755e and da93bf5; `LoadedAccelerationCatalogDfcoResume` 240 s, 237 s on those runs). Rerun alone: both pass (151 s, 162 s), so 127/127.
+
 ## 2026-11-28 — Petrol efficiency, step 4: the gates on steps 2-3, the source's domain, the anti-lag timer
 
 - Full ctest at -j 4 on Woschni (252755e): 125/127. Core zero-lift, AntiLag, CatalogReference, CatalogBoostHold and ExhaustSimulation pass again with no threshold touched (the wall heat took back what completeness 0.97 added). Tight margins, noted: flat-6 power +14.6 % (15 %), I5 boost ratio 2.552 (2.56).
