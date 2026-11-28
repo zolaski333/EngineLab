@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Petrol efficiency, step 3: Woschni's combustion term on four-stroke spark engines; the gas measured against Cantera
+
+- One factor, on top of step 2: the diesel's Woschni combustion term (C2 3.24e-3 m/(s K) over combustion and expansion, as written for an isooctane CFR engine in Energies 2025, 18, 475, eq. 10) for four-stroke spark engines. Rotary, two-strokes and diesel bit-unchanged (13B, RD350, EA288 rows identical).
+- Lambda 1.0 (`--lambda 1.0`, WOT): brake efficiency K20A 0.421/0.403/0.380/0.348 -> 0.389/0.386/0.369/0.342 at 2,000-8,000 rpm, now under the EPA A25A peak (0.398); CP4 0.380 max, Hayabusa 0.389, CBR 0.394, LS3 0.384; the owner's boosted RC8 0.420 -> 0.405 at 4,000 (still over). Wall heat 9-11 % -> 10-21 % of the fuel; gross on burnt 0.46 -> 0.43-0.45, 89-92 % of the fuel-air ceiling on burnt fuel. RC8 at lambda 1.0 forced no longer holds 2,000 rpm (0 rpm; its own map's lambda holds).
+- WOT catalogue: torque -1 to -3 % above 5,000 rpm, -4 to -10 % at 2,000 (EJ25 -10 %, CP4 -10 %, RC8 -11 %). EGT 10-50 C lower everywhere: the same signature as the 2026-10-30 refutation (then on a constant-gamma gas, BSFC +2-7 %); the difference now is that the brake efficiency lands under its reference. No measured EGT reference was used: whether the lower EGT is wrong is not shown.
+- The gas, measured offline (`fuel_air_cycle.py`'s data, the simulator's linear Cv laws in the same ideal cycle, frozen): rc 11.5 lambda 1.0, 0.492 against Cantera frozen 0.495 and equilibrium 0.480; rc 8.7 0.451/0.453/0.437. The heat capacities are not the cause (within 0.3 point; the fuel vapour's 145 J/(mol K) against NASA's 181-605 cancels on compression). What the gas lacks is dissociation: 1.2-1.6 points of efficiency at lambda 1.0-1.1, and an ideal exhaust ~75 K hotter (recombination), against Woschni's cooling.
+- Idles (`--idle --settle 4`): within 20 rpm (2JZ 749 -> 729, I5 667 -> 655, all others within 5). Sound, `AudioRenderHarness`: within -1.0 to +0.2 dB rms of step 2 (I5 -1.02, CP4 -0.68); I5 still over 132 dB SPL (133), flat-6 and now CP3 into the output limiter.
+- Not done: dissociation (a solver change: equilibrium in every cell, real-time cost unmeasured); gates not recalibrated; not heard, not seen in the app.
+
 ## 2026-11-28 — Petrol efficiency, step 2: completeness from NACA Report 616 (experiment, not mergeable)
 
 - One factor: `combustionEfficiency` = 0.97 of the burnable fuel at every mixture, re-read at the source (Gerrish and Voss, NACA Report 616, 1938, p. 142 and fig. 4: "about 97 percent for lean mixtures"; the rich fall, fig. 4's 0.67-0.70 at A/F 10, is the oxygen limit the burnable fuel already applies). It replaces the unsourced 0.94 x mixture x dilution x piston-speed product. Nothing else changed.

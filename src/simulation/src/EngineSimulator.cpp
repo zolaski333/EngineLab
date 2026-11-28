@@ -3473,6 +3473,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         const auto reuseCachedKinematics = cachedKinematicsKey.has_value()
             && *cachedKinematicsKey == currentKinematicsKey;
         const auto twoStroke = config_.cycle == EngineCycle::twoStroke;
+        const auto woschniCombustionTerm = compressionIgnitionEngine
+            || config_.cycle == EngineCycle::fourStroke;
         const auto cycleDegrees = cylinderCycleDegrees();
         // A stroke (180 deg, 270 of a rotary's shaft) and the cycle the
         // valves (a rotary's ports) wrap in: 720, or 1,080 on a rotary.
@@ -5020,15 +5022,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 * cylinderGas_[cylinderIndex].molarHeatCapacityCvEffective();
             const auto valvesOpen = intakeLift > 0.01 || exhaustLift > 0.01;
             if (exhaustLift > 0.01) woschniReferenceValid_[cylinderIndex] = false;
-            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K),
-            // fitted on a direct-injection diesel): the gas the burn sets in
+            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K)
+            // over combustion and expansion): the gas the burn sets in
             // motion, from the pressure above the motored one. Without it
             // the TDI turned 51 % of its fuel into indicated work at full
             // load, where a real one turns 45-47 % (journal 2026-10-28).
-            // Diesel only: the spark engines' calibrations and starts were
-            // measured without it (journal 2026-10-23).
+            // A four-stroke spark engine takes it as written too (Energies
+            // 2025, 18, 475, eq. 10, on an isooctane CFR engine): with its
+            // fuel burnt to 0.97, the motored term alone left the K20A at
+            // lambda 1 converting 0.41-0.42 of it to brake work, over the
+            // best production engine's 0.398 (journal 2026-11-28). The
+            // rotary and the two-strokes keep the motored term.
             auto combustionGasVelocityMps = 0.0;
-            if (compressionIgnitionEngine && !valvesOpen
+            if (woschniCombustionTerm && !valvesOpen
                     && woschniReferenceValid_[cylinderIndex]) {
                 const auto referenceVolumeL = woschniReferenceVolumeL_[cylinderIndex];
                 const auto referencePressureKpa = woschniReferencePressureKpa_[cylinderIndex];
@@ -5095,7 +5101,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 : cams.intakeDuration();
             intakeCloseForTrappedAir[cylinderIndex] = crossedPhase(
                 previousPhase, cyclePhase, intakeClosePhase, cycleDegrees);
-            if (compressionIgnitionEngine && intakeCloseForTrappedAir[cylinderIndex]) {
+            if (woschniCombustionTerm && intakeCloseForTrappedAir[cylinderIndex]) {
                 woschniReferenceValid_[cylinderIndex] = chamberKpa > 0.0 && chamberVolume > 0.0;
                 woschniReferenceVolumeL_[cylinderIndex] = chamberVolume;
                 woschniReferencePressureKpa_[cylinderIndex] = chamberKpa;
