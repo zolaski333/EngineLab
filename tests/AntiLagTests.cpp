@@ -368,6 +368,42 @@ void rallyKeepsItsShareOfTheBraking() {
 void exitsLetItGo() {
     const auto jz = catalogueEngine("2JZ");
     {
+        // The time is one lift's: another exit holding it a while pauses it,
+        // it does not start it again. 0.3 s working, 0.2 s under its speed,
+        // then working: it lets go 0.2 s later, not 0.5 s (the turbine inlet
+        // crossing its limit as the time ran out gave the 2JZ a second span).
+        auto rig = std::make_unique<Rig>(jz);
+        rig->arm();
+        rig->set(calibration::keys::antiLagMaximumSeconds, 0.5);
+        rig->ecu.beginFrame();
+        auto state = rig->simulator->state();
+        state.damage = 0.0;
+        state.turbineInletTemperatureC = 500.0;
+        EngineControls shut;
+        shut.ignitionEnabled = true;
+        auto workedSeconds = 0.0;
+        const auto run = [&](double seconds, double rpm) {
+            for (int frame = 0; frame < static_cast<int>(seconds / frameSeconds + 0.5); ++frame) {
+                state.simulationTimeSeconds += frameSeconds;
+                state.rpm = rpm;
+                if (rig->ecu.evaluate(rig->config, state, shut).antiLagActive) workedSeconds += frameSeconds;
+            }
+        };
+        run(0.3, 5'000.0);
+        run(0.2, 1'500.0);
+        run(0.6, 5'000.0);
+        std::cout << "paused lift: worked " << workedSeconds << " s for a 0.5 s maximum" << std::endl;
+        require(workedSeconds > 0.45 && workedSeconds < 0.55,
+                "a pause on the lift does not restart its maximum time");
+        EngineControls pressed = shut;
+        pressed.throttle = 1.0;
+        state.simulationTimeSeconds += frameSeconds;
+        static_cast<void>(rig->ecu.evaluate(rig->config, state, pressed));
+        workedSeconds = 0.0;
+        run(0.3, 5'000.0);
+        require(workedSeconds > 0.25, "the throttle pressed again re-arms it for a whole maximum time");
+    }
+    {
         auto rig = std::make_unique<Rig>(jz);
         rig->arm();
         rig->set(calibration::keys::antiLagMaximumSeconds, 0.5);
