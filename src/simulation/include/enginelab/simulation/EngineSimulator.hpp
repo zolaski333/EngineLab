@@ -502,12 +502,19 @@ private:
         constexpr double saturatedInjectorUtilisation = 0.99;
         auto bits = state_.wastegateOpening > regulatingWastegateOpening
             ? static_cast<std::uint32_t>(ActiveLimit::boostAtTarget) : 0U;
+        // Wide open and still 0.05 past the ratio it holds: the controller
+        // has nothing left, the gate is too small.
+        constexpr double wideOpenWastegate = 0.99;
+        constexpr double creepMarginRatio = 0.05;
+        if (state_.wastegateOpening >= wideOpenWastegate && wastegateTargetRatio_ > 1.0
+            && state_.boostPressureRatio > wastegateTargetRatio_ + creepMarginRatio)
+            bits |= static_cast<std::uint32_t>(ActiveLimit::boostCreep);
         if (config_.forcedInduction.enabled && config_.forcedInduction.type == ForcedInductionType::turbocharger) {
             const auto topRpm = turboMaximumShaftSpeedRpm(config_.forcedInduction);
             const auto units = std::min<std::size_t>(state_.turbochargerCount, state_.turbochargers.size());
             for (std::size_t index = 0; index < units; ++index) {
                 const auto& unit = state_.turbochargers[index];
-                if (unit.shaftSpeedRpm > topRpm || unit.wheelDamage >= 1.0)
+                if (unit.shaftSpeedRpm > topRpm)
                     bits |= static_cast<std::uint32_t>(ActiveLimit::turboOverspeed);
             }
         }
@@ -1088,6 +1095,9 @@ private:
     double parallelCompressorSolveAgeSeconds_ { 0.0 };
     /** The boost controller's integral term, as a wastegate opening. */
     double wastegateIntegral_ { 0.0 };
+    /** The pressure ratio the wastegate controller held last (telemetry for
+     *  ActiveLimit::boostCreep). */
+    double wastegateTargetRatio_ { 0.0 };
     /** `compressorSurge`: the charge's pressure, the duct's flow, and the
      *  mass the throttles passed over the last substep. */
     double chargePressureKpa_ { 0.0 };

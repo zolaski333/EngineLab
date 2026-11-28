@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <future>
 #include <thread>
 
 namespace enginelab::ui {
@@ -147,8 +148,6 @@ public:
         std::uint64_t key {};
         juce::String heading { "RESIZE" };
         std::vector<Field> fields;
-        /** Offers the choice between the next cycle and a gradual change. */
-        bool offersRamp {};
         /** The engine restarts to take the values (the badge says so);
             otherwise the running engine takes them. */
         bool restarts {};
@@ -177,9 +176,8 @@ public:
     PartInspector();
     /** Called with every field's value (edited or not, in field order) a
         moment after the last stepper press, and at once by Reset or a typed
-        value: the engine hears each size live. `gradual` is the ramp choice,
-        when offered. */
-    std::function<void(const std::vector<double>& values, bool gradual)> onApplyEdit;
+        value: the engine hears each size live. */
+    std::function<void(const std::vector<double>& values)> onApplyEdit;
     /** The viewer's units, for fields with a quantity; null shows the
         internal units. */
     void setUnits(const UnitFormat* units) noexcept { units_ = units; }
@@ -233,15 +231,11 @@ private:
     std::vector<std::unique_ptr<ActionButton>> downButtons_;
     std::vector<std::unique_ptr<ActionButton>> upButtons_;
     ActionButton resetEdit_ { "Reset", ActionButton::Style::compact };
-    ActionButton rampEdit_ { "Next cycle", ActionButton::Style::compact };
     ActionButton choiceEdit_ { {}, ActionButton::Style::compact };
     ActionButton secondChoiceEdit_ { {}, ActionButton::Style::compact };
     /** Opens `second` or the first choice's list under its button. */
     void openChoice(bool second);
     [[nodiscard]] bool hasSecondChoice() const noexcept;
-    /** The owner's choice (2026-10-06): a resize glides over the ramp by
-        default, which also avoids the lean cycle of an instant change. */
-    bool gradual_ { true };
     juce::TextEditor valueEditor_;
     /** The field being typed, or -1. */
     int typing_ { -1 };
@@ -284,9 +278,10 @@ public:
     /** Where a resize made in the part inspector goes: applies the edited
         configuration to the engine, or refuses it. */
     void setConfigEditor(std::function<bool(const EngineConfig&)>);
-    /** Where a bore, stroke, rod or camshaft change goes, with its ramp in
-        seconds (0: at the next cycle). */
-    void setCylinderEditor(std::function<bool(const EngineConfig&, double rampSeconds)>);
+    /** Where a bore, stroke, rod or camshaft change goes: the running engine
+        takes it at the next cycle (the owner took the 3 s ramp out,
+        2026-11-27: it could not be heard). */
+    void setCylinderEditor(std::function<bool(const EngineConfig&)>);
     /** The fuels the combustion chamber's inspector lists, in this order. */
     void setFuelPresets(std::vector<FuelPreset> presets) { fuelPresets_ = std::move(presets); }
     /** The parts library the injector and throttle body refit a fuel system
@@ -297,8 +292,6 @@ public:
     /** Why an edit was refused or what became of it, under the inspector's
         steppers; empty clears it. */
     void setEditStatus(juce::String status) { inspector_.setEditStatus(std::move(status)); }
-    /** Seconds over which a gradual bore and stroke change happens. */
-    static constexpr double cylinderRampSeconds = 3.0;
     /** The exhaust gas network's cell length chosen in the view settings:
         the finer mesh shows the waves' shape, at a cost in simulation time.
         Empty: the production mesh. */
@@ -328,6 +321,12 @@ public:
     std::function<void(double timeScale)> onTimeScaleRequested;
     /** Rebuilds the 3-D model; call after every engine change. */
     void setEngine(const EngineConfig&);
+    /** The same for an edit the running engine takes live: the model is
+     *  built on a worker and refresh() shows it once it is ready, the old
+     *  one drawn meanwhile. Built here, a scene took 15-420 ms of the message
+     *  thread, twice for an edit touching two groups, and the view froze on
+     *  every edit (owner 2026-11-27). */
+    void updateEngine(const EngineConfig&);
     void stepLayer(int delta);
     /** Shows the 2-D cutaway for this session without touching the saved
         renderer setting (the interface bench's `--renderer 2d`). */
@@ -402,14 +401,14 @@ private:
     void updateInspector();
     /** Asks for the oscilloscope trace of the selected duct and shows it. */
     void updateScope();
-    void applyEdit(const std::vector<double>& values, bool gradual);
+    void applyEdit(const std::vector<double>& values);
     void applyExhaustEdit(double lengthMm, double diameterMm);
-    void applyCylinderEdit(const std::vector<double>& values, bool gradual);
-    void applyRodEdit(double rodMm, bool gradual);
+    void applyCylinderEdit(const std::vector<double>& values);
+    void applyRodEdit(double rodMm);
     /** A valve's cam or the heads' cam timing, through the ramped editor. */
-    void applyCamshaftEdit(const std::vector<double>& values, bool gradual);
+    void applyCamshaftEdit(const std::vector<double>& values);
     /** Hands a resized engine to cylinderEditor_, or says why it was refused. */
-    void sendCylinderEdit(const EngineConfig& edited, const std::string& error, bool gradual);
+    void sendCylinderEdit(const EngineConfig& edited, const std::string& error);
     /** Applies the selected part's partEditor_ through configEditor_. */
     void applyPartEdit(const std::vector<double>& values);
     /** Applies the selected part's partChoice_ through configEditor_. */
@@ -439,7 +438,7 @@ private:
     std::function<bool(double, GasFieldSnapshot&)> gasFieldSource_;
     std::function<bool(std::int32_t, std::uint8_t, GasProbeTrace&)> gasProbeSource_;
     std::function<bool(const EngineConfig&)> configEditor_;
-    std::function<bool(const EngineConfig&, double)> cylinderEditor_;
+    std::function<bool(const EngineConfig&)> cylinderEditor_;
     /** How the selected intake part, turbo, injectors or gearbox take an
         edit: the fields' values, in order, into a copy of the configuration,
         or why not. Set by updateInspector(). */
@@ -471,6 +470,24 @@ private:
         std::optional<render::PartRole> role {};
     };
     std::optional<Reselect> reselect_;
+    /** A scene and the engine it was built from. */
+    struct BuiltScene final {
+        std::shared_ptr<const render::EngineModel3D> scene;
+        EngineConfig config;
+        std::uint64_t generation { 0 };
+    };
+    void showScene(std::shared_ptr<const render::EngineModel3D>, const EngineConfig&);
+    void startSceneBuild(EngineConfig);
+    /** Shows the worker's scene when it is ready and the latest asked for;
+     *  starts the one queued behind it. */
+    void takeBuiltScene();
+    /** At most one build runs: a std::future from std::async waits for its
+     *  work when it is destroyed, so one is never dropped while running. */
+    std::future<BuiltScene> sceneBuild_;
+    std::optional<EngineConfig> queuedScene_;
+    /** Counts every engine asked for, so that a build overtaken by a later
+     *  one is dropped. */
+    std::uint64_t sceneGeneration_ { 0 };
     GasProbeTrace gasProbe_;
     /** Where along the selected duct the click landed, 0..1 from its inlet. */
     float probeStation_ { 0.5F };

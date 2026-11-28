@@ -107,8 +107,9 @@ struct HeldRun final {
     double boostStdDev { 0.0 };
     double boostMax { 0.0 };
     double shaftRpmMax { 0.0 };
-    double wheelDamage { 0.0 };
     bool overboostCut { false };
+    /** ActiveLimit::boostCreep in the measured window. */
+    bool boostCreep { false };
     double torqueNm { 0.0 };
     double lambdaMin { 1.0e9 };
     double lambdaMax { 0.0 };
@@ -163,12 +164,11 @@ void publishOverboostMargin(SimpleEcuModel& ecu, double marginKpa) {
         const auto state = rig->simulator->step(frameSeconds, controls).state;
         rpm = state.rpm;
         run.boostMax = std::max(run.boostMax, state.boostPressureRatio);
-        for (std::size_t index = 0; index < state.turbochargerCount; ++index) {
+        for (std::size_t index = 0; index < state.turbochargerCount; ++index)
             run.shaftRpmMax = std::max(run.shaftRpmMax, state.turbochargers[index].shaftSpeedRpm);
-            run.wheelDamage = std::max(run.wheelDamage, state.turbochargers[index].wheelDamage);
-        }
         run.overboostCut = run.overboostCut || hasActiveLimit(state.activeLimits, ActiveLimit::overboostCut);
         if (frame < firstMeasured) continue;
+        run.boostCreep = run.boostCreep || hasActiveLimit(state.activeLimits, ActiveLimit::boostCreep);
         run.boostRatio += state.boostPressureRatio * weight;
         run.boostStdDev += state.boostPressureRatio * state.boostPressureRatio * weight;
         if (state.airFuelRatioValid) {
@@ -364,6 +364,7 @@ void boostTableIsTheTarget() {
     require(std::abs(lower.boostRatio - (1.0 + (expectedGaugeKpa - 20.0) / 101.325)) < 0.02,
         "a table 20 kPa lower holds a boost 20 kPa lower");
     require(lower.torqueNm < stock.torqueNm, "and the engine makes less torque");
+    require(!stock.boostCreep && !lower.boostCreep, "a wastegate holding its target is not creeping");
 }
 
 [[nodiscard]] EngineConfig catalogueEngine(std::string_view selector) {
@@ -480,17 +481,18 @@ void topSpeedLineCostsEfficiency() {
         "up to the line the efficiency is untouched, bit for bit");
     const auto over = compressorOverspeedEfficiencyScale(turbo, 1.09 * line);
     require(over > 0.45 && over < 0.55, "9 % past the line the wheel has about half its efficiency");
-    turbo.maximumShaftSpeedRpm = 200'000.0;
-    require(turboMaximumShaftSpeedRpm(turbo) == 200'000.0, "an authored line is kept");
-    require(compressorOverspeedEfficiencyScale(turbo, line) == 1.0, "and moves the collapse with it");
+    turbo.designShaftSpeedRpm = 200'000.0;
+    require(compressorOverspeedEfficiencyScale(turbo, line) == 1.0, "and the line moves with the design speed");
 }
 
 /** A petrol 2JZ given a methanol ratio at 60 MJ/kg -- 32 MJ per kilogram of
  *  oxygen, 2.5 times any real fuel, as an owner's Fuel edit made it -- ran
  *  its turbocharger to 3.5 x its design speed and ten bar at 6,000 rpm
  *  (journal 2026-11-11). Without a top speed line or an overboost cut it
- *  still runs away (3.59 bar, 1.33 x its line, at 5,000 rpm); with the line the shaft is held near it (and the wheel takes
- *  damage); with the ECU's cut set to 40 kPa (it is off by default) the
+ *  still ran away (3.59 bar, 1.33 x its line, at 5,000 rpm, measured while
+ *  the line could be set out of reach); with the line the shaft is held near
+ *  it, and the wheel is not damaged (the owner took the burst wheel out,
+ *  2026-11-27); with the ECU's cut set to 40 kPa (it is off by default) the
  *  boost stays by its target. */
 void runawayFuelIsHeld() {
     auto config = catalogueEngine("2JZ");
@@ -509,26 +511,41 @@ void runawayFuelIsHeld() {
     const auto topRpm = turboMaximumShaftSpeedRpm(config.forcedInduction);
     const auto targetRatio = config.forcedInduction.wastegatePressureRatio;
 
-    auto unlined = config;
-    unlined.forcedInduction.maximumShaftSpeedRpm = 1.0e9;
-    const auto free = heldFullLoad(unlined, 9.0, -1.0, 5'000.0, 0.0);
     const auto lined = heldFullLoad(config, 9.0, -1.0, 5'000.0, 0.0);
     const auto guarded = heldFullLoad(config, 9.0, -1.0, 5'000.0, 40.0);
-    std::cout << "  2JZ at 32 MJ/kg of oxygen, 5,000 rpm: no line, no cut: boost " << free.boostMax << ", shaft "
-              << free.shaftRpmMax << " rpm; line " << topRpm << " rpm: boost " << lined.boostMax << ", shaft "
-              << lined.shaftRpmMax << " rpm, wheel damage " << lined.wheelDamage << "; with the overboost cut: boost "
+    std::cout << "  2JZ at 32 MJ/kg of oxygen, 5,000 rpm: line " << topRpm << " rpm: boost " << lined.boostMax
+              << ", shaft " << lined.shaftRpmMax << " rpm, mean boost " << lined.boostRatio
+              << "; with the overboost cut: boost "
               << guarded.boostMax << ", shaft " << guarded.shaftRpmMax << " rpm, cut "
               << (guarded.overboostCut ? "yes" : "no") << '\n';
-    // Runs away = past both bounds the line must hold below (3.84 bar before
-    // the spark map stopped retarding boost; its fuller burn leaves the
-    // turbine less, 3.59 bar and 1.33 x the line after).
-    require(free.boostMax > 3.0 && free.shaftRpmMax > 1.3 * topRpm,
-            "without the line or the cut the fixture runs away (else this proves nothing)");
+    // Without the line it ran past both bounds (3.84 bar before the spark
+    // map stopped retarding boost; its fuller burn leaves the turbine less,
+    // 3.59 bar and 1.33 x the line after).
     require(lined.boostMax < 3.0 && lined.shaftRpmMax < 1.3 * topRpm,
         "the top speed line holds the shaft near it and the boost under 3.0");
-    require(lined.wheelDamage > 0.0, "and a wheel held past its line is damaged");
+    // The wheel no longer bursts: the boost holds over the measured window
+    // (a wheel burst inside it pulled the mean towards 1.0).
+    require(lined.boostRatio > 1.5, "a wheel held past its line keeps its boost");
     require(guarded.overboostCut && guarded.boostMax < targetRatio + 0.55,
         "the overboost cut holds the boost near its target");
+}
+
+/** A wastegate too small for its exhaust lets the boost past its target wide
+ *  open, and says so (the owner's 2JZ EXTREME: a 900 mm2 gate held 4.5 for
+ *  3.0, read as a fault in the controller; 2026-11-27). */
+void boostCreepIsNamed() {
+    auto config = catalogueEngine("2JZ");
+    const auto stockGate = config.forcedInduction.wastegateFlowAreaMm2;
+    config.forcedInduction.wastegateFlowAreaMm2 = 0.05 * stockGate;
+    require(!validateEngineConfig(config), "valid fixture");
+    const auto targetGaugeKpa = 30.0;
+    const auto targetRatio = 1.0 + targetGaugeKpa / 101.325;
+    const auto run = heldFullLoad(config, 9.0, targetGaugeKpa, 5'000.0);
+    std::cout << "  2JZ, wastegate " << config.forcedInduction.wastegateFlowAreaMm2 << " mm2 (stock " << stockGate
+              << "), target " << targetRatio << ": boost " << run.boostRatio << ", creep "
+              << (run.boostCreep ? "yes" : "no") << '\n';
+    require(run.boostRatio > targetRatio + 0.05, "a gate a twentieth of the stock one cannot hold 1.3");
+    require(run.boostCreep, "and the engine says the boost is creeping");
 }
 
 } // namespace
@@ -554,5 +571,7 @@ int main() {
     std::cout << "top speed line: ok\n";
     runawayFuelIsHeld();
     std::cout << "runaway fuel held: ok\n";
+    boostCreepIsNamed();
+    std::cout << "boost creep: ok\n";
     return 0;
 }

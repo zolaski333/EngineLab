@@ -117,11 +117,11 @@ private:
     /** Any edit of the running engine: the groups it can take live
         (engineEditScope) are taken live, one after the other; anything else
         restarts it with its tables kept. Nothing changed, nothing done.
-        Cylinder sizes and camshafts glide over `rampSeconds`. A wastegate
+        Cylinder sizes and camshafts change at the next cycle. A wastegate
         edit moves the ECU's boost table by the same gauge step: the table
         owns the boost. */
-    bool applyEngineEdit(const EngineConfig&, double rampSeconds = ui::EngineViewport::cylinderRampSeconds);
-    bool applyEngineEditGroups(const EngineConfig&, double rampSeconds);
+    bool applyEngineEdit(const EngineConfig&);
+    bool applyEngineEditGroups(const EngineConfig&);
     /** A spark engine whose map is held under a measured knock limit gets
         the limit measured again for a new octane, off the message thread,
         the running engine paused meanwhile (as the designer does). */
@@ -134,10 +134,10 @@ private:
     void setNitrousArmed(bool armed);
     /** A kit fitted, edited or taken off from the Fuel window, taken live. */
     bool applyNitrousEdit(const NitrousConfig& kit);
-    /** An edit of the camshafts only: taken by the running engine over
-        `rampSeconds` when its banks and valve controls stay
+    /** An edit of the camshafts only: taken by the running engine at the
+        next cycle when its banks and valve controls stay
         (EngineSimulator::camshaftsReplaceable), else a restart. */
-    bool applyCamshaftEdit(const EngineConfig&, double rampSeconds);
+    bool applyCamshaftEdit(const EngineConfig&);
     /** An edit of config.exhaust and config.exhaustPaths only: taken by the
         running engine when it keeps the network's topology, else a restart. */
     bool applyExhaustEdit(const EngineConfig&);
@@ -156,8 +156,8 @@ private:
     const void* microphoneRenderer_ { nullptr };
     std::uint64_t pushedSoundSourcesVersion_ { 0 };
     /** A bore and stroke edit (resizeCylinders()): taken by the running
-        engine over `rampSeconds` (0: at the next cycle), else a restart. */
-    bool applyCylinderResize(const EngineConfig&, double rampSeconds);
+        engine at the next cycle, else a restart. */
+    bool applyCylinderResize(const EngineConfig&);
     /** Remeshes the running exhaust at the view's wave resolution. */
     void applyExhaustResolution();
     void showConfigEditor();
@@ -276,6 +276,8 @@ private:
     std::unique_ptr<EngineRuntime> runtime_;
     std::unique_ptr<RealtimeEngineAudio> audio_;
     EngineDiagnostics diagnostics_;
+    /** What of diagnostics_ the dashboard shows: a reading that holds. */
+    DiagnosticFilter diagnosticFilter_;
     ActionMap actionMap_;
     JsonEngineSerializer jsonSerializer_;
     DashboardModel model_ { config_ };

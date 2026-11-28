@@ -73,22 +73,29 @@ inline constexpr double defaultExhaustPortHeadAreaFraction = 0.51;
  *  derives it. */
 [[nodiscard]] double exhaustValveDiameterMm(const CylinderConfig& cylinder) noexcept;
 
+/** The share of a cylinder's exhaust valve head area its port's effective
+ *  area saturates at, from `cams`: the port set in millimetres over that
+ *  cylinder's valve, else the fraction, else 0.51. */
+[[nodiscard]] double exhaustPortHeadAreaFraction(const CamshaftConfig& cams, const CylinderConfig& cylinder) noexcept;
+
 /**
  * The exhaust port's diameter, per valve: the round hole whose area is the
  * port's effective flow area at full lift (the camshaft's port fraction of
  * the valve head's area, Cd included, as a flow bench reads it). Nothing on a
  * two-stroke (its port is a window) or a rotary, or when the cylinders'
- * exhaust valves or their camshafts' ports differ.
+ * exhaust valves or their camshafts' ports differ. A port set in
+ * millimetres (CamshaftConfig::exhaustPortDiameterMm) reads as set.
  */
 [[nodiscard]] std::optional<double> exhaustPortDiameterMm(const EngineConfig& config);
 
 /**
  * Gives every cylinder's exhaust port the effective diameter `diameterMm` per
- * valve, in place: the port fraction of every camshaft (each bank's too)
- * becomes (diameterMm / valve diameter)^2. Refused, the configuration then
- * unchanged, where exhaustPortDiameterMm reads nothing or the fraction would
- * leave 0.2-1.2 (what validation accepts). Owner 2026-11-27: the exhaust
- * port's diameter could not be set in the app.
+ * valve, in place, in millimetres on every camshaft (each bank's too): a new
+ * valve diameter afterwards leaves the port as it is. Refused, the
+ * configuration then unchanged, where exhaustPortDiameterMm reads nothing or
+ * the port would be outside 0.2-1.2 of the valve head's area. Owner
+ * 2026-11-27: the exhaust port's diameter could not be set in the app, then
+ * followed the valve.
  */
 [[nodiscard]] std::string setExhaustPortDiameterMm(EngineConfig& config, double diameterMm);
 

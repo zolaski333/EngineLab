@@ -266,8 +266,9 @@ void camshaftsSettleLikeARestart() {
 }
 
 /** The exhaust port's diameter, set in the app (owner 2026-11-27): a
- * camshaft edit the running engine takes, on every bank, that changes the
- * held torque; out of range or on a two-stroke it is refused. */
+ * camshaft edit the running engine takes, on every bank, kept in
+ * millimetres so a new valve leaves it as it is, that changes the held
+ * torque; out of range or on a two-stroke it is refused. */
 void exhaustPortIsALiveCamshaftEdit() {
     const auto k20 = catalogueEngine("K20A");
     const auto port = exhaustPortDiameterMm(k20);
@@ -275,19 +276,26 @@ void exhaustPortIsALiveCamshaftEdit() {
     auto narrower = k20;
     require(setExhaustPortDiameterMm(narrower, 0.8 * *port).empty(), "a port 0.8 times as wide is taken");
     require(std::abs(*exhaustPortDiameterMm(narrower) - 0.8 * *port) < 1.0e-9, "the port reads what was set");
-    const auto fraction = narrower.camshafts.exhaustPortHeadAreaFraction;
-    require(std::abs(fraction - 0.64 * (k20.camshafts.exhaustPortHeadAreaFraction > 0.0
-                                            ? k20.camshafts.exhaustPortHeadAreaFraction
-                                            : defaultExhaustPortHeadAreaFraction)) < 1.0e-12,
+    const auto fraction = exhaustPortHeadAreaFraction(narrower.camshafts, narrower.cylinders.front());
+    require(std::abs(fraction - 0.64 * exhaustPortHeadAreaFraction(k20.camshafts, k20.cylinders.front())) < 1.0e-12,
             "the port's area is the square of its diameter");
+    require(narrower.camshafts.exhaustPortDiameterMm == 0.8 * *port, "the port is kept in millimetres");
     for (const auto& bank : narrower.banks)
-        require(bank.camshafts.exhaustPortHeadAreaFraction == fraction, "every bank's camshaft gets the port");
+        require(bank.camshafts.exhaustPortDiameterMm == 0.8 * *port, "every bank's camshaft gets the port");
+    // A new valve leaves the port as it is: it was read as a share of the
+    // valve and grew with it (owner 2026-11-27).
+    auto biggerValves = narrower;
+    for (auto& cylinder : biggerValves.cylinders)
+        cylinder.exhaustValveDiameterMm = 1.1 * exhaustValveDiameterMm(cylinder);
+    require(std::abs(*exhaustPortDiameterMm(biggerValves) - 0.8 * *port) < 1.0e-9,
+            "a new exhaust valve diameter leaves the port's diameter");
+    require(!validateEngineConfig(biggerValves), "and the engine is still valid");
     const auto scope = engineEditScope(k20, narrower);
     require(scope.camshafts && !scope.settings && !scope.cylinders && !scope.other,
             "a port edit is a camshaft edit only");
     auto runtime = std::make_unique<EngineRuntime>(k20);
     require(runtime->applyLiveCamshafts(narrower, 0.0), "the runtime takes the narrower port");
-    require(firstCamshafts(runtime->engineConfig()).exhaustPortHeadAreaFraction == fraction,
+    require(firstCamshafts(runtime->engineConfig()).exhaustPortDiameterMm == 0.8 * *port,
             "the runtime's configuration carries the port");
     runtime.reset();
 
@@ -311,7 +319,7 @@ void exhaustPortIsALiveCamshaftEdit() {
 
     auto wide = k20;
     require(!setExhaustPortDiameterMm(wide, 2.0 * *port).empty()
-                && wide.camshafts.exhaustPortHeadAreaFraction == k20.camshafts.exhaustPortHeadAreaFraction,
+                && wide.camshafts.exhaustPortDiameterMm == k20.camshafts.exhaustPortDiameterMm,
             "a port wider than 1.2 of the head's area is refused, nothing changed");
     auto twoStroke = k20;
     twoStroke.cycle = EngineCycle::twoStroke;

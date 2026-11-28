@@ -102,22 +102,27 @@ double exhaustValveDiameterMm(const CylinderConfig& cylinder) noexcept {
     return std::clamp(cylinder.boreMm * (cylinder.exhaustValveCount == 1U ? 0.41 : 0.34), 12.0, 80.0);
 }
 
-namespace {
-[[nodiscard]] double portFraction(const CamshaftConfig& cams) noexcept {
+double exhaustPortHeadAreaFraction(const CamshaftConfig& cams, const CylinderConfig& cylinder) noexcept {
+    if (cams.exhaustPortDiameterMm > 0.0) {
+        const auto valve = exhaustValveDiameterMm(cylinder);
+        return cams.exhaustPortDiameterMm * cams.exhaustPortDiameterMm / (valve * valve);
+    }
     return cams.exhaustPortHeadAreaFraction > 0.0 ? cams.exhaustPortHeadAreaFraction
                                                   : defaultExhaustPortHeadAreaFraction;
 }
-} // namespace
 
 std::optional<double> exhaustPortDiameterMm(const EngineConfig& config) {
     if (config.cycle != EngineCycle::fourStroke || config.cylinders.empty()) return std::nullopt;
-    const auto& first = config.cylinders.front();
-    const auto valve = exhaustValveDiameterMm(first);
-    const auto fraction = portFraction(camshaftOfCylinder(config, first));
+    const auto portOf = [&config](const CylinderConfig& cylinder) {
+        const auto& cams = camshaftOfCylinder(config, cylinder);
+        return cams.exhaustPortDiameterMm > 0.0
+            ? cams.exhaustPortDiameterMm
+            : exhaustValveDiameterMm(cylinder) * std::sqrt(exhaustPortHeadAreaFraction(cams, cylinder));
+    };
+    const auto port = portOf(config.cylinders.front());
     for (const auto& cylinder : config.cylinders)
-        if (exhaustValveDiameterMm(cylinder) != valve || portFraction(camshaftOfCylinder(config, cylinder)) != fraction)
-            return std::nullopt;
-    return valve * std::sqrt(fraction);
+        if (portOf(cylinder) != port) return std::nullopt;
+    return port;
 }
 
 std::string setExhaustPortDiameterMm(EngineConfig& config, double diameterMm) {
@@ -132,8 +137,8 @@ std::string setExhaustPortDiameterMm(EngineConfig& config, double diameterMm) {
         return "With " + std::to_string(static_cast<int>(std::lround(valve))) + " mm valves the port is "
             + std::to_string(static_cast<int>(std::ceil(valve * std::sqrt(0.2)))) + " to "
             + std::to_string(static_cast<int>(std::floor(valve * std::sqrt(1.2)))) + " mm.";
-    config.camshafts.exhaustPortHeadAreaFraction = fraction;
-    for (auto& bank : config.banks) bank.camshafts.exhaustPortHeadAreaFraction = fraction;
+    config.camshafts.exhaustPortDiameterMm = diameterMm;
+    for (auto& bank : config.banks) bank.camshafts.exhaustPortDiameterMm = diameterMm;
     return {};
 }
 

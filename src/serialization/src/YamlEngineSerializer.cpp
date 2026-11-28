@@ -272,6 +272,7 @@ void emitValveControl(YAML::Emitter& out, const ValveControlConfig& control) {
 void decodeExtendedCamshaft(CamshaftConfig& cam, const YAML::Node& node) {
     if (const auto fraction = node["exhaust_port_head_area_fraction"])
         cam.exhaustPortHeadAreaFraction = fraction.as<double>();
+    if (const auto port = node["exhaust_port_diameter_mm"]) cam.exhaustPortDiameterMm = port.as<double>();
     if (const auto curve = node["intake_flow_curve"])
         for (const auto& sample : curve) cam.intakeFlowCurve.push_back({ sample["lift_mm"].as<double>(),
             sample["discharge_coefficient"].as<double>() });
@@ -363,7 +364,6 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "turbocharger_count" << YAML::Value << config.forcedInduction.turbochargerCount
         << YAML::Key << "compressor_design_mass_flow_kg_s" << YAML::Value << config.forcedInduction.compressorDesignMassFlowKgPerSecond
         << YAML::Key << "intercooler_effectiveness" << YAML::Value << config.forcedInduction.intercoolerEffectiveness
-        << YAML::Key << "maximum_shaft_speed_rpm" << YAML::Value << config.forcedInduction.maximumShaftSpeedRpm
         << YAML::EndMap
         << YAML::Key << "thermal" << YAML::Value << YAML::BeginMap
         << YAML::Key << "regulated" << YAML::Value << config.thermal.regulated
@@ -445,6 +445,8 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     emitFlowCurve(out, "exhaust_flow_curve", config.camshafts.exhaustFlowCurve);
     if (config.camshafts.exhaustPortHeadAreaFraction > 0.0)
         out << YAML::Key << "exhaust_port_head_area_fraction" << YAML::Value << config.camshafts.exhaustPortHeadAreaFraction;
+    if (config.camshafts.exhaustPortDiameterMm > 0.0)
+        out << YAML::Key << "exhaust_port_diameter_mm" << YAML::Value << config.camshafts.exhaustPortDiameterMm;
     emitValveControl(out, config.camshafts.continuousControl);
     out << YAML::EndMap
         << YAML::Key << "crankshafts" << YAML::Value << YAML::BeginSeq;
@@ -677,6 +679,8 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         emitFlowCurve(out, "exhaust_flow_curve", bank.camshafts.exhaustFlowCurve);
         if (bank.camshafts.exhaustPortHeadAreaFraction > 0.0)
             out << YAML::Key << "exhaust_port_head_area_fraction" << YAML::Value << bank.camshafts.exhaustPortHeadAreaFraction;
+        if (bank.camshafts.exhaustPortDiameterMm > 0.0)
+            out << YAML::Key << "exhaust_port_diameter_mm" << YAML::Value << bank.camshafts.exhaustPortDiameterMm;
         emitValveControl(out, bank.camshafts.continuousControl);
         out << YAML::EndMap << YAML::EndMap;
     }
@@ -1053,7 +1057,6 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.forcedInduction.turbochargerCount = forced["turbocharger_count"].as<std::uint32_t>(config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced["compressor_design_mass_flow_kg_s"].as<double>(config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced["intercooler_effectiveness"].as<double>(config.forcedInduction.intercoolerEffectiveness);
-            config.forcedInduction.maximumShaftSpeedRpm = forced["maximum_shaft_speed_rpm"].as<double>(config.forcedInduction.maximumShaftSpeedRpm);
         }
         if (const auto thermal = engine["thermal"]) {
             config.thermal.regulated = thermal["regulated"].as<bool>(config.thermal.regulated);

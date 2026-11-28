@@ -110,7 +110,7 @@ back this frame: the rev limiter, knock retard (at least 0.5°), coolant
 protection (above 108 °C), a diesel's smoke or quantity ceiling, an open
 wastegate (boost held at its target), a saturated injector (open for at
 least 99 % of its window), launch control, the overboost cut, and a
-turbocharger past its top speed line (or burst). It is telemetry: nothing
+turbocharger past its top speed line. It is telemetry: nothing
 reads it back.
 
 Two things follow the active rev limit rather than the authored one. The

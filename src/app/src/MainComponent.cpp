@@ -228,9 +228,7 @@ MainComponent::MainComponent() {
         return runtime_->latestGasField(field);
     });
     viewport_.setConfigEditor([this](const EngineConfig& edited) { return applyEngineEdit(edited); });
-    viewport_.setCylinderEditor([this](const EngineConfig& edited, double rampSeconds) {
-        return applyEngineEdit(edited, rampSeconds);
-    });
+    viewport_.setCylinderEditor([this](const EngineConfig& edited) { return applyEngineEdit(edited); });
     viewport_.onExhaustResolutionChanged = [this] { applyExhaustResolution(); };
     viewport_.onClaimKeyboard = [this] {
         if (!hasKeyboardFocus(false)) grabKeyboardFocus();
@@ -578,7 +576,7 @@ void MainComponent::toggleDatalog() {
     datalogTooltip_ = utf8("Recording to ") + file.getFullPathName() + utf8(" (key 9 stops)");
 }
 
-bool MainComponent::applyEngineEdit(const EngineConfig& requested, double rampSeconds) {
+bool MainComponent::applyEngineEdit(const EngineConfig& requested) {
     // The view, the designers and the A/B versions hold copies made before
     // the Audio workshop's last change: none of them switches backfires.
     auto edited = requested;
@@ -590,13 +588,13 @@ bool MainComponent::applyEngineEdit(const EngineConfig& requested, double rampSe
     constexpr double seaLevelPressureKpa = 101.325;
     const auto boostStepKpa = (edited.forcedInduction.wastegatePressureRatio
         - config_.forcedInduction.wastegatePressureRatio) * seaLevelPressureKpa;
-    const auto applied = applyEngineEditGroups(edited, rampSeconds);
+    const auto applied = applyEngineEditGroups(edited);
     if (applied && boostStepKpa != 0.0 && runtime_)
         (void)calibration::shiftBoostTargetTable(*runtime_->calibrationStore(), boostStepKpa);
     return applied;
 }
 
-bool MainComponent::applyEngineEditGroups(const EngineConfig& edited, double rampSeconds) {
+bool MainComponent::applyEngineEditGroups(const EngineConfig& edited) {
     auto scope = engineEditScope(config_, edited);
     if (!scope.any()) return true;
     if (scope.other || !runtime_ || !audio_ || runtime_->dynoRunning())
@@ -609,9 +607,9 @@ bool MainComponent::applyEngineEditGroups(const EngineConfig& edited, double ram
     scope = engineEditScope(config_, edited);
     if (scope.exhaust && !applyExhaustEdit(edited)) return false;
     scope = engineEditScope(config_, edited);
-    if (scope.camshafts && !applyCamshaftEdit(edited, rampSeconds)) return false;
+    if (scope.camshafts && !applyCamshaftEdit(edited)) return false;
     scope = engineEditScope(config_, edited);
-    if (scope.cylinders) return applyCylinderResize(edited, rampSeconds);
+    if (scope.cylinders) return applyCylinderResize(edited);
     return true;
 }
 
@@ -620,9 +618,8 @@ void MainComponent::switchAbVersion() {
     abVersions_[abActive_] = AbVersion { config_, runtime_->calibrationStore()->snapshot() };
     const auto next = 1U - abActive_;
     if (!abVersions_[next]) abVersions_[next] = abVersions_[abActive_];
-    // No ramp: the point is to hear the two versions back to back.
     const auto target = *abVersions_[next];
-    if (!applyEngineEdit(target.config, 0.0)) return;
+    if (!applyEngineEdit(target.config)) return;
     // A restart keeps the store, so its tables are the running version's.
     const auto store = runtime_->calibrationStore();
     if (store->snapshot() != target.tables) {
@@ -639,15 +636,14 @@ void MainComponent::resetAbVersions() {
     abActive_ = 0;
 }
 
-bool MainComponent::applyCamshaftEdit(const EngineConfig& edited, double rampSeconds) {
-    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCamshafts(edited, rampSeconds))
+bool MainComponent::applyCamshaftEdit(const EngineConfig& edited) {
+    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCamshafts(edited))
         return applyConfig(edited, false, true);
     const auto& running = runtime_->engineConfig();
     config_.camshafts = running.camshafts;
     for (std::size_t index = 0; index < config_.banks.size() && index < running.banks.size(); ++index)
         config_.banks[index].camshafts = running.banks[index].camshafts;
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -673,8 +669,7 @@ bool MainComponent::applySettingsEdit(const EngineConfig& edited) {
     // needs the restart after all.
     if (!audio_->replaceForcedInduction(config_.forcedInduction))
         return applyConfig(config_, false, true);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -694,8 +689,7 @@ bool MainComponent::applyIntakeEdit(const EngineConfig& edited) {
     // The simulation has the new intake: a sound that cannot follow it needs
     // the restart after all.
     if (!audio_->replaceIntake(config_)) return applyConfig(config_, false, true);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -725,25 +719,22 @@ bool MainComponent::applyExhaustEdit(const EngineConfig& requested) {
         return applyConfig(config_, false, true);
     }
     if (exhaustDesignerWindow_) exhaustDesignerWindow_->setConfig(config_);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
 
-bool MainComponent::applyCylinderResize(const EngineConfig& edited, double rampSeconds) {
-    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCylinderResize(edited, rampSeconds))
+bool MainComponent::applyCylinderResize(const EngineConfig& edited) {
+    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCylinderResize(edited))
         return applyConfig(edited, false, true);
-    // The view shows the target size at once; a ramp reaches it on the
-    // simulation thread.
+    // The simulation thread takes the size at each throw's next TDC.
     config_.cylinders = runtime_->engineConfig().cylinders;
     config_.crankJournals = runtime_->engineConfig().crankJournals;
     renderSnapshotBuilder_ = std::make_unique<RenderSnapshotBuilder>(config_);
     renderSnapshotInterpolator_.reset();
     if (exhaustDesignerWindow_) exhaustDesignerWindow_->setConfig(config_);
     topBar_.setEngine(config_, selectedPresetIndex_);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -1012,7 +1003,7 @@ void MainComponent::fitVtecCamsToEngine() {
     if (!runtime_ || runtime_->dynoRunning()) return;
     auto edited = config_;
     if (!fitVtecCams(edited)) return;
-    if (applyEngineEdit(edited, 0.0)) syncEquipmentTables();
+    if (applyEngineEdit(edited)) syncEquipmentTables();
 }
 
 void MainComponent::syncEquipmentTables() {
@@ -2247,7 +2238,8 @@ void MainComponent::timerCallback() {
     model_.telemetry.push(model_.state);
     dataLogger_.push(model_.state);
     model_.currentRun = runtime_->currentDynoRun();
-    model_.diagnostics = diagnostics_.evaluate(config_, model_.state);
+    model_.diagnostics = diagnosticFilter_.update(diagnostics_.evaluate(config_, model_.state),
+        model_.state.simulationTimeSeconds);
     model_.dynoRunning = runtime_->dynoRunning();
     model_.scriptLive = scriptReloader_ != nullptr;
     model_.scriptRevision = scriptRevision_;

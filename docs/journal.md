@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Owner's report on 0.15.1: turbo burst out, ramp out, port in mm, ITB plates, boost creep, status bar, edit freeze
+
+- Physics and default sound untouched: `DynoSweepHarness --step 1000` K20A, 2JZ, RD350, LS3, 13B byte-identical against main (0f42787, its own VS tree); `AudioRenderHarness --catalogue-filter` K20A and 2JZ WAVs byte-identical.
+- Turbo: wheel damage and burst removed (the owner's CP4 had a 300 krpm design speed set by chance; the line sat on it); the 1.3 x design top line and its efficiency fall stay. Ramp choice removed: every live edit at the next cycle.
+- Edit freeze: not the simulation thread (it copies fields, then the kinematics table); the 3-D scene rebuilt on the message thread, `SceneExport --time-pose` 15-417 ms per catalogue engine (under a build), once per edited group. Built on a worker now; not timed in the app.
+- ITB plates = runner bore at the plate. Designed engines, plate only changed, `--step 500` WOT: K20A (31.9 -> 40.4 mm) -3 % at 3,500, +9 % at 8,000; CP4 (41.3 -> 37.1, the old plate already capped at the runner face) +0-1 %; LS3 (34.1 -> 45.4) -6 to -16 %. The LS3's old 832 N.m at 5,000 read MAP 127-135 kPa NA, VE 1.36: the area step amplified the ram, not a real engine. Catalogue and saved files keep their stored plates.
+- 2JZ EXTREME (owner): the 900 mm2 gate held 4.5 for 3.0 wide open (2,500 mm2 holds 3.00), peaks 357-377 bar against 140: destroyed in ~7 s. Now `ActiveLimit::boostCreep` and a warning; the pressure fault gives its numbers. 2JZ at a 1/20 gate: 3.54 for 1.30, named (`EngineLab.Turbocharger`).
+- Status bar: 12 of 18 catalogue engines cut above their redline, so the limiter lit "overrev" in red; now 1.02 x the active limit (the damage's reference). Readings shown after 1 s, kept 1 s; damage at once; information never a fault (`EngineLab.VehicleDynamics`). Not seen in the app.
+
 ## 2026-11-27 — Issues #8 (the pool's lost wake-up) and #10 (the interface cut off on scaled screens)
 
 - #8 (alxndrustinov): the pool's master stores the generation then loads the parked count; a parking worker stores the count then loads the generation. Under release/acquire both may read the old values: the worker sleeps, the master skips the notify and spins forever (seen on arm64). Now seq_cst, as reported. On x86-64 both are locked read-modify-writes already, so no test can show it here: `DynoSweepHarness --step 1000` K20A and RD350 byte-identical before/after.

@@ -5,6 +5,70 @@ All notable changes to EngineLab are listed here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break
 file formats, always with an in-memory migration).
 
+## [Unreleased]
+
+### Changed
+
+- **The exhaust port is drawn at its size, and keeps it.** The 3-D view drew
+  every four-stroke's exhaust port at a third of the bore, whatever was set,
+  so a new port diameter moved nothing on screen; it now draws the port the
+  engine flows (a production port looks as before). The diameter set in the
+  app is kept in millimetres (`exhaust_port_diameter_mm` on the camshaft): a
+  new exhaust valve diameter no longer drags the port with it.
+
+- **Individual throttles are as wide as their runners.** The designer and
+  the throttle layout choice shared the single body's area out between the
+  runners, so a sport four's plates were narrower than their runners (a
+  K20A's 31.9 mm in 40.4 mm runners): a restriction at full throttle, and a
+  step drawn in each runner. A plate in a runner now takes the runner's bore
+  where it sits, and the 3-D view lines each body up on its runner. Bodies
+  ahead of the plenum keep the total area, as before. Only new designs and a
+  new throttle layout choice change: saved engines keep their plates. A
+  designed K20A gains up to 9 % at the top; a designed LS3 with individual
+  throttles loses up to 16 %, the share its narrow plates had been adding by
+  amplifying the runner's ram wave (135 kPa in the port, without boost).
+
+- **The status bar shows only what lasts, the worst first.** It lit on most
+  engines that ran well: an engine at its rev limiter read as over-revving
+  (twelve of the eighteen catalogue engines cut above their redline), and a
+  tip-in's lean cycle or one rich frame showed as a fault. Over-revving is
+  now measured against the limiter, 2 % past it as the engine's damage is; a
+  reading shows once it has held a second and goes a second after it ends,
+  except one that damages the engine now, which shows at once; grip at its
+  limit is information, not a fault. The firing-pressure fault gives its
+  numbers, the pressure and the engine's limit.
+
+- **No more freeze on a live edit.** Every edit taken by the running engine
+  rebuilt the 3-D scene on the interface's thread (up to 0.4 s, twice for an
+  edit touching two groups), and the view stood still meanwhile. It is now
+  built beside it, and the view draws the old scene until the new one is
+  ready.
+
+### Added
+
+- **Boost creep is named.** A wastegate too small for its exhaust flow lets
+  the boost run past its target while wide open (a 900 mm2 gate held 4.5
+  for a 3.0 target on a heavily boosted six). The engine panel's limits
+  read "boost creep" and the status bar says to give the wastegate more flow
+  area.
+
+### Removed
+
+- **The "Over 3 s / Next cycle" button** of the bore, stroke, connecting rod,
+  valve and camshaft edits. The two could not be told apart by ear, and a
+  valve or mass edit restarts the engine anyway; the pause seen with both
+  was the interface rebuilding its 3-D scene (see Changed). Every such edit
+  now reaches the running engine at its next cycle.
+
+- **A turbocharger's wheel no longer bursts.** Past its top speed line a
+  wheel was damaged until it burst, and the engine then ran without boost
+  until it was stopped: a line set by mistake (a design speed of 300 krpm
+  with the line on it) stopped a turbo dead under load, with no clue why.
+  The line stays where a compressor map ends (1.3 times the design shaft
+  speed), and past it the wheel still loses its efficiency, which keeps the
+  shaft from running away. The turbo's "Top speed line" setting is gone; a
+  file's `maximum_shaft_speed_rpm` is ignored.
+
 ## [0.15.1] — 2026-11-27
 
 ### Added

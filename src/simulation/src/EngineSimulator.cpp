@@ -1,6 +1,7 @@
 #include <enginelab/simulation/EngineSimulator.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/simulation/EngineThermalModel.hpp>
 #include <enginelab/simulation/TransientChargeEstimator.hpp>
@@ -1793,6 +1794,7 @@ bool EngineSimulator::beginCamshaftChange(EngineConfig& target, double rampSecon
         std::swap(running.exhaustFlowCurve, wanted.exhaustFlowCurve);
         std::swap(running.continuousControl, wanted.continuousControl);
         running.exhaustPortHeadAreaFraction = wanted.exhaustPortHeadAreaFraction;
+        running.exhaustPortDiameterMm = wanted.exhaustPortDiameterMm;
         running.variableProfileEnabled = wanted.variableProfileEnabled;
         // The shaft-cycle clock the high cam engages on runs from here.
         hasVariableValveProfiles_ = hasVariableValveProfiles_ || running.variableProfileEnabled;
@@ -2872,6 +2874,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto bandGrowth = std::max(1.0,
                     (wastegateRatio - 1.0) / wastegateScheduledFromGaugeRatio);
                 const auto scheduledBandRatio = wastegateBandRatio * bandGrowth * bandGrowth * bandGrowth;
+                wastegateTargetRatio_ = wastegateRatio;
                 const auto proportional = (state_.boostPressureRatio
                     - wastegateRatio) / scheduledBandRatio;
                 const auto unclamped = proportional + wastegateIntegral_;
@@ -2888,13 +2891,6 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 std::array<double, maximumTurbochargers> shaftOmega {};
                 for (std::size_t index = 0; index < turbochargerCount; ++index)
                     shaftOmega[index] = state_.turbochargers[index].shaftSpeedRpm * 2.0 * std::numbers::pi / 60.0;
-                // A burst wheel: its shaft stands, its turbine is only a
-                // restriction in the gas, its compressor makes no head.
-                for (std::size_t index = 0; index < turbochargerCount; ++index)
-                    if (state_.turbochargers[index].wheelDamage >= 1.0) {
-                        shaftOmega[index] = 0.0;
-                        turbochargerTurbinePowerW[index] = 0.0;
-                    }
                 if (turbochargerCount > 1U) {
                     parallelCompressorSolveAgeSeconds_ += subDt;
                     if (parallelCompressorSolveAgeSeconds_ >= 2.5e-4
@@ -2955,14 +2951,6 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         turbochargerTurbinePowerW[index], unitFlowKgPerSecond, ambientTemperatureK,
                         state_.boostPressureRatio, subDt);
                     shaftOmega[index] = shaftAdvance.angularSpeedRadPerSecond;
-                    // Past the top speed line the wheel is overstressed.
-                    const auto topOmega = turboMaximumShaftSpeedRpm(turbo) * 2.0 * std::numbers::pi / 60.0;
-                    if (topOmega > 0.0 && shaftOmega[index] > topOmega && unit.wheelDamage < 1.0) {
-                        const auto overspeed = shaftOmega[index] / topOmega - 1.0;
-                        unit.wheelDamage = std::min(1.0, unit.wheelDamage
-                            + turboOverspeedDamagePerSecond * overspeed * overspeed * subDt);
-                        if (unit.wheelDamage >= 1.0) shaftOmega[index] = 0.0;
-                    }
                     compressorPowerW += shaftAdvance.compressorPowerWatts;
                     turbinePowerW += turbochargerTurbinePowerW[index];
                     state_.turboBearingPowerKw += shaftAdvance.bearingPowerWatts * 0.001;
@@ -4877,8 +4865,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     cylinder.exhaustValveCount, cylinder.exhaustValveDiameterMm,
                     valveTrain.exhaustDischargeCoefficient, 0.34, 0.41,
                     std::clamp(options_.exhaustMaximumHeadAreaFraction.value_or(
-                        cams.config->exhaustPortHeadAreaFraction > 0.0
-                            ? cams.config->exhaustPortHeadAreaFraction : 0.51),
+                        exhaustPortHeadAreaFraction(*cams.config, cylinder)),
                         0.05, 1.5));
             // The scavenging window as a state, opened and closed by the
             // transfer ports themselves and advanced by the sub-step. What it

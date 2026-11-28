@@ -2,6 +2,7 @@
 
 #include <enginelab/app/Theme.hpp>
 #include <algorithm>
+#include <vector>
 
 namespace enginelab::ui {
 
@@ -9,18 +10,20 @@ StatusBar::StatusBar(const DashboardModel& model) : model_(model) { setOpaque(tr
 
 StatusBar::Content StatusBar::compose() const {
     Content content;
-    const auto& diagnostics = model_.diagnostics;
-    const auto critical = std::any_of(diagnostics.begin(), diagnostics.end(), [](const Diagnostic& item) {
-        return item.severity == DiagnosticSeverity::critical;
-    });
-    if (diagnostics.empty()) {
+    // A fault is a warning or worse: information (grip at its limit) is not
+    // one, and the list comes most severe first.
+    std::vector<const Diagnostic*> faults;
+    for (const auto& item : model_.diagnostics)
+        if (item.severity != DiagnosticSeverity::information) faults.push_back(&item);
+    if (faults.empty()) {
         content.fault = utf8("\xe2\x97\x8f  No fault detected");
         content.faultColour = colours::ok;
     } else {
-        content.fault = utf8("\xe2\x96\xb2  ") + juce::String::fromUTF8(diagnostics.front().message.c_str());
-        if (diagnostics.size() > 1)
-            content.fault << "  (+" << juce::String(static_cast<int>(diagnostics.size() - 1)) << ")";
-        content.faultColour = critical ? colours::critical : colours::warn;
+        content.fault = utf8("\xe2\x96\xb2  ") + juce::String::fromUTF8(faults.front()->message.c_str());
+        if (faults.size() > 1)
+            content.fault << "  (+" << juce::String(static_cast<int>(faults.size() - 1)) << ")";
+        content.faultColour = faults.front()->severity == DiagnosticSeverity::critical
+            ? colours::critical : colours::warn;
     }
     const auto& health = model_.health;
     // Below 0.95 the simulation runs in slow motion: controls answer late and

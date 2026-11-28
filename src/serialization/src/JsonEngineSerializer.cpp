@@ -366,6 +366,7 @@ void readCarburettor(const Json& intake, CarburettorConfig& carburettor) {
             {"response_frequency_hz", cams.continuousControl.responseFrequencyHz}, {"samples", continuousSamples}}} };
     if (cams.exhaustPortHeadAreaFraction > 0.0)
         json["exhaust_port_head_area_fraction"] = cams.exhaustPortHeadAreaFraction;
+    if (cams.exhaustPortDiameterMm > 0.0) json["exhaust_port_diameter_mm"] = cams.exhaustPortDiameterMm;
     return json;
 }
 
@@ -380,6 +381,7 @@ void readCarburettor(const Json& intake, CarburettorConfig& carburettor) {
     value.intakeFlowCoefficient = cams.value("intake_flow_coefficient", value.intakeFlowCoefficient);
     value.exhaustFlowCoefficient = cams.value("exhaust_flow_coefficient", value.exhaustFlowCoefficient);
     value.exhaustPortHeadAreaFraction = cams.value("exhaust_port_head_area_fraction", 0.0);
+    value.exhaustPortDiameterMm = cams.value("exhaust_port_diameter_mm", 0.0);
     value.variableProfileEnabled = cams.value("variable_profile_enabled", false);
     value.switchRpm = cams.value("switch_rpm", value.switchRpm);
     value.switchThrottle = cams.value("switch_throttle", value.switchThrottle);
@@ -598,8 +600,7 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
                                {"turbulent_jet_noise_coefficient", config.forcedInduction.turbulentJetNoiseCoefficient},
                                {"turbocharger_count", config.forcedInduction.turbochargerCount},
                                {"compressor_design_mass_flow_kg_s", config.forcedInduction.compressorDesignMassFlowKgPerSecond},
-                               {"intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness},
-                               {"maximum_shaft_speed_rpm", config.forcedInduction.maximumShaftSpeedRpm}}},
+                               {"intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness}}},
         {"thermal", {{"regulated", config.thermal.regulated},
                       {"regulated_coolant_c", config.thermal.regulatedCoolantTemperatureC},
                       {"regulated_oil_c", config.thermal.regulatedOilTemperatureC},
@@ -958,7 +959,6 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
             config.forcedInduction.turbochargerCount = forced.value("turbocharger_count", config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced.value("compressor_design_mass_flow_kg_s", config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced.value("intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness);
-            config.forcedInduction.maximumShaftSpeedRpm = forced.value("maximum_shaft_speed_rpm", config.forcedInduction.maximumShaftSpeedRpm);
         }
         if (engine.contains("thermal")) {
             const auto& thermal = engine.at("thermal");

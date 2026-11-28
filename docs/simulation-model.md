@@ -811,16 +811,16 @@ wastegate holds the boost, the map only shows while the turbo spools. The
 compressor efficiency stays the authored constant: an efficiency island was
 measured further from the makers' torque figures (journal 2026-10-15).
 
-Past its top speed line (`maximum_shaft_speed_rpm`, by default 1.3 times
-the design speed; the catalogue peaks at 1.07) a wheel's tips go
+Past its top speed line (1.3 times the design speed; the catalogue peaks
+at 1.07) a wheel's tips go
 transonic: its efficiency falls as `(N / N_max)^-8`, half at 9 % past it,
 on the shaft's work and on the charge's heating alike, so the shaft is held
 near the line however much energy the turbine brings. Under the line the
-efficiency is the authored one, bit for bit. A wheel held past it is
-damaged (`wheelDamage`, `2 x^2` per second, `x` the share past the line);
-at 1 it bursts: the shaft stops and the engine runs without boost until it
-is reset. Both show as `ActiveLimit::turboOverspeed`, and the 3-D view's
-turbo inspector shows the line (editable) and the damage. The shape of the
+efficiency is the authored one, bit for bit. The wheel is not damaged
+past it: a burst wheel only ever stopped the boost of a line set by
+mistake, and the owner took it out (2026-11-27). Running past the line
+shows as `ActiveLimit::turboOverspeed` and in the 3-D view's turbo
+inspector; the line follows the design shaft speed. The shape of the
 collapse is a choice, not a fitted map (journal 2026-11-11): a real
 compressor map's speed lines bunch up towards choke there.
 

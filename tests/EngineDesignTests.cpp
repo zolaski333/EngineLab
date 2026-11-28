@@ -1148,11 +1148,20 @@ void throttleLayouts() {
     require(individual.config->intake.individualThrottles
             && individual.config->intake.throttleCount == individual.config->cylinders.size(),
         "one plate in each cylinder's runner");
+    // A plate in a runner is the runner's bore: the single body's area shared
+    // out gave a sport four's plates 0.79 of their runners, a WOT restriction
+    // and a step on screen (owner 2026-11-27).
+    require(individual.config->intake.throttleDiameterMm == individual.config->intake.runnerDiameterMm,
+        "an individual throttle is as wide as its runner");
     for (const auto layout : { ThrottleLayout::individual, ThrottleLayout::single, ThrottleLayout::plenumBodies }) {
         const auto refit = withThrottleLayout(*automatic.config, layout);
         require(refit.config.has_value() && throttleLayoutOf(*refit.config) == layout, refit.error);
-        require(std::abs(plateArea(refit.config->intake) / plateArea(automatic.config->intake) - 1.0) < 1.0e-9,
-            "the plates' total area is kept");
+        if (layout == ThrottleLayout::individual)
+            require(refit.config->intake.throttleDiameterMm == refit.config->intake.runnerDiameterMm,
+                "a refit puts a runner-sized plate in each runner");
+        else
+            require(std::abs(plateArea(refit.config->intake) / plateArea(automatic.config->intake) - 1.0) < 1.0e-9,
+                "bodies ahead of the plenum keep the plates' total area");
     }
     // A sport four's bodies ahead of the plenum, left for one body, come back
     // as they were (owner report 2026-11-24: the V4D3 could not return).

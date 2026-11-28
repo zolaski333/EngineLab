@@ -558,22 +558,11 @@ namespace {
 } // namespace
 
 PartInspector::PartInspector() {
-    for (auto* button : { &resetEdit_, &rampEdit_, &choiceEdit_, &secondChoiceEdit_ }) addChildComponent(button);
+    for (auto* button : { &resetEdit_, &choiceEdit_, &secondChoiceEdit_ }) addChildComponent(button);
     // A click opens the list of options (it used to step to the next one, so
     // reaching the fourth gearbox meant three restyles of the running box).
     choiceEdit_.onClick = [this] { openChoice(false); };
     secondChoiceEdit_.onClick = [this] { openChoice(true); };
-    rampEdit_.setTooltip("When the engine takes the change: at the next cycle, or gradually over "
-                         + juce::String(EngineViewport::cylinderRampSeconds, 0) + " s");
-    const auto showRamp = [this] {
-        rampEdit_.setButtonText(gradual_ ? "Over " + juce::String(EngineViewport::cylinderRampSeconds, 0) + " s"
-                                         : juce::String("Next cycle"));
-    };
-    rampEdit_.onClick = [this, showRamp] {
-        gradual_ = !gradual_;
-        showRamp();
-    };
-    showRamp();
     valueEditor_.setJustification(juce::Justification::centred);
     valueEditor_.setFont(monoFont(11.5F, false));
     valueEditor_.setIndents(4, 3);
@@ -604,7 +593,7 @@ void PartInspector::sendEdit() {
     auto changed = false;
     for (std::size_t index = 0; index < pending_.size(); ++index)
         changed = changed || std::abs(pending_[index] - edit_->fields[index].value) >= 1.0e-6;
-    if (changed) onApplyEdit(pending_, gradual_);
+    if (changed) onApplyEdit(pending_);
 }
 
 void PartInspector::setEdit(std::optional<Edit> edit) {
@@ -665,7 +654,6 @@ void PartInspector::setEdit(std::optional<Edit> edit) {
         upButtons_[index]->setTooltip(tip(1.0));
     }
     resetEdit_.setVisible(edit_.has_value());
-    rampEdit_.setVisible(edit_.has_value() && edit_->offersRamp);
     const auto showChoice = [this](std::optional<Edit::Choice>* choice, ActionButton& button) {
         const auto shown = edit_.has_value() && choice->has_value() && !(*choice)->options.empty();
         button.setVisible(shown);
@@ -792,8 +780,7 @@ void PartInspector::resized() {
     auto buttons = area.removeFromTop(inspectorEditButtons).withTrimmedTop(4);
     resetEdit_.setBounds(buttons.removeFromRight(64));
     buttons.removeFromRight(6);
-    rampEdit_.setBounds(buttons.removeFromRight(92));
-    choiceEdit_.setBounds(rampEdit_.getBounds().withLeft(rampEdit_.getRight() - 128));
+    choiceEdit_.setBounds(buttons.removeFromRight(128));
 }
 
 void PartInspector::paintEdit(juce::Graphics& g, juce::Rectangle<int> area) const {
@@ -1176,7 +1163,7 @@ EngineViewport::EngineViewport(const DashboardModel& model) : model_(model), cut
     legend_.setInterceptsMouseClicks(false, false);
     inspector_.onClose = [this] { setSelectedPart(-1); };
     inspector_.setUnits(&model_.units);
-    inspector_.onApplyEdit = [this](const std::vector<double>& values, bool gradual) { applyEdit(values, gradual); };
+    inspector_.onApplyEdit = [this](const std::vector<double>& values) { applyEdit(values); };
     inspector_.onChoice = [this](int index) { applyPartChoice(index); };
     inspector_.onSecondChoice = [this](int index) { applyPartChoice(index, true); };
     inspector_.onDoneTyping = [this] { if (onClaimKeyboard) onClaimKeyboard(); };
@@ -1229,11 +1216,11 @@ void EngineViewport::setConfigEditor(std::function<bool(const EngineConfig&)> ed
     configEditor_ = std::move(editor);
 }
 
-void EngineViewport::setCylinderEditor(std::function<bool(const EngineConfig&, double)> editor) {
+void EngineViewport::setCylinderEditor(std::function<bool(const EngineConfig&)> editor) {
     cylinderEditor_ = std::move(editor);
 }
 
-void EngineViewport::applyEdit(const std::vector<double>& values, bool gradual) {
+void EngineViewport::applyEdit(const std::vector<double>& values) {
     if (!scene_ || selectedPart_ < 0 || values.empty()) return;
     // Every edit has its own field count; a pair below is a length and a
     // diameter, a bore and a stroke...
@@ -1245,21 +1232,21 @@ void EngineViewport::applyEdit(const std::vector<double>& values, bool gradual) 
         && scene_->ducts()[static_cast<std::size_t>(identity.duct)].kind == render::DuctKind::exhaustComponent)
         applyExhaustEdit(first, second);
     else if (role == render::PartRole::liner || role == render::PartRole::piston)
-        applyCylinderEdit(values, gradual);
+        applyCylinderEdit(values);
     else if (role == render::PartRole::rod && !partEditor_)
-        applyRodEdit(first, gradual);
+        applyRodEdit(first);
     else if (partEditor_ && (role == render::PartRole::head || role == render::PartRole::rod
                              || role == render::PartRole::intakeValve
                              || role == render::PartRole::exhaustValve))
-        applyCamshaftEdit(values, gradual);
+        applyCamshaftEdit(values);
     else if (partEditor_)
         applyPartEdit(values);
 }
 
-void EngineViewport::applyCamshaftEdit(const std::vector<double>& values, bool gradual) {
+void EngineViewport::applyCamshaftEdit(const std::vector<double>& values) {
     if (!scene_ || !cylinderEditor_ || !partEditor_ || selectedPart_ < 0) return;
     auto edited = scene_->config();
-    sendCylinderEdit(edited, partEditor_(edited, values), gradual);
+    sendCylinderEdit(edited, partEditor_(edited, values));
 }
 
 void EngineViewport::applyPartEdit(const std::vector<double>& values) {
@@ -1306,7 +1293,7 @@ void EngineViewport::applyPartChoice(int index, bool second) {
     }
 }
 
-void EngineViewport::applyCylinderEdit(const std::vector<double>& values, bool gradual) {
+void EngineViewport::applyCylinderEdit(const std::vector<double>& values) {
     if (!scene_ || !cylinderEditor_ || selectedPart_ < 0 || values.empty()) return;
     auto edited = scene_->config();
     // The ratio alone when the cylinders are not one size (cylinderEdit).
@@ -1319,17 +1306,17 @@ void EngineViewport::applyCylinderEdit(const std::vector<double>& values, bool g
         error = resizeCylinders(edited, values[0], values[1]);
     if (error.empty() && ratio != scene_->config().cylinders.front().compressionRatio)
         error = setCompressionRatio(edited, ratio);
-    sendCylinderEdit(edited, error, gradual);
+    sendCylinderEdit(edited, error);
 }
 
-void EngineViewport::applyRodEdit(double rodMm, bool gradual) {
+void EngineViewport::applyRodEdit(double rodMm) {
     if (!scene_ || !cylinderEditor_ || selectedPart_ < 0) return;
     auto edited = scene_->config();
     const auto error = resizeConnectingRods(edited, rodMm);
-    sendCylinderEdit(edited, error, gradual);
+    sendCylinderEdit(edited, error);
 }
 
-void EngineViewport::sendCylinderEdit(const EngineConfig& edited, const std::string& error, bool gradual) {
+void EngineViewport::sendCylinderEdit(const EngineConfig& edited, const std::string& error) {
     if (!error.empty()) {
         inspector_.setEditStatus(juce::String::fromUTF8(error.c_str()));
         return;
@@ -1339,7 +1326,7 @@ void EngineViewport::sendCylinderEdit(const EngineConfig& edited, const std::str
         return;
     }
     reselect_ = Reselect { 0, 0, selectedPart_ };
-    if (!cylinderEditor_(edited, gradual ? cylinderRampSeconds : 0.0)) {
+    if (!cylinderEditor_(edited)) {
         reselect_.reset();
         inspector_.setEditStatus("The engine did not take the edit.");
     }
@@ -1369,13 +1356,57 @@ void EngineViewport::applyExhaustEdit(double lengthMm, double diameterMm) {
 }
 
 void EngineViewport::setEngine(const EngineConfig& config) {
+    // A build still running for an earlier engine is dropped when it ends.
+    ++sceneGeneration_;
+    queuedScene_.reset();
+    std::shared_ptr<const render::EngineModel3D> scene;
+    try {
+        scene = std::make_shared<const render::EngineModel3D>(config);
+    } catch (const std::exception&) {
+        scene.reset();
+    }
+    showScene(std::move(scene), config);
+}
+
+void EngineViewport::updateEngine(const EngineConfig& config) {
+    ++sceneGeneration_;
+    if (sceneBuild_.valid()) {
+        // The running build ends on an older engine: this one waits behind it.
+        queuedScene_ = config;
+        return;
+    }
+    startSceneBuild(config);
+}
+
+void EngineViewport::startSceneBuild(EngineConfig config) {
+    sceneBuild_ = std::async(std::launch::async, [config = std::move(config), generation = sceneGeneration_]() {
+        BuiltScene built { nullptr, config, generation };
+        try {
+            built.scene = std::make_shared<const render::EngineModel3D>(built.config);
+        } catch (const std::exception&) {
+            built.scene.reset();
+        }
+        return built;
+    });
+}
+
+void EngineViewport::takeBuiltScene() {
+    if (!sceneBuild_.valid()
+        || sceneBuild_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    auto built = sceneBuild_.get();
+    if (queuedScene_) {
+        startSceneBuild(std::move(*queuedScene_));
+        queuedScene_.reset();
+        return;
+    }
+    if (built.generation == sceneGeneration_) showScene(std::move(built.scene), built.config);
+}
+
+void EngineViewport::showScene(std::shared_ptr<const render::EngineModel3D> scene, const EngineConfig& config) {
     // After an edit made here, the camera stays and the part stays selected.
     const auto reselect = std::exchange(reselect_, std::nullopt);
-    try {
-        scene_ = std::make_shared<const render::EngineModel3D>(config);
-    } catch (const std::exception&) {
-        scene_.reset();
-    }
+    scene_ = std::move(scene);
     if (scene_) listenerFrame_ = render::ListenerFrame::of(*scene_);
     soundSources_ = scene_ ? listenerFrame_.sources(*scene_) : AcousticSourcePlacements {};
     ++soundSourcesVersion_;
@@ -1771,7 +1802,6 @@ void EngineViewport::updateInspector() {
         }
         result.value("Compression ratio", config.cylinders.front().compressionRatio, utf8(" : 1"), 1, 0.5, 0.1, 5.0,
                      20.0);
-        result.offersRamp = true;
         result.note = size ? "Every cylinder changes, each crank throw at its gas-exchange TDC. A new bore or stroke "
                              "keeps the compression ratio; a higher ratio gives more torque, and knocks sooner."
                            : "Every cylinder takes the ratio: a higher one gives more torque, and knocks sooner. The "
@@ -2101,7 +2131,6 @@ void EngineViewport::updateInspector() {
                     bankCentrelinesNow.push_back(bank.camshafts.exhaustCenterlineDegrees);
                 }
             }
-            timing.offersRamp = true;
             timing.note = juce::String("Degrees after TDC for the intake, before it for the exhaust: smaller "
                                        "centrelines, more overlap. Every camshaft moves by as much, every cylinder "
                                        "takes the ratio (a higher one gives more torque, and knocks sooner). ")
@@ -2265,7 +2294,6 @@ void EngineViewport::updateInspector() {
             const auto pistonMassNow = std::round(cylinder->pistonMassGrams);
             rodEdit.value("Rod mass", rodMassNow, " g", 0, 10.0, 1.0, 1.0, 5'000'000.0);
             rodEdit.value("Piston mass", pistonMassNow, " g", 0, 10.0, 1.0, minimumPistonMassGrams, 2'500'000.0);
-            rodEdit.offersRamp = true;
             rodEdit.note = "Every rod changes, each crank throw at its gas-exchange TDC. "
                            "The compression ratio stays. A mass typed in is every cylinder's.";
             edit = rodEdit;
@@ -2524,7 +2552,6 @@ void EngineViewport::updateInspector() {
                 "engine takes it: fitted, it starts on the low cam; removed, the high cam drops back on its next "
                 "base circle.",
                 vtec ? 1 : 0 };
-            camEdit.offersRamp = true;
             camEdit.note = vtec ? "Every camshaft moves by as much, its VTEC cam too; the VTEC figures move the VTEC "
                                   "cam alone. The running engine takes it."
                                 : "Every camshaft moves by as much, its high profile too. The running engine takes it.";
@@ -2654,7 +2681,7 @@ void EngineViewport::updateInspector() {
                 "full lift (its effective area, as a flow bench reads it), per valve, every cylinder's. It caps the "
                 "valve's flow once the lift is past about a quarter of its diameter; below that the curtain sets it. "
                 "A production port is about 0.71 of the valve (51 % of its area), a ported race head 0.80-0.90. "
-                "The running engine takes it.");
+                "Once set it keeps its size when the valves change. The running engine takes it.");
             edit->note = joins ? edit->note + " " + portNote + " Joined restarts it." : portNote;
             const auto shown = *port;
             partEditor_ = [shown](EngineConfig& edited, const std::vector<double>& values) {
@@ -2717,16 +2744,10 @@ void EngineViewport::updateInspector() {
         add("Design shaft speed", krpm(forced.designShaftSpeedRpm));
         {
             const auto topRpm = turboMaximumShaftSpeedRpm(forced);
-            auto worstDamage = 0.0;
             auto overspeed = false;
-            for (std::size_t index = 0; index < units; ++index) {
-                worstDamage = std::max(worstDamage, state.turbochargers[index].wheelDamage);
+            for (std::size_t index = 0; index < units; ++index)
                 overspeed = overspeed || state.turbochargers[index].shaftSpeedRpm > topRpm;
-            }
-            add("Top speed line", krpm(topRpm) + (overspeed ? ", OVERSPEED" : ""));
-            if (worstDamage > 0.0)
-                add("Wheel damage", worstDamage >= 1.0 ? juce::String("burst: no boost until reset")
-                                                       : juce::String(juce::roundToInt(100.0 * worstDamage)) + " %");
+            add("Top speed line", krpm(topRpm) + (overspeed ? ", past it: efficiency falling" : ""));
         }
         add("Turbine flow area", area(forced.turbineFlowAreaMm2));
         add("Wastegate flow area", area(forced.wastegateFlowAreaMm2));
@@ -2752,8 +2773,6 @@ void EngineViewport::updateInspector() {
             edit->value("Surge (flutter): 1 on", forced.compressorSurge ? 1.0 : 0.0, "", 0, 1.0, 1.0, 0.0, 1.0);
             edit->value("Turbochargers", static_cast<double>(forced.turbochargerCount), "", 0, 1.0, 1.0, 1.0,
                         static_cast<double>(maximumTurbochargers));
-            const auto shownTopKrpm = turboMaximumShaftSpeedRpm(forced) / 1'000.0;
-            edit->value("Top speed line", shownTopKrpm, " krpm", 0, 5.0, 1.0, 1.0, 1'000'000.0);
             // How fast the wheel spools: the rotor's inertia (g cm2, a
             // whole number for a car's turbo) and the shaft speed its map
             // is drawn for. Each unit's, after a count share.
@@ -2780,12 +2799,12 @@ void EngineViewport::updateInspector() {
                               "throttle shut on boost without one blows the charge back through the wheel in bursts "
                               "(off by default). The running engine takes these. Another turbocharger count "
                               "shares the same total turbo out between identical units, and a path given another "
-                              "turbo: both restart the engine. Past its top speed line (1.3 x the design speed "
-                              "unless set) the wheel loses its efficiency fast and is damaged until it bursts; "
-                              "the ECU's overboost cut (ECU tuner) cuts the fuel first unless it is off. Rotor "
+                              "turbo: both restart the engine. Past its top speed line (1.3 x the design speed) "
+                              "the wheel loses its efficiency fast; the ECU's overboost cut (ECU tuner) cuts the "
+                              "fuel first unless it is off. Rotor "
                               "inertia: a lighter rotor spools sooner (lag); design shaft speed: the speed its "
                               "efficiency map peaks at, which also sets the default top speed line.");
-            partEditor_ = [choosesUnit, pathIndex, shownTopKrpm, shownInertia, shownDesignKrpm](
+            partEditor_ = [choosesUnit, pathIndex, shownInertia, shownDesignKrpm](
                               EngineConfig& edited, const std::vector<double>& values) {
                 const auto wastegate = values[0];
                 const auto turbineAreaMm2 = values[1];
@@ -2801,22 +2820,19 @@ void EngineViewport::updateInspector() {
                 turbo.intercoolerEffectiveness = std::clamp(intercoolerPercent / 100.0, 0.0, 0.95);
                 turbo.blowOffValveFlowAreaMm2 = std::max(0.0, blowOffAreaMm2);
                 turbo.compressorSurge = surge;
-                // Written only when moved: the line shown is rounded to a krpm.
-                if (values.size() > 6U && std::abs(values[6] - shownTopKrpm) >= 0.5)
-                    turbo.maximumShaftSpeedRpm = values[6] * 1'000.0;
                 // Written only when moved: both are shown rounded.
-                if (values.size() > 8U) {
-                    if (std::abs(values[7] - shownInertia) >= 0.5) turbo.shaftInertiaKgM2 = values[7] * 1.0e-7;
-                    if (std::abs(values[8] - shownDesignKrpm) >= 0.5) turbo.designShaftSpeedRpm = values[8] * 1'000.0;
+                if (values.size() > 7U) {
+                    if (std::abs(values[6] - shownInertia) >= 0.5) turbo.shaftInertiaKgM2 = values[6] * 1.0e-7;
+                    if (std::abs(values[7] - shownDesignKrpm) >= 0.5) turbo.designShaftSpeedRpm = values[7] * 1'000.0;
                 }
-                if (choosesUnit && values.size() > 9U && pathIndex < edited.exhaustPaths.size()
+                if (choosesUnit && values.size() > 8U && pathIndex < edited.exhaustPaths.size()
                     && count == turbo.turbochargerCount) {
                     // Written only when it changes: an authored index equal to
                     // the default is still another config, and a restart.
                     auto& editedPath = edited.exhaustPaths[pathIndex];
                     const auto now = editedPath.turbocharger >= 0
                         ? editedPath.turbocharger : static_cast<std::int32_t>(pathIndex % turbo.turbochargerCount);
-                    const auto wanted = static_cast<std::int32_t>(std::lround(values[9])) - 1;
+                    const auto wanted = static_cast<std::int32_t>(std::lround(values[8])) - 1;
                     if (wanted != now) editedPath.turbocharger = wanted;
                 }
                 if (count != turbo.turbochargerCount) edited = withTurbochargerCount(std::move(edited), count);
@@ -3493,6 +3509,7 @@ void EngineViewport::showSettingsMenu() {
 }
 
 void EngineViewport::refresh() {
+    takeBuiltScene();
     const auto now = wallSeconds();
     const auto use3d = context_.getTargetComponent() != nullptr;
     std::shared_ptr<const GasFieldSnapshot> newField;

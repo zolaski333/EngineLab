@@ -1078,10 +1078,6 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || !(config.forcedInduction.compressorDesignMassFlowKgPerSecond == 0.0
             || inRange(config.forcedInduction.compressorDesignMassFlowKgPerSecond, 0.0001, 500.0))
         || outOfRange("forcedInduction.intercoolerEffectiveness", config.forcedInduction.intercoolerEffectiveness, 0.0, 0.95)
-        // Zero: 1.3 x the design speed. No ceiling: a user may build a wheel
-        // that never meets its line.
-        || !(config.forcedInduction.maximumShaftSpeedRpm == 0.0
-            || inRange(config.forcedInduction.maximumShaftSpeedRpm, 1'000.0, 1.0e9))
         || outOfRange("thermal.regulatedCoolantTemperatureC", config.thermal.regulatedCoolantTemperatureC, 40.0, 130.0)
         || outOfRange("thermal.regulatedOilTemperatureC", config.thermal.regulatedOilTemperatureC, 40.0, 150.0)
         || !(config.thermal.coolantMassKjPerC == 0.0 || inRange(config.thermal.coolantMassKjPerC, 0.05, 500'000.0))
@@ -1418,7 +1414,8 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
             || (cam.continuousControl.enabled && cam.continuousControl.samples.empty())
             || cam.continuousControl.samples.size() > 128
             || !validateFlowCurve(cam.intakeFlowCurve) || !validateFlowCurve(cam.exhaustFlowCurve)
-            || !(cam.exhaustPortHeadAreaFraction == 0.0 || inRange(cam.exhaustPortHeadAreaFraction, 0.2, 1.2)))
+            || !(cam.exhaustPortHeadAreaFraction == 0.0 || inRange(cam.exhaustPortHeadAreaFraction, 0.2, 1.2))
+            || !(cam.exhaustPortDiameterMm == 0.0 || inRange(cam.exhaustPortDiameterMm, 1.0, 400.0)))
             return false;
         for (std::size_t index = 0; index < cam.continuousControl.samples.size(); ++index) {
             const auto& sample = cam.continuousControl.samples[index];

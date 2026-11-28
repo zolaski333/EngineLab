@@ -187,6 +187,12 @@ struct CamshaftConfig final {
      *  saturates at, read off a flow bench; 0 keeps the literature's
      *  production figure (0.51). */
     double exhaustPortHeadAreaFraction { 0.0 };
+    /** The exhaust port's effective diameter per valve, mm: the round hole
+     *  that flows what the port flows at full lift. When set it wins over
+     *  exhaustPortHeadAreaFraction, and a new valve diameter leaves the port
+     *  as it is (owner 2026-11-27: a port is a hole in the head, not a share
+     *  of the valve). 0: the fraction. */
+    double exhaustPortDiameterMm { 0.0 };
 };
 
 /** Length of the common trunk the scalar exhaust geometry gives its
@@ -849,8 +855,13 @@ enum class ActiveLimit : std::uint32_t {
     /** The boost ran past its target by the overboost margin: the ECU cuts
      *  the fuel until it falls back. */
     overboostCut = 1U << 8,
-    /** A turbocharger runs past its top speed line (or its wheel burst). */
-    turboOverspeed = 1U << 9
+    /** A turbocharger runs past its top speed line. */
+    turboOverspeed = 1U << 9,
+    /** The wastegate is wide open and the boost is still past its target:
+     *  the gate is too small for the exhaust flow (boost creep), and more
+     *  boost brings more exhaust (2JZ EXTREME, owner 2026-11-27: a 900 mm2
+     *  gate held 4.5 for 3.0; 2,500 mm2 held 3.00). */
+    boostCreep = 1U << 10
 };
 [[nodiscard]] constexpr bool hasActiveLimit(std::uint32_t mask, ActiveLimit bit) noexcept {
     return (mask & static_cast<std::uint32_t>(bit)) != 0U;
@@ -1154,10 +1165,6 @@ struct ForcedInductionConfig final {
      * The catalogue engines have none authored: with a real one their
      * torque rises 19-29 % above their makers' figures (journal 2026-10-15). */
     double intercoolerEffectiveness { 0.0 };
-    /** A turbocharger's top speed line, one unit, rpm: past it the wheel
-     * loses its efficiency fast and is damaged, until it bursts. 0: 1.3 x
-     * the design speed (turboMaximumShaftSpeedRpm). */
-    double maximumShaftSpeedRpm { 0.0 };
 };
 
 /** A compressor map's top speed line over the centre of its map: a map's
@@ -1166,11 +1173,12 @@ struct ForcedInductionConfig final {
  *  load (journal 2026-11-11). */
 inline constexpr double turboDefaultMaximumSpeedOverDesign = 1.3;
 
-/** One turbocharger's top speed line, rpm: the authored one, else 1.3 x its
- *  design speed. */
+/** One turbocharger's top speed line, rpm: 1.3 x its design speed, where
+ *  its map ends and its efficiency falls (compressorOverspeedEfficiencyScale).
+ *  The wheel is not damaged past it: the owner took the burst wheel out
+ *  (2026-11-27), as it only stopped the boost of a line set by mistake. */
 [[nodiscard]] inline double turboMaximumShaftSpeedRpm(const ForcedInductionConfig& turbo) noexcept {
-    return turbo.maximumShaftSpeedRpm > 0.0 ? turbo.maximumShaftSpeedRpm
-        : turboDefaultMaximumSpeedOverDesign * turbo.designShaftSpeedRpm;
+    return turboDefaultMaximumSpeedOverDesign * turbo.designShaftSpeedRpm;
 }
 
 /** Engine temperatures; the realistic (unregulated) model is
@@ -2280,10 +2288,6 @@ struct EngineState final {
          * from 1.5 it chokes. */
         double compressorFlowCoefficientRatio { 0.0 };
         double compressorEfficiency { 0.0 };
-        /** Damage from running past the top speed line, 0-1; at 1 the
-         * wheel has burst: the shaft stops and the compressor makes no
-         * boost until the engine is reset. */
-        double wheelDamage { 0.0 };
     };
     std::uint32_t turbochargerCount { 0 };
     std::array<Turbocharger, maximumTurbochargers> turbochargers {};

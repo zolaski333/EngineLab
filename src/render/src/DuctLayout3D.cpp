@@ -4144,15 +4144,25 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
             const auto total = polylineLength(fromPort);
             const auto plateAt = pending[r].plateFromValveMm > 0.0F
                 ? std::min(total, pending[r].plateFromValveMm) : 0.55F * total;
-            auto remaining = std::clamp(plateAt - 0.55F * bore, 0.0F, std::max(0.0F, total - 1.1F * bore));
-            for (std::size_t k = 1; k < fromPort.size(); ++k) {
-                const auto step = length(fromPort[k] - fromPort[k - 1U]);
-                if (remaining > step && k + 1U < fromPort.size()) {
-                    remaining -= step;
-                    continue;
+            // The body spans 1.1 bores centred on the plate. Its axis is the
+            // chord between where the runner's centreline enters and leaves
+            // it, not one segment's direction: on a bent runner a segment's
+            // direction carried the body off the pipe (owner 2026-11-27).
+            const auto start = std::clamp(plateAt - 0.55F * bore, 0.0F, std::max(0.0F, total - 1.1F * bore));
+            const auto pointAt = [&fromPort](float distance) {
+                for (std::size_t k = 1; k < fromPort.size(); ++k) {
+                    const auto step = length(fromPort[k] - fromPort[k - 1U]);
+                    if (distance <= step || k + 1U == fromPort.size())
+                        return fromPort[k - 1U] + (fromPort[k] - fromPort[k - 1U])
+                            * (step > 0.0F ? std::clamp(distance / step, 0.0F, 1.0F) : 0.0F);
+                    distance -= step;
                 }
-                const auto direction = normalise(fromPort[k] - fromPort[k - 1U]);
-                const auto face = fromPort[k - 1U] + direction * std::clamp(remaining, 0.0F, step);
+                return fromPort.back();
+            };
+            const auto face = pointAt(start);
+            const auto exit = pointAt(std::min(total, start + 1.1F * bore));
+            if (length(exit - face) > 1.0e-3F) {
+                const auto direction = normalise(exit - face);
                 auto up = -downAxis - direction * dot(-downAxis, direction);
                 up = length(up) > 1.0e-3F ? normalise(up) : normalise(cross(direction, zAxis));
                 DuctPiece body;
@@ -4164,7 +4174,6 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
                 body.bores.push_back({ face, direction, bore, pending[r].slide, up });
                 body.centreline = { face, face + direction * (1.1F * bore) };
                 pieces.push_back(std::move(body));
-                break;
             }
         }
         piece.centreline = std::move(route);

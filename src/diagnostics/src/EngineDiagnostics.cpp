@@ -1,5 +1,7 @@
 #include <enginelab/diagnostics/EngineDiagnostics.hpp>
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 
 namespace enginelab {
 std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, const EngineState& state) const {
@@ -7,7 +9,15 @@ std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, 
     if (state.knockLevel > 0.45) result.push_back({ DiagnosticSeverity::critical, "combustion.knock", "Severe knock: reduce compression, spark advance or load." });
     if (state.coolantTemperatureC > 112.0) result.push_back({ DiagnosticSeverity::warning, "thermal.coolant", "Coolant temperature too high." });
     if (state.misfireRate > 0.2) result.push_back({ DiagnosticSeverity::warning, "combustion.misfire", "Unstable combustion: check mixture and ignition." });
-    if (state.rpm > config.redlineRpm) result.push_back({ DiagnosticSeverity::critical, "mechanical.overrev", "Engine speed above the estimated mechanical limit." });
+    // Past the rev limit the engine is damaged (EngineSimulator measures its
+    // over-revving the same way: 2 % over the limit the ECU applies). The
+    // redline is a display mark: 12 of the 18 catalogue engines cut above
+    // it, so every run to the limiter lit this in red (owner 2026-11-27).
+    const auto revLimitRpm = state.activeRevLimitRpm > 0.0 ? state.activeRevLimitRpm
+        : config.ignition.revLimitRpm > 0.0 ? config.ignition.revLimitRpm : config.redlineRpm;
+    if (state.rpm > 1.02 * revLimitRpm)
+        result.push_back({ DiagnosticSeverity::critical, "mechanical.overrev",
+            "Engine speed past the rev limit: the engine is being damaged." });
     if (state.rpm > 900.0 && state.oilPressureKpa < 100.0) result.push_back({ DiagnosticSeverity::critical, "lubrication.pressure", "Oil pressure too low under load." });
     if (state.exhaustTemperatureC > 920.0) result.push_back({ DiagnosticSeverity::warning, "thermal.exhaust", "Exhaust temperature too high." });
     if (state.oilTemperatureC > 135.0) result.push_back({ DiagnosticSeverity::critical, "thermal.oil", "Critical oil temperature." });
@@ -84,12 +94,18 @@ std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, 
         result.push_back({ DiagnosticSeverity::warning,
             "exhaust.back_pressure", "Exhaust back pressure too high." });
     }
+    if (hasActiveLimit(state.activeLimits, ActiveLimit::boostCreep))
+        result.push_back({ DiagnosticSeverity::warning, "forced_induction.boost_creep",
+            "Boost past its target with the wastegate wide open: the wastegate is too small for this exhaust "
+            "flow (give it more flow area)." });
     if (state.damage > 0.5) result.push_back({ DiagnosticSeverity::critical, "mechanical.damage", "Significant mechanical damage: power and reliability degraded." });
     else if (state.wear > 0.35) result.push_back({ DiagnosticSeverity::warning, "mechanical.wear", "Measurable mechanical wear." });
     if (state.meanPistonSpeedMps > 25.0) result.push_back({ DiagnosticSeverity::warning, "mechanical.piston_speed", "High mean piston speed." });
-    if (state.peakCylinderPressureBar > peakCylinderPressureLimitBar(config))
+    if (const auto limitBar = peakCylinderPressureLimitBar(config); state.peakCylinderPressureBar > limitBar)
         result.push_back({ DiagnosticSeverity::critical, "mechanical.peak_pressure",
-            "Firing pressure above the engine's structural limit: the engine is being damaged." });
+            "Firing pressure " + std::to_string(std::lround(state.peakCylinderPressureBar)) + " bar, over the "
+                + std::to_string(std::lround(limitBar))
+                + " bar the engine is built for: it is being damaged (less boost or advance)." });
     if (state.peakPistonAccelerationG > 5'500.0)
         result.push_back({ DiagnosticSeverity::critical, "mechanical.piston_acceleration", "Critical piston acceleration for the reciprocating assembly." });
     if (state.clutchTemperatureC >= config.transmission.clutchFailureTemperatureC)
@@ -98,6 +114,46 @@ std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, 
         result.push_back({ DiagnosticSeverity::warning, "driveline.clutch_fade", "Clutch overheating: torque capacity dropping." });
     if (state.tractionLimited && state.throttle > 0.2)
         result.push_back({ DiagnosticSeverity::information, "vehicle.traction_limit", "Longitudinal force limited by available grip." });
+    std::stable_sort(result.begin(), result.end(), [](const Diagnostic& a, const Diagnostic& b) {
+        return a.severity > b.severity;
+    });
     return result;
+}
+
+namespace {
+/** Damaging the engine now: shown at once. Wear and piston speed are not. */
+[[nodiscard]] bool immediate(const std::string& code) {
+    return (code.starts_with("mechanical.") && code != "mechanical.wear" && code != "mechanical.piston_speed")
+        || code == "driveline.clutch_failure";
+}
+} // namespace
+
+std::vector<Diagnostic> DiagnosticFilter::update(std::vector<Diagnostic> evaluated, double timeSeconds) {
+    if (!std::isfinite(timeSeconds) || timeSeconds < lastTimeSeconds_) held_.clear();
+    lastTimeSeconds_ = std::isfinite(timeSeconds) ? timeSeconds : 0.0;
+    for (auto& diagnostic : evaluated) {
+        auto [entry, added] = held_.try_emplace(diagnostic.code);
+        if (added) entry->second.firstSeconds = timeSeconds;
+        entry->second.lastSeconds = timeSeconds;
+        entry->second.diagnostic = std::move(diagnostic);
+    }
+    std::vector<Diagnostic> shown;
+    for (auto entry = held_.begin(); entry != held_.end();) {
+        const auto& held = entry->second;
+        if (timeSeconds - held.lastSeconds > releaseSeconds) {
+            entry = held_.erase(entry);
+            continue;
+        }
+        if (immediate(held.diagnostic.code) || held.lastSeconds - held.firstSeconds >= onsetSeconds)
+            shown.push_back(held.diagnostic);
+        ++entry;
+    }
+    // A gap in a reading starts its onset over once it has been released;
+    // the map's order is not the rules', so the most severe come first and
+    // ties keep their code order, stable from frame to frame.
+    std::sort(shown.begin(), shown.end(), [](const Diagnostic& a, const Diagnostic& b) {
+        return a.severity != b.severity ? a.severity > b.severity : a.code < b.code;
+    });
+    return shown;
 }
 } // namespace enginelab

@@ -846,6 +846,23 @@ DesignedEngine withIntakeStyle(const EngineConfig& config, IntakeStyle style) {
     return designed;
 }
 
+namespace {
+
+/** An individual throttle's bore: the runner's own at the plate, so that wide
+ *  open the plate is the runner (the simulator caps a plate at its runner's
+ *  face). Sharing the single body's area out between the runners gave a
+ *  K20A 31.9 mm plates in 40.4 mm runners, a WOT restriction and a step on
+ *  screen (owner 2026-11-27). */
+[[nodiscard]] double individualThrottleBoreMm(const IntakeConfig& intake) noexcept {
+    const auto valveEnd = intake.runnerDiameterMm;
+    const auto mouth = intake.runnerPlenumDiameterMm > 0.0 ? intake.runnerPlenumDiameterMm : valveEnd;
+    const auto share = intake.throttleDistanceFromValveMm > 0.0 && intake.runnerLengthMm > 0.0
+        ? std::clamp(intake.throttleDistanceFromValveMm / intake.runnerLengthMm, 0.0, 1.0) : 0.55;
+    return valveEnd + (mouth - valveEnd) * share;
+}
+
+} // namespace
+
 ThrottleLayout throttleLayoutOf(const EngineConfig& config) noexcept {
     const auto& intake = config.intakePaths.empty() ? config.intake : config.intakePaths.front().geometry;
     if (intake.individualThrottles) return ThrottleLayout::individual;
@@ -879,13 +896,16 @@ DesignedEngine withThrottleLayout(const EngineConfig& config, ThrottleLayout lay
             config.forcedInduction.enabled ? std::max(1.0, config.forcedInduction.pressureRatio) : 1.0,
             cycleDegreesOf(config.cycle),
             diesel || !(stoichiometric > 0.0) ? 1.0 : stoichiometric / 14.7 };
-        // The plates' total area is kept: the engine breathes as it did at
-        // full throttle, through one bore or one a runner.
+        // Bodies ahead of the plenum keep the plates' total area: the engine
+        // breathes as it did at full throttle, through one bore or several.
+        // A plate in a runner takes the runner's bore at the plate.
         const auto refit = [&](IntakeConfig& intake, std::size_t cylinders, Derivation& settle) {
             const auto bores = individual || layout == ThrottleLayout::plenumBodies
                 ? static_cast<std::uint32_t>(std::max<std::size_t>(1, cylinders)) : 1U;
             const auto before = static_cast<double>(std::max(1U, intake.throttleCount));
-            intake.throttleDiameterMm *= std::sqrt(before / static_cast<double>(bores));
+            intake.throttleDiameterMm = individual && intake.runnerDiameterMm > 0.0
+                ? individualThrottleBoreMm(intake)
+                : intake.throttleDiameterMm * std::sqrt(before / static_cast<double>(bores));
             intake.throttleCount = bores;
             intake.individualThrottles = individual;
             if (intake.carburettor.enabled) {
@@ -1512,10 +1532,13 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
         const auto smallShare = std::min(1.0, litres / 0.05);
         const auto throttleFloor = minimumThrottleDiameterMm * std::sqrt(smallShare);
         const auto plenumFloor = minimumPlenumVolumeLitres * smallShare;
-        intake.throttleDiameterMm = derive("throttle_diameter_mm", "Throttle diameter", "mm",
-            std::max(throttleFloor, throttleDiameter), throttleDiameter < throttleFloor
-                ? throttleRule + " gives " + format(throttleDiameter) + ", raised to the simulator's floor"
-                : throttleRule);
+        intake.throttleDiameterMm = intake.individualThrottles
+            ? derive("throttle_diameter_mm", "Throttle diameter", "mm", individualThrottleBoreMm(intake),
+                  "the runner's bore at the plate: wide open the plate is the runner")
+            : derive("throttle_diameter_mm", "Throttle diameter", "mm",
+                  std::max(throttleFloor, throttleDiameter), throttleDiameter < throttleFloor
+                      ? throttleRule + " gives " + format(throttleDiameter) + ", raised to the simulator's floor"
+                      : throttleRule);
         const auto plenum = (spec.use == EngineUse::aircraft ? 0.7 : twoStroke ? 1.44 : 1.3) * litres;
         intake.plenumVolumeLitres = derive("plenum_volume_l", "Plenum", "L",
             std::max(plenumFloor, plenum), plenum < plenumFloor

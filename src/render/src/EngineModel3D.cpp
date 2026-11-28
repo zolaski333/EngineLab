@@ -1,5 +1,6 @@
 #include <enginelab/render/EngineModel3D.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1020,8 +1021,16 @@ void EngineModel3D::buildDucts() {
             appendTube(exhaust, catmullRom({ exhaustInner, spigot, exhaustEnd }, 10), { exhaustDiameter * 0.5F }, 18);
             exhaustPorts_.push_back(portAnchor(config.id, exhaustEnd, exhaustOut, exhaustDiameter, exhaustInner));
         } else {
-            // Exhaust port stub: out of the head on the exhaust side.
-            const auto exhaustDiameter = 0.34F * b;
+            // Exhaust port stub: out of the head on the exhaust side, as wide
+            // as the port the engine flows (all its valves' effective area
+            // in one round stub; owner 2026-11-27: a new port size moved
+            // nothing). A production four-valve port draws within 1 % of
+            // the 0.34 bore it was drawn at before.
+            const auto valves = static_cast<double>(std::clamp<std::uint32_t>(config.exhaustValveCount, 1U, 4U));
+            const auto exhaustDiameter = config_.cycle == EngineCycle::fourStroke
+                ? static_cast<float>(exhaustValveDiameterMm(config)
+                      * std::sqrt(exhaustPortHeadAreaFraction(camshaftOfCylinder(config_, config), config) * valves))
+                : 0.34F * b;
             const auto exhaustInner = cylinder.deckCentre + axis * (0.1F * b) + side * (0.22F * b);
             const auto exhaustPort = cylinder.deckCentre + axis * (0.3F * b) + side * (0.70F * b);
             const auto exhaustOut = normalise(side - axis * 0.25F);

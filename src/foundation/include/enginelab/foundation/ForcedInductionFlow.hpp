@@ -431,9 +431,6 @@ template <std::size_t N>
  *  times its design speed and ten bar (journal 2026-11-11). Exactly 1 up to
  *  the line. */
 inline constexpr double turboOverspeedEfficiencyExponent = 8.0;
-/** Wheel damage per second past the line: 2 x (overspeed share)^2, so 10 %
- *  over bursts the wheel in about 50 s, 20 % in 13 s, 30 % in 6 s. */
-inline constexpr double turboOverspeedDamagePerSecond = 2.0;
 
 [[nodiscard]] inline double compressorOverspeedEfficiencyScale(
     const ForcedInductionConfig& config, double angularSpeedRadPerSecond) noexcept {
