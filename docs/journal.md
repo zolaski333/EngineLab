@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Petrol efficiency, step 1: the energy balance and its baseline (measurement only)
+
+- Instrument: `DynoSweepHarness --energy-balance file` splits each point's metered fuel into brake, friction, pumping, wall heat (sealed part apart), exhaust and unburnt, from a ledger the simulator now keeps in `EngineState` (telemetry only: main CSV md5-identical before/after on K20A, 2JZ, RC8 saved-ECU, flag given or not). The shares close within 0.5 % on every running row; the unburnt share matches the fuel sent to the exhaust within ~0.01. Modes `--throttle`, `--map-kpa`, `--idle`, `--lambda`. `EngineLab.EnergyBalance` fails on the old harness. Full ctest at -j 4: 126/127, `AudioRender` timed out (180 s), passes alone (137 s).
+- Baseline (K20A, 2JZ, LS3, CP4, Hayabusa; the owner's RC8 file, boosted, `--saved-ecu`, and designed CBR; WOT, 50 kPa or throttle 0.15, idle, lambda 0.9/1.0/1.1; table in the session notes): completeness (released heat over metered fuel) is 0.88-0.93 at lambda 1.0 above 4,000 rpm, 0.81-0.86 at 2,000, no higher at lambda 1.1 (0.85-0.91), 0.65-0.88 at idle; 0.73-0.85 at the maps' lambda 0.86-0.91 (oxygen limit included).
+- Gross indicated efficiency on burnt fuel: 2JZ 0.39-0.40 (CR 8.7), RC8 0.41-0.44, LS3 0.44-0.45 (10.7), CBR 0.44-0.45, K20A 0.46 (11.5), CP4 and Hayabusa 0.46-0.47 (12.0, 12.5), flat from 2,000 rpm to the limiter and from 50 kPa to WOT. Wall heat 5-9 % of the fuel at WOT, 10-15 % at 50 kPa, 26-40 % at idle.
+- Brake efficiency at lambda 1.0 WOT: RC8 0.404 at 4,000 rpm, CBR 0.391 at 6,000, K20A 0.385 at 4,000, CP4 0.384, Hayabusa 0.382. Public reference: EPA's benchmark of the Toyota A25A-FKS (Kargul et al., SAE 2019-01-0249; 2.5 L, 13:1, Atkinson, cooled EGR, Tier 2 fuel): peak 39.8 % BTE near 2,500 rpm and 7 bar. Port-injected engines at WOT reaching that peak while 7-12 % of their fuel leaves unburnt: the burnt fuel converts too well.
+- Not measured: the fuel-air cycle ceiling (`fuel_air_ceiling` NaN; `tools/fuel_air_cycle.py`, for Cantera, never run). Heywood's 95-98 % lean combustion efficiency is the 2026-11-20 analysis's, not re-read. EPA's ALPHA maps not read numerically. `--map-kpa 50` cannot be held on CP4 and Hayabusa (shut throttle near 50 kPa). Physics, default sound and `combustionEfficiency` untouched. Not seen in the app.
+
 ## 2026-11-27 — Issue #9: the sourced dilution law kept, its idles recalibrated
 
 - The 2026-11-15 law (Poulos-Heywood on S_L, its 2/3 power on the turbulent part, coefficient 1.29, no load term), rebased on main; owner 2026-11-27: idle sound may change. CatalogReference passes; RD350 sweep 2,000-9,000 rpm within 1 % of main.

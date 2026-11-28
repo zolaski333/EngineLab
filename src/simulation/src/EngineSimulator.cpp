@@ -581,6 +581,10 @@ struct CylinderSubstepScratch final {
     double endGasKnockLevel {};
     double releasedEnergyJoules {};
     double meteredFuelMassKg {};
+    // Heat the chamber gas gave its walls this sub-step, and the part given
+    // while it was sealed: the energy ledger's telemetry only.
+    double wallHeatJoules {};
+    double sealedWallHeatJoules {};
     // Engine-wide events the cylinder pass raised. They are applied to state_
     // in cylinder order after the pass, so the pass writes nothing shared.
     std::uint64_t commandedSparkEvents {};
@@ -3342,6 +3346,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         double physicalEndGasKnockLevel = 0.0;
         double releasedEnergyJoules = 0.0;
         double meteredFuelMassKg = 0.0;
+        double wallHeatJoules = 0.0;
+        double sealedWallHeatJoules = 0.0;
         double exhaustTemperatureSumK = 0.0;
         std::array<double, 32> exhaustValveAreaM2 {};
         std::array<double, 32> exhaustValveDischargeCoefficient {};
@@ -3442,6 +3448,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 physicalEndGasKnockLevel, contribution.endGasKnockLevel);
             releasedEnergyJoules += contribution.releasedEnergyJoules;
             meteredFuelMassKg += contribution.meteredFuelMassKg;
+            wallHeatJoules += contribution.wallHeatJoules;
+            sealedWallHeatJoules += contribution.sealedWallHeatJoules;
         };
         // Nothing in the cylinder pass reads these, so applying them after a
         // cylinder (small engines) or after the whole pass, in cylinder order
@@ -5055,6 +5063,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 rotaryFace ? rotaryChamberSurfaceM2(config_.rotary, chamberVolume) : 0.0,
             });
             cylinderGas_[cylinderIndex].addHeatJoules(wallHeatTransfer.heatToGasJ);
+            contribution.wallHeatJoules -= wallHeatTransfer.heatToGasJ;
+            if (!valvesOpen) contribution.sealedWallHeatJoules -= wallHeatTransfer.heatToGasJ;
             if (cylinder.blowByCoefficient > 0.0) {
                 // Ring blow-by is a leak of ~0.1 mm2: applied at most every
                 // blowByUpdateIntervalSeconds over the time accumulated since,
@@ -7234,6 +7244,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 lastCyclePeakPressureKpa_[index] / 100.0);
 
         state_.resolvedHeatReleaseKw = releasedEnergyJoules / subDt / 1'000.0;
+        state_.cylinderHeatReleaseJoules += releasedEnergyJoules;
+        state_.cylinderWallHeatJoules += wallHeatJoules;
+        state_.cylinderSealedWallHeatJoules += sealedWallHeatJoules;
+        if (finalSubstepOfFrame) {
+            state_.cylinderIndicatedWorkJoules = 0.0;
+            state_.cylinderPumpingWorkJoules = 0.0;
+            for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
+                state_.cylinderIndicatedWorkJoules += indicatedWorkStates_[index].lifetimeJoules;
+                state_.cylinderPumpingWorkJoules += indicatedWorkStates_[index].lifetimePumpingJoules;
+            }
+        }
         const auto exhaustTarget = exhaustTemperatureSumK
             / static_cast<double>(config_.cylinders.size()) - 273.15;
         if (!config_.thermal.regulated) {

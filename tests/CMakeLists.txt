@@ -571,6 +571,13 @@ if(TARGET EngineLabDynoSweepHarness)
     set_tests_properties(EngineLab.TurboDownstreamAuthority
         PROPERTIES TIMEOUT 900)
     add_test(NAME EngineLab.DynoSchema COMMAND EngineLabDynoSweepHarness --schema-only)
+    # The cylinders' energy ledger closes: brake, friction, pumping, wall
+    # heat, exhaust and unburnt fuel add up to the fuel (EnergyBalanceCheck).
+    add_test(NAME EngineLab.EnergyBalance
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabDynoSweepHarness>
+            -DROOT=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/energy-balance-test.csv
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/EnergyBalanceCheck.cmake)
+    set_tests_properties(EngineLab.EnergyBalance PROPERTIES TIMEOUT 300)
     # Manufacturer-anchored rated points. Unlike CatalogPhysics, this is an
     # absolute torque/power gate: every point must be held within 2% rpm and
     # land within the committed 15% real-engine envelope.
