@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-28 — Petrol efficiency, step 4: the gates on steps 2-3, the source's domain, the anti-lag timer
+
+- Full ctest at -j 4 on Woschni (252755e): 125/127. Core zero-lift, AntiLag, CatalogReference, CatalogBoostHold and ExhaustSimulation pass again with no threshold touched (the wall heat took back what completeness 0.97 added). Tight margins, noted: flat-6 power +14.6 % (15 %), I5 boost ratio 2.552 (2.56).
+- RD350 idle (drift 69 rpm, gate 65): a smaller bypass is worse (1.75 mm2 drifts 100 rpm, 1.5 mm2 117 and hunts; 2 mm2 kept). The cause is the source's domain: NACA Report 616 measured four-strokes, and two-strokes and rotaries had 0.97 with no wall-heat step behind it (RD350 +3-13 % torque, 13B +5-17 %). They keep the older curve (da93bf5): RD350 and 13B WOT sweeps byte-identical to 262d2c1, RD350 idle drift 45 rpm.
+- Anti-lag (cdc1a1f, a defect, not a tolerance): its maximum time restarted whenever another exit held it a frame; the 2JZ's turbine inlet crossed 1,050 C as the 0.5 s ran out and it worked 1.0 s. It now counts the whole lift; a test pauses it 0.2 s (0.80 s on the old ECU, 0.51 s now). The 0 % kept run no longer reaches 1,050 C on 0.97 alone; it does again with Woschni.
+- Full ctest at -j 4 on da93bf5: 126/127. Left: `AudioRender` (alone): I5 133 dB SPL against the 132 runaway guard, flat-6 and CP3 into the output limiter. A sound-level decision, the owner's: not changed.
+- Sound against 262d2c1 (`AudioRenderHarness`): I5 +4.4 dB rms (low/mid 71/29 -> 44/56 %), 2JZ -2.1, EJ25 -0.9, all others within 0.7 dB; peaks +2-3 dB on K20A, flat-6, CP3. A/B pair `EngineLab-essais/ab-rendement-combine/` (8 engines, idle and rev, -20 LUFS), not listened to. Not seen in the app.
+
 ## 2026-11-28 — Petrol efficiency, step 3: Woschni's combustion term on four-stroke spark engines; the gas measured against Cantera
 
 - One factor, on top of step 2: the diesel's Woschni combustion term (C2 3.24e-3 m/(s K) over combustion and expansion, as written for an isooctane CFR engine in Energies 2025, 18, 475, eq. 10) for four-stroke spark engines. Rotary, two-strokes and diesel bit-unchanged (13B, RD350, EA288 rows identical).
