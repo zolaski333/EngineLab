@@ -16,9 +16,10 @@ Also printed: the share of the fuel's heating value the equilibrium products
 still hold as chemical energy at the end of expansion (CO, H2, ...), so the
 ceiling can be read on the fuel actually burnt: eta / (1 - that share).
 
-NOT YET RUN (2026-11-28): Cantera is not installed on the reference PC and
-installing it waits on the owner. Until it has run and been checked against a
-published fuel-air cycle point, the harness's `fuel_air_ceiling` column is NaN.
+Needs Cantera (`pip install cantera`, in a virtual environment: it is not a
+dependency of the project). Run 2026-11-28 with Cantera 3.2.0 to fill the
+tables in tools/DynoSweepHarness.cpp; not checked against a published
+fuel-air cycle table (none was readable).
 
 Usage: python tools/fuel_air_cycle.py [--t1 K] [--p1 bar] [--cpp]
 --cpp prints the table as the C++ initialiser EngineLabDynoSweepHarness uses.
@@ -47,13 +48,12 @@ def mixture(gas, lam):
 
 def heating_value(gas):
     """Lower heating value of the fuel, J/kg, from the same data at 298.15 K."""
+    # One kmol of fuel: enthalpies per kmol of mixture times the kmol present.
     gas.TPX = 298.15, ct.one_atm, {FUEL: 1.0, "O2": 12.5}
-    h_reactants = gas.enthalpy_mass * 1.0
-    mass_reactants = gas.mean_molecular_weight
+    h_reactants = gas.enthalpy_mole * 13.5
     gas.TPX = 298.15, ct.one_atm, {"CO2": 8.0, "H2O": 9.0}
-    h_products = gas.enthalpy_mass * gas.mean_molecular_weight / mass_reactants
-    fuel_mass_fraction = gas.molecular_weights[gas.species_index(FUEL)] / mass_reactants
-    return (h_reactants - h_products) / fuel_mass_fraction
+    h_products = gas.enthalpy_mole * 17.0
+    return (h_reactants - h_products) / gas.molecular_weights[gas.species_index(FUEL)]
 
 
 def chemical_energy_left(gas, lhv):

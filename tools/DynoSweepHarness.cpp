@@ -42,6 +42,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -102,11 +103,11 @@ std::optional<double> fixedLambda;
 // --map-kpa: the pedal its integral controller moves, carried from point to
 // point as the sweep's warm start is; each engine starts a third open.
 double heldThrottle = 0.35;
-constexpr std::array<std::string_view, 29> energyColumnNames {
+constexpr std::array<std::string_view, 30> energyColumnNames {
     "engine", "mode", "target_rpm", "actual_rpm", "throttle", "map_kpa", "lambda",
     "compression_ratio", "power_kw", "bsfc_g_kwh", "fuel_kw", "completeness",
     "flame_efficiency", "eta_gross_metered", "eta_gross_burnt", "eta_net_metered",
-    "eta_brake", "fuel_air_ceiling", "share_brake", "share_friction", "share_pumping",
+    "eta_brake", "fuel_air_ceiling", "fuel_air_ceiling_burnt", "share_brake", "share_friction", "share_pumping",
     "share_wall", "share_wall_sealed", "share_exhaust", "share_unburnt", "share_sum",
     "exhaust_fuel_share", "diluent_at_spark", "advance_deg",
 };
@@ -614,9 +615,66 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
     return acc;
 }
 
-// Heywood's fuel-air cycle ceiling is not built in yet: NaN.
-[[nodiscard]] double fuelAirCycleCeiling(double /*compressionRatio*/, double /*lambda*/) noexcept {
-    return std::numeric_limits<double>::quiet_NaN();
+// The fuel-air cycle (Heywood, Internal Combustion Engine Fundamentals, 5.5):
+// frozen isentropic compression, constant-volume combustion to equilibrium,
+// isentropic expansion in equilibrium; isooctane vapour, no residual, no heat
+// loss. tools/fuel_air_cycle.py --t1 350 --p1 1 (Cantera 3.2.0, nasa_gas.yaml:
+// NASA Glenn coefficients) computed both tables: the cycle's indicated
+// efficiency on the fuel supplied, and the share of the fuel's heating value
+// (44.65 MJ/kg, the same data) its products still hold as CO and H2 after
+// expansion. Rows compression ratio 8-14, columns lambda.
+constexpr std::array<double, 7> fuelAirRatios { 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0 };
+constexpr std::array<double, 9> fuelAirLambdas { 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.20, 1.30 };
+constexpr std::array<std::array<double, 9>, 7> fuelAirEfficiency {{
+    { 0.3392, 0.3634, 0.3867, 0.4082, 0.4250, 0.4327, 0.4381, 0.4464, 0.4530 },
+    { 0.3534, 0.3787, 0.4031, 0.4258, 0.4437, 0.4514, 0.4568, 0.4651, 0.4718 },
+    { 0.3657, 0.3920, 0.4173, 0.4410, 0.4599, 0.4677, 0.4730, 0.4814, 0.4880 },
+    { 0.3765, 0.4036, 0.4299, 0.4544, 0.4742, 0.4820, 0.4873, 0.4956, 0.5023 },
+    { 0.3862, 0.4141, 0.4410, 0.4664, 0.4870, 0.4947, 0.5000, 0.5084, 0.5151 },
+    { 0.3949, 0.4234, 0.4511, 0.4771, 0.4984, 0.5061, 0.5114, 0.5198, 0.5265 },
+    { 0.4028, 0.4319, 0.4602, 0.4869, 0.5088, 0.5165, 0.5218, 0.5301, 0.5368 },
+}};
+constexpr std::array<std::array<double, 9>, 7> fuelAirChemicalEnergyLeft {{
+    { 0.2647, 0.1994, 0.1336, 0.0672, 0.0065, 0.0011, 0.0004, 0.0001, 0.0000 },
+    { 0.2644, 0.1992, 0.1334, 0.0670, 0.0051, 0.0007, 0.0003, 0.0001, 0.0000 },
+    { 0.2641, 0.1990, 0.1333, 0.0669, 0.0041, 0.0005, 0.0002, 0.0000, 0.0000 },
+    { 0.2638, 0.1988, 0.1331, 0.0669, 0.0033, 0.0004, 0.0001, 0.0000, 0.0000 },
+    { 0.2635, 0.1986, 0.1330, 0.0668, 0.0027, 0.0003, 0.0001, 0.0000, 0.0000 },
+    { 0.2633, 0.1984, 0.1329, 0.0667, 0.0023, 0.0002, 0.0001, 0.0000, 0.0000 },
+    { 0.2630, 0.1982, 0.1327, 0.0667, 0.0019, 0.0001, 0.0001, 0.0000, 0.0000 },
+}};
+
+// Bilinear in compression ratio and lambda; NaN outside the tables (no
+// extrapolation: a two-stroke's trapped ratio or a diesel's falls out).
+template <std::size_t Rows, std::size_t Columns>
+[[nodiscard]] double fuelAirLookup(const std::array<std::array<double, Columns>, Rows>& table,
+                                   double compressionRatio, double lambda) noexcept {
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    if (!(compressionRatio >= fuelAirRatios.front() && compressionRatio <= fuelAirRatios.back())
+        || !(lambda >= fuelAirLambdas.front() && lambda <= fuelAirLambdas.back()))
+        return nan;
+    auto bracket = [](const auto& axis, double value) {
+        std::size_t index = 0;
+        while (index + 2 < axis.size() && value > axis[index + 1]) ++index;
+        return std::pair { index, (value - axis[index]) / (axis[index + 1] - axis[index]) };
+    };
+    const auto [row, rowWeight] = bracket(fuelAirRatios, compressionRatio);
+    const auto [column, columnWeight] = bracket(fuelAirLambdas, lambda);
+    const auto low = table[row][column] + (table[row][column + 1] - table[row][column]) * columnWeight;
+    const auto high = table[row + 1][column]
+        + (table[row + 1][column + 1] - table[row + 1][column]) * columnWeight;
+    return low + (high - low) * rowWeight;
+}
+
+[[nodiscard]] double fuelAirCycleCeiling(double compressionRatio, double lambda) noexcept {
+    return fuelAirLookup(fuelAirEfficiency, compressionRatio, lambda);
+}
+
+// The same ceiling on the fuel the cycle could burn: over 1 - the chemical
+// energy its products keep, so it reads against eta_gross_burnt.
+[[nodiscard]] double fuelAirCycleCeilingBurnt(double compressionRatio, double lambda) noexcept {
+    return fuelAirCycleCeiling(compressionRatio, lambda)
+        / (1.0 - fuelAirLookup(fuelAirChemicalEnergyLeft, compressionRatio, lambda));
 }
 
 void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
@@ -656,6 +714,7 @@ void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
            << (heatReleaseW > 0.0 ? grossW / heatReleaseW : std::numeric_limits<double>::quiet_NaN())
            << ',' << perFuel(indicatedW) << ',' << shareBrake
            << ',' << fuelAirCycleCeiling(compressionRatio, sample.lambda)
+           << ',' << fuelAirCycleCeilingBurnt(compressionRatio, sample.lambda)
            << ',' << shareBrake << ',' << shareFriction << ',' << sharePumping << ',' << shareWall
            << ',' << perFuel(window.sealedWallHeatJoules / seconds) << ',' << shareExhaust
            << ',' << shareUnburnt
