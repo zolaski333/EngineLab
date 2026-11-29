@@ -1,0 +1,101 @@
+# Refuted — do not propose again without new evidence
+
+What was measured and refuted, so nobody repeats it. Read it before
+proposing any physics, sound or performance change; a refutation is worth an
+improvement, so each new one goes here (`.claude/CLAUDE.md` points to this
+page). Each measurement is in [the journal](journal.md) or the docs archive
+(tag `archive/docs-2026-09`).
+
+- **Exhaust**: the "unified duct" rewrite (the 300 mm mesh carries the audible
+  geometry, 12-14 dB); CFL 0.9; MUSCL-Hancock; third-order faces; one-sided open
+  ends; deepening the muffler's single chamber (16 dB notch on the EJ25
+  fundamental); the exhaust valve's flow as a four-valve superbike's missing
+  power (Cd 0.90 and plateau 1.5 give the designed CBR +3 %), or as the
+  turbos' high-speed pumping (plateau 0.65: at most +0.8 %; the fitted
+  turbine area is what sets it, journal 2026-11-15); the outlet's edge
+  loss, decay along the pipe or the coupling cadence as the BSA A50's
+  radiated deficit; an outlet scaling its reflected pressure by
+  (1-M)/(1+M), the no-Kutta limit (measured pipes follow Munt with a Kutta
+  condition, |R| -> 1; journal 2026-11-16).
+- **Performance**: fork-join per cylinder with woken threads (the resident pool
+  runs the pass since 2026-10-20); AVX/AVX2 (dependent-division latency); a
+  telemetry cache for listening; state-variable valve-flow reconstruction
+  against clicks; whole-project LTO (bit-identical, within noise); `/MP2` on
+  the JUCE project in CI (C1060 beside the app's LTCG link); using the
+  half-reserve at 4 processors (3 workers drop audio, 2 cost the 2JZ);
+  coarse closed-valve steps (x1.05, a sound
+  source); a 150 mm four-stroke exhaust mesh against the idle's outlet air
+  (Hayabusa, CP4, 13B, 2JZ fall under 1.0); a rotary's crank step at 3 deg, its face's 2 deg of 720 (13B
+  torque +1.45 % mean, +4.6 % at 4,000 rpm against 1.5 deg; 2 deg +0.34 %).
+- **Two-stroke**: a 50 mm mesh; coupling the exhaust every substep beyond
+  BDC-to-transfer-close, a characteristic valve, finer transfer coupling (none
+  of them real time); un-gating exhaust oxidation before scavenging is right
+  (torque 41.2@9751 -> 36.5@7248 and egt *down*: a 25-55 % short-circuit burnt
+  at the port mouth returns oxygen-free gas, so trapping rises while torque
+  falls); lengthening the pipe (Blair's 500 m/s and the designer's tuned length
+  are right; x1.300 is +33 % overpowered, and the curve's TWO humps are both
+  the pipe's -- they move as 1/L, so the trough between them is the chamber's
+  wave structure, not scavenging); the carburettor's extra roughness as its
+  pilot, its richness or mixture noise (at equal lambda it is fuelling the
+  crankcase); a transit-vs-window scavenging race (monotonic in rpm by
+  construction); a scavenging bias from ONE pressure sample at port opening (a
+  hunting limit cycle over 4,500-6,250 rpm: integrate the front); "the trapped
+  residual is too low" (a unit error); "the pipe gas is too hot" (418-553 C,
+  under a real pipe); the designer's redline from real piston speeds (road
+  14.8, sport 17.8 m/s: torque falls as the pipe follows the rpm). A holding band locked to crank speed is
+  first a frame-rate alias: `DynoSweepHarness --frame-hz` moves it. A
+  multi-cylinder two-stroke below N x its single is not an aggregation error
+  until its pipes are checked identical (a V3's -4 to -6 % was its three
+  different pipes, journal 2026-11-25).
+- **Intake**: four inertance formulations (unstable or out of phase); the charge
+  bias as the MUSCL limiter, the finite plenum, wall heat or valve linearisation
+  (it was the valve nozzle boundary, Courant-dependent); front-loaded or
+  trajectory-resolved forward delivery; individual throttles as a small 0-D cell
+  per cylinder (-30 % WOT torque at 6,500 rpm, orifice dump loss: the plate
+  belongs inside the 1-D runner); the plenum's inlet area as the in-runner
+  plates' WOT loss (it was the orifice damping the ram wave, journal
+  2026-11-22); Mazda's published 13B port areas as its
+  high-rpm gap (+0.4 % at 8,500), or its VDI (no fixed runner passes +1.6 %).
+- **Backfire** (journal 2026-10-24/25): "1-D cannot carry a front" (it rises in
+  0.2-0.8 ms); "the heat is too slow to become a wave"; the EVO timing as
+  what silences a pop (the 100 kPa source bound did clip it: now 1 MPa); slugs collecting in the muffler (phi
+  0.03, <= 50 J). With a late spark every cycle burns its own charge, at
+  100 % duty, whatever the variant: pockets at the unburnt zone's temperature
+  or born lit, a 950-1,100 K ignition, slower autoignition, a carried flame, a
+  0.10 or temperature-dependent lean limit, a 50 mm mesh, burn COV, a hot wall,
+  flame contact between cells or pockets. Misfires give no pop with 10 ms
+  pocket mixing. "The voices add nothing" and "a pop needs ~220 J in 1 ms"
+  were the lines' amplitude warp deleting 4-9 dB of each pop (fixed).
+- **Combustion and fuel**: closing cyclic variability through dilution (it
+  exists, 1.7-12.9 %); continuous fuel below ~45 % of demand (below the lean
+  limit, packets burn); crediting port vapour to the port-injection pulse (a
+  stationary reservoir, delivered/demanded 0.47-0.77: 8 DFCO-recovery variants
+  fail, 5 more trade the lean first cycle for rich or misfires); seeding the
+  high-load correction cell from the idle cell (saves a start at 4 s but stalls
+  10 engines of 14 after 25 s of idle) and an asynchronous pulse on tip-in;
+  Woschni's combustion term on spark engines ALONE against the
+  over-efficiency (BSFC +2-7 %, EGT down, 13B -15 %; journal 2026-10-30:
+  it was kept on four-stroke pistons once completeness rose to NACA's 0.97,
+  journal 2026-11-28); the gas's heat capacities as the over-efficiency
+  (within 0.3 point of Cantera; the gas lacks dissociation); a 3 s
+  post-resume lambda-learning hold against the flat-6's early-blip dip (LS3,
+  Big Twin, 13B fall under their gates); Poulos-Heywood's S_L dilution as a
+  multiplier on the whole turbulent flame speed (2JZ power -18.7 % against
+  its maker; journal 2026-11-14). As S_L^(2/3) on the turbulent part (Hires
+  et al., SAE 780232) it holds full load; kept with four idles given more
+  air and the built-in engines 12 mm2 a litre (journal 2026-11-27).
+- **Knock** (journal 2026-10-13, -22): end gas at the MEAN temperature, or at
+  constant cv (1,000-1,200 K); proportional or integral control; Kalghatgi's
+  octane index (boost gains 1-3 octane); an ECU boost cut on knock (I5 363
+  N.m); the I5 at 2.1 bar; Douaud-Eyzat's prefactor at x1.5 under the
+  thermally perfect gas (NA maps reach their limit, 2JZ/EJ25 makers' points
+  -4 %; journal 2026-11-03). Douaud-Eyzat over-predicting knock under high
+  boost: as used (x2, from the spark) its delay at 118-250 bar is 1.4-2.7x
+  Hoepke's and 2.5-2.8x McKenzie-Cheng's (journal 2026-11-14); a weaker
+  pressure exponent has no consensus (1.34, 1.73, 2.37 in three sources).
+- **Pass-by**: the retarded time's constant speed as an error on an
+  accelerating run (under 3 cents, 23 ms; journal 2026-11-24).
+- **The other simulator's ingredients, one at a time** (journal 2026-10-13/14):
+  output stage, pressure-release outlet, valve-area noise, mild room IR -- none
+  kept (blind listening or measurement). Its fine mesh is not shown to matter.
+

@@ -7,6 +7,8 @@ date when the code changes; measurement results go into the
 ## Project
 
 - [Vision](../VISION.md) — the intent of the project and how success is judged.
+- [Refuted](refuted.md) — what was measured and refuted; read it before
+  proposing a physics, sound or performance change.
 - [Measurement journal](journal.md) — dated measurement results, most recent
   first.
 - [Recording protocol](recording-protocol.md) — how a reference recording of a
