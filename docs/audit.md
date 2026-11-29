@@ -39,7 +39,7 @@ Original physics/data/script/UI-audio witnesses were recompiled and repeated aga
 
 Each item describes the trigger, evidence, impact and uncertainty. The three K entries are separately identified existing measurements. The complete [captured evidence](audit-evidence/evidence.md) and [probe sources/build scripts](audit-evidence/reproductions.md) preserve the witnesses without changing production code. The [continuation evidence](audit-evidence/continuation.md) and [additional sources](audit-evidence/continuation-reproductions.md) cover all added findings.
 
-Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner decision` waits for the owner; `open` is in lots 5-8, not started.
+Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner: kept as is` was decided by the owner on 2026-11-17 (nothing to do). No finding is `open`: the 3-D drawing items R01-R03 are reduced, not closed, and K02-K03 are blocked on reference data.
 
 | ID | Priority | Finding | Status |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [PH-02](#ph-02) | P1 | A malformed knock-limit curve is accepted and can produce NaN ignition commands | fixed 2f1fe31 |
 | [PH-03](#ph-03) | P2 | ECU reset leaves anti-lag timeout and feedback state from the preceding run | fixed 119deb7 |
 | [PH-04](#ph-04) | P2 | Road aerodynamic drag ignores the configured atmosphere | fixed a3c79b4 |
-| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner decision |
+| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner: kept as is (2026-11-17) |
 | [PH-06](#ph-06) | P2 | Live ambient-temperature edits leave retained thermal boundaries on the old atmosphere | fixed a3c79b4 |
 | [DR-01](#dr-01) | P1 | A new engine design can overwrite another saved engine through a filename collision | fixed b144b8a |
 | [DR-02](#dr-02) | P2 | A successful save can produce a file the application refuses to read | fixed b144b8a |
@@ -74,9 +74,9 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [V02](#v02) | P2 | Entirely missing answers are accepted as a complete response set | fixed 78a71f7 |
 | [V03](#v03) | P2 | Known condition-mismatched recordings still enter global realism statistics | fixed 78a71f7 |
 | [V04](#v04) | P2 | Listening reports crash at 1,024 judgements | fixed 78a71f7 |
-| [V05](#v05) | P2 | The shipped recording manifest cannot run its documented required-reference comparison | owner decision |
-| [V06](#v06) | P2 | None of the ten field-recording references documents engine speed | owner decision |
-| [V07](#v07) | P2 | Designed-engine manufacturer checks never fail CI for a performance miss | owner decision |
+| [V05](#v05) | P2 | The shipped recording manifest cannot run its documented required-reference comparison | owner: kept as is (2026-11-17) |
+| [V06](#v06) | P2 | None of the ten field-recording references documents engine speed | owner: kept as is (2026-11-17) |
+| [V07](#v07) | P2 | Designed-engine manufacturer checks never fail CI for a performance miss | owner: kept as is (2026-11-17) |
 | [V08](#v08) | P3 | Documentation describes obsolete validation, format and live-edit behavior | fixed ec9db53 |
 | [K01](#k01) | P1 | The TS125 audio path loses roughly 7–9 dB at the low-frequency port source | fixed 2026-11-17: outlet low band at 200 Hz, on by default after the owner's A/B |
 | [K02](#k02) | P2 | The current exhaust port thermal model has no separate cooled-head port region | blocked 2026-11-17: no measured EGT or port-exit temperature of a catalogue engine to fix against |
@@ -128,7 +128,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [RT-07](#rt-07) | P2 | Scene export emits invalid JSON for an accepted engine name | fixed 265c219 |
 | [RT-08](#rt-08) | P2 | A positive sub-sample measurement duration crashes the transfer probe | fixed fa56ab1 |
 | [RT-03](#rt-03) | P3 | Small active section headings have low contrast | fixed 9fe99c9 |
-| [RT-04](#rt-04) | P2 | Two generated-engine rated points miss the project's own 15% acceptance band | owner decision |
+| [RT-04](#rt-04) | P2 | Two generated-engine rated points miss the project's own 15% acceptance band | owner: kept as is (2026-11-17) |
 | [PKG-01](#pkg-01) | P2 | The release install set omits two statically linked libraries' full MIT notices | fixed 88ae161 |
 | [PKG-02](#pkg-02) | P2 | Shipped command-line tools default to the developer's source catalogue | fixed 0f2bbdd |
 | [UA-09](#ua-09) | P3 | The default dyno-statistics shortcut has no observable application effect | fixed 9fe99c9 |
