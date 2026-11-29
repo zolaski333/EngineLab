@@ -571,6 +571,13 @@ if(TARGET EngineLabDynoSweepHarness)
     set_tests_properties(EngineLab.TurboDownstreamAuthority
         PROPERTIES TIMEOUT 900)
     add_test(NAME EngineLab.DynoSchema COMMAND EngineLabDynoSweepHarness --schema-only)
+    # The cylinders' energy ledger closes: brake, friction, pumping, wall
+    # heat, exhaust and unburnt fuel add up to the fuel (EnergyBalanceCheck).
+    add_test(NAME EngineLab.EnergyBalance
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabDynoSweepHarness>
+            -DROOT=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/energy-balance-test.csv
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/EnergyBalanceCheck.cmake)
+    set_tests_properties(EngineLab.EnergyBalance PROPERTIES TIMEOUT 300)
     # Manufacturer-anchored rated points. Unlike CatalogPhysics, this is an
     # absolute torque/power gate: every point must be held within 2% rpm and
     # land within the committed 15% real-engine envelope.
@@ -683,9 +690,12 @@ if(TARGET EngineLabPhysicsPerfHarness)
     # The trace marks the rows on which the intake network was flushed: the
     # runner columns between two flushes are held values (audit 2026-11-24,
     # O-4), and a 2 deg-resolved runner wave read off them was a staircase.
+    # 1.5 s to settle: on the sourced dilution law (issue #9) the twin climbs
+    # from its idle to 7,000 rpm about 0.5 s later (6,273 rpm after 1 s), its
+    # full-load sweep within 1 %.
     add_test(NAME EngineLab.ToolArguments.TraceIntakeFlushes
         COMMAND EngineLabPhysicsPerfHarness --catalog-root "${CMAKE_SOURCE_DIR}"
-            --filter RD350LC --trace 7000 --settle 1)
+            --filter RD350LC --trace 7000 --settle 1.5)
     set_tests_properties(EngineLab.ToolArguments.TraceIntakeFlushes PROPERTIES
         PASS_REGULAR_EXPRESSION "injector_capacity,intake_flushes,scavenging_efficiency")
     # A trace without --filter traced the built-in default twin, whatever the
@@ -762,7 +772,10 @@ if(TARGET EngineLabLoadedAccelerationHarness)
     # idle; the same ratchet had been refilling the runner after a fuel cut.
     # The resume runs rich for ~0.2 s (the resume trim starts at the fourth
     # root of the learned high-load cell, ~0.92 against ~0.73 settled): peak
-    # rich error 16-30 %, held at 0.35. The lean side is the first post-cut
+    # rich error 16-30 %, held at 0.35; 0.40 since the sourced dilution law
+    # (issue #9): the I5's resume is the same curve to the digit (AFR 10.40 at
+    # 0.100 s on both), but its first valid reading comes 4 ms sooner, higher
+    # on the film's fall (33.5 -> 38.4 %). The lean side is the first post-cut
     # cycle, starved while the dry runner refills (EJ25: 219 mg metered, 120 mg
     # in the chambers over its first four charges): 5-35 %, held at 0.40 since
     # the EJ25's exhausts merged into one turbo (2026-10-06, 31.6 -> 35.1 %).
@@ -772,7 +785,7 @@ if(TARGET EngineLabLoadedAccelerationHarness)
     # a 4.8 mg film; CP4 lean, 17.4): the resume is still open, see CLAUDE.md.
     add_test(NAME EngineLab.LoadedAccelerationCatalogDfcoResume
         COMMAND EngineLabLoadedAccelerationHarness
-            --dfco-tip-in --resume-afr-envelope 0.35 --resume-lean-afr-envelope 0.40
+            --dfco-tip-in --resume-afr-envelope 0.40 --resume-lean-afr-envelope 0.40
             --known-resume-misfire EJ25 --known-resume-misfire CP3
             --known-resume-misfire CP4)
     # Standing start from idle, 1st gear, WOT, clutch over 0.9 s, 4 s after

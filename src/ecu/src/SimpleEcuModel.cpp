@@ -898,9 +898,18 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         // the throttle again, the exhaust 50 C under its limit. The exhaust
         // is read at the turbine inlet, where its cut charges burn: the
         // cylinders' mean read ~420 C with 90 % of them unlit.
+        // The time counts the whole lift: another exit holding it for a
+        // while (the exhaust's 50 C band, a speed) pauses it, and only what
+        // re-arms the timeout starts it again. Reset on every pause, a
+        // turbine inlet crossing its limit as the time ran out let it work
+        // a second span.
         auto timedOut = antiLagTimedOut_.load(std::memory_order_relaxed);
-        if (controls.throttle > calibration::ecuLimits::antiLagRearmThrottle && !launchMode) timedOut = false;
-        if (launchMode && !launchActive) timedOut = false;
+        auto activeSeconds = antiLagActiveSeconds_.load(std::memory_order_relaxed);
+        if ((controls.throttle > calibration::ecuLimits::antiLagRearmThrottle && !launchMode)
+                || (launchMode && !launchActive)) {
+            timedOut = false;
+            activeSeconds = 0.0;
+        }
         auto tooHot = antiLagTooHot_.load(std::memory_order_relaxed);
         if (!(exhaustLimitC > 0.0)) tooHot = false;
         else if (state.turbineInletTemperatureC > exhaustLimitC) tooHot = true;
@@ -923,9 +932,8 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
                 ? 0U : bit(AntiLagBlocker::protection));
         command.antiLagBlockers = blockers;
         const auto active = blockers == 0U;
-        auto activeSeconds = active ? antiLagActiveSeconds_.load(std::memory_order_relaxed) + dt : 0.0;
+        if (active) activeSeconds += dt;
         if (active && maximumSeconds > 0.0 && activeSeconds > maximumSeconds) timedOut = true;
-        if (!active) activeSeconds = 0.0;
         antiLagActiveSeconds_.store(activeSeconds, std::memory_order_relaxed);
         antiLagTimedOut_.store(timedOut, std::memory_order_relaxed);
         antiLagTooHot_.store(tooHot, std::memory_order_relaxed);

@@ -44,6 +44,26 @@ file formats, always with an in-memory migration).
   built beside it, and the view draws the old scene until the new one is
   ready.
 
+- **The flame feels residual gas as published (issue #9).** A charge
+  diluted by what stayed in the cylinder burns slower by Poulos and
+  Heywood's law, felt by the turbulent front as Hires, Tabaczynski and
+  Novak derive it; a throttle no longer slows the flame on top of that.
+  Every maker's full-load point still passes; idles change (their sound
+  too), and four catalogue engines get more idle air to keep theirs:
+  flat-6, 2JZ, Hayabusa, CP4.
+
+- **Four-stroke petrol engines burn and lose heat as measured.** A
+  four-stroke piston engine now burns 97 % of the fuel its oxygen allows
+  (NACA Report 616), in place of an unsourced 82-93 % that fell at low
+  piston speed, and its walls take Woschni's combustion term, as the
+  diesel's already did. The two were hiding each other: unburnt fuel
+  masked a cylinder that converted what it burnt too well. At lambda 1
+  a K20A's best brake efficiency is now 0.39, under the 0.40 measured on
+  a modern 13:1 engine (EPA's A25A benchmark). Full-load torque moves
+  by a few percent (more at 2,000 rpm), idles within 20 rpm, the sound
+  within a dB but the five-cylinder's (louder). Two-strokes and the
+  rotary keep their previous combustion.
+
 ### Added
 
 - **Boost creep is named.** A wastegate too small for its exhaust flow lets
@@ -68,6 +88,17 @@ file formats, always with an in-memory migration).
   speed), and past it the wheel still loses its efficiency, which keeps the
   shaft from running away. The turbo's "Top speed line" setting is gone; a
   file's `maximum_shaft_speed_rpm` is ignored.
+
+### Fixed
+
+- **The built-in engines idle at their target.** Their idle air was the
+  same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
+  They now take 12 mm2 a litre, as the engine designer sizes it.
+
+- **Anti-lag stops at its maximum time.** The time limit restarted
+  whenever another exit condition held the system for a frame, so a
+  0.5 s limit could run a full second and let the turbine inlet pass
+  1,050 C. It now counts the whole lift.
 
 ## [0.15.1] — 2026-11-27
 

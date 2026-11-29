@@ -582,6 +582,10 @@ struct CylinderSubstepScratch final {
     double endGasKnockLevel {};
     double releasedEnergyJoules {};
     double meteredFuelMassKg {};
+    // Heat the chamber gas gave its walls this sub-step, and the part given
+    // while it was sealed: the energy ledger's telemetry only.
+    double wallHeatJoules {};
+    double sealedWallHeatJoules {};
     // Engine-wide events the cylinder pass raised. They are applied to state_
     // in cylinder order after the pass, so the pass writes nothing shared.
     std::uint64_t commandedSparkEvents {};
@@ -3330,6 +3334,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         double physicalEndGasKnockLevel = 0.0;
         double releasedEnergyJoules = 0.0;
         double meteredFuelMassKg = 0.0;
+        double wallHeatJoules = 0.0;
+        double sealedWallHeatJoules = 0.0;
         double exhaustTemperatureSumK = 0.0;
         std::array<double, 32> exhaustValveAreaM2 {};
         std::array<double, 32> exhaustValveDischargeCoefficient {};
@@ -3430,6 +3436,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 physicalEndGasKnockLevel, contribution.endGasKnockLevel);
             releasedEnergyJoules += contribution.releasedEnergyJoules;
             meteredFuelMassKg += contribution.meteredFuelMassKg;
+            wallHeatJoules += contribution.wallHeatJoules;
+            sealedWallHeatJoules += contribution.sealedWallHeatJoules;
         };
         // Nothing in the cylinder pass reads these, so applying them after a
         // cylinder (small engines) or after the whole pass, in cylinder order
@@ -3453,6 +3461,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         const auto reuseCachedKinematics = cachedKinematicsKey.has_value()
             && *cachedKinematicsKey == currentKinematicsKey;
         const auto twoStroke = config_.cycle == EngineCycle::twoStroke;
+        const auto woschniCombustionTerm = compressionIgnitionEngine
+            || config_.cycle == EngineCycle::fourStroke;
         const auto cycleDegrees = cylinderCycleDegrees();
         // A stroke (180 deg, 270 of a rotary's shaft) and the cycle the
         // valves (a rotary's ports) wrap in: 720, or 1,080 on a rotary.
@@ -4610,7 +4620,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.combustionCalibration.chamberTurbulenceIntensityRatio
                         * tumbleTurbulenceScale(config_, cylinder)
                         * combustionCycleMultiplier_[cylinderIndex],
-                    config_.combustionCalibration.ignitionSiteCount };
+                    config_.combustionCalibration.ignitionSiteCount,
+                    config_.cycle == EngineCycle::fourStroke };
                 ignitionPending_[cylinderIndex] = !cylinderMisfires_[cylinderIndex];
                 ignitionDelayRemainingSeconds_[cylinderIndex] = ignitionPending_[cylinderIndex]
                     ? FlamePhysicsModel::ignitionDelaySeconds(config_.combustionCalibration, flameConditions) : 0.0;
@@ -4660,7 +4671,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 config_.combustionCalibration.chamberTurbulenceIntensityRatio
                     * tumbleTurbulenceScale(config_, cylinder)
                     * combustionCycleMultiplier_[cylinderIndex],
-                config_.combustionCalibration.ignitionSiteCount };
+                config_.combustionCalibration.ignitionSiteCount,
+                config_.cycle == EngineCycle::fourStroke };
             if (compressionIgnitionEngine) {
                 const auto wasAutoIgnited =
                     compressionIgnitionStates_[cylinderIndex].autoIgnited;
@@ -4999,15 +5011,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 * cylinderGas_[cylinderIndex].molarHeatCapacityCvEffective();
             const auto valvesOpen = intakeLift > 0.01 || exhaustLift > 0.01;
             if (exhaustLift > 0.01) woschniReferenceValid_[cylinderIndex] = false;
-            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K),
-            // fitted on a direct-injection diesel): the gas the burn sets in
+            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K)
+            // over combustion and expansion): the gas the burn sets in
             // motion, from the pressure above the motored one. Without it
             // the TDI turned 51 % of its fuel into indicated work at full
             // load, where a real one turns 45-47 % (journal 2026-10-28).
-            // Diesel only: the spark engines' calibrations and starts were
-            // measured without it (journal 2026-10-23).
+            // A four-stroke spark engine takes it as written too (Energies
+            // 2025, 18, 475, eq. 10, on an isooctane CFR engine): with its
+            // fuel burnt to 0.97, the motored term alone left the K20A at
+            // lambda 1 converting 0.41-0.42 of it to brake work, over the
+            // best production engine's 0.398 (journal 2026-11-28). The
+            // rotary and the two-strokes keep the motored term.
             auto combustionGasVelocityMps = 0.0;
-            if (compressionIgnitionEngine && !valvesOpen
+            if (woschniCombustionTerm && !valvesOpen
                     && woschniReferenceValid_[cylinderIndex]) {
                 const auto referenceVolumeL = woschniReferenceVolumeL_[cylinderIndex];
                 const auto referencePressureKpa = woschniReferencePressureKpa_[cylinderIndex];
@@ -5042,6 +5058,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 rotaryFace ? rotaryChamberSurfaceM2(config_.rotary, chamberVolume) : 0.0,
             });
             cylinderGas_[cylinderIndex].addHeatJoules(wallHeatTransfer.heatToGasJ);
+            contribution.wallHeatJoules -= wallHeatTransfer.heatToGasJ;
+            if (!valvesOpen) contribution.sealedWallHeatJoules -= wallHeatTransfer.heatToGasJ;
             if (cylinder.blowByCoefficient > 0.0) {
                 // Ring blow-by is a leak of ~0.1 mm2: applied at most every
                 // blowByUpdateIntervalSeconds over the time accumulated since,
@@ -5072,7 +5090,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 : cams.intakeDuration();
             intakeCloseForTrappedAir[cylinderIndex] = crossedPhase(
                 previousPhase, cyclePhase, intakeClosePhase, cycleDegrees);
-            if (compressionIgnitionEngine && intakeCloseForTrappedAir[cylinderIndex]) {
+            if (woschniCombustionTerm && intakeCloseForTrappedAir[cylinderIndex]) {
                 woschniReferenceValid_[cylinderIndex] = chamberKpa > 0.0 && chamberVolume > 0.0;
                 woschniReferenceVolumeL_[cylinderIndex] = chamberVolume;
                 woschniReferencePressureKpa_[cylinderIndex] = chamberKpa;
@@ -7221,6 +7239,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 lastCyclePeakPressureKpa_[index] / 100.0);
 
         state_.resolvedHeatReleaseKw = releasedEnergyJoules / subDt / 1'000.0;
+        state_.cylinderHeatReleaseJoules += releasedEnergyJoules;
+        state_.cylinderWallHeatJoules += wallHeatJoules;
+        state_.cylinderSealedWallHeatJoules += sealedWallHeatJoules;
+        if (finalSubstepOfFrame) {
+            state_.cylinderIndicatedWorkJoules = 0.0;
+            state_.cylinderPumpingWorkJoules = 0.0;
+            for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
+                state_.cylinderIndicatedWorkJoules += indicatedWorkStates_[index].lifetimeJoules;
+                state_.cylinderPumpingWorkJoules += indicatedWorkStates_[index].lifetimePumpingJoules;
+            }
+        }
         const auto exhaustTarget = exhaustTemperatureSumK
             / static_cast<double>(config_.cylinders.size()) - 273.15;
         if (!config_.thermal.regulated) {

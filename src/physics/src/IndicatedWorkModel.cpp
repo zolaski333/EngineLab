@@ -21,7 +21,11 @@ void IndicatedWorkModel::advance(IndicatedWorkState& state, double pressureKpa,
         // separately integrated quantity: gross is then exactly total minus
         // pumping, and the split cannot drift away from the work that drives
         // the crank.
-        if (gasExchangeStroke) state.accumulatedPumpingJoules += incrementJoules;
+        state.lifetimeJoules += incrementJoules;
+        if (gasExchangeStroke) {
+            state.accumulatedPumpingJoules += incrementJoules;
+            state.lifetimePumpingJoules += incrementJoules;
+        }
         if (gasExchangeStroke && exhaustStroke)
             state.accumulatedExhaustStrokeJoules += incrementJoules;
     }

@@ -2220,6 +2220,20 @@ struct EngineState final {
     double fuelFlowGramsPerSecond { 0.0 };
     double fuelConsumedGrams { 0.0 };
     double fuelConsumedLitres { 0.0 };
+    /** The cylinders' energy ledger since the engine was built, joules,
+     *  telemetry only (nothing reads it back): the heat their combustion
+     *  released (end-gas autoignition and nitrous included), the heat their
+     *  gas gave the walls (negative if the walls heated it), the part of it
+     *  given while both valves (a two-stroke's ports) were shut, and the
+     *  p-dV work of the whole cycle and of its gas-exchange strokes alone
+     *  (gauge pressure, as `pumpingMeanEffectivePressureBar`; gross work is
+     *  the first minus the second). Differences over a window are what
+     *  `EngineLabDynoSweepHarness --energy-balance` splits the fuel into. */
+    double cylinderHeatReleaseJoules { 0.0 };
+    double cylinderWallHeatJoules { 0.0 };
+    double cylinderSealedWallHeatJoules { 0.0 };
+    double cylinderIndicatedWorkJoules { 0.0 };
+    double cylinderPumpingWorkJoules { 0.0 };
     /** Average since the engine was built (fuel burnt standing still included). */
     double fuelEconomyLitresPer100Km { 0.0 };
     /** Fuel flow now, by volume; what a standing car shows instead of L/100 km. */

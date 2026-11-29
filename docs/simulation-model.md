@@ -915,10 +915,12 @@ Cylinders use Woschni's instantaneous convective correlation rather than a
 constant conductance. A diesel adds its combustion term, C2 = 3.24e-3 m/(s K)
 times Vd Tr / (pr Vr) times the pressure above the motored one, extrapolated
 from the state at intake closing (n = 1.35): without it the TDI turned 51 % of
-its fuel into indicated work at full load (171 g/kWh). A spark engine keeps
-the motored term only: with the combustion term the lugged and launched
-engines the tests hold stall (journal 2026-10-23), and it is not measured
-there since. Intake ducts and every
+its fuel into indicated work at full load (171 g/kWh). A four-stroke spark
+engine takes the same term (Energies 2025, 18, 475, eq. 10, isooctane CFR
+engine): with its burnable fuel burnt to 0.97, the motored term alone left
+the K20A at lambda 1 converting 0.40-0.42 of its fuel to brake work, over the
+best production engine's 0.398 (journal 2026-11-28). The rotary and the
+two-strokes keep the motored term. Intake ducts and every
 cell of the exhaust network have a
 metal wall with finite heat capacity. Internal exchange is integrated
 analytically and conserves gas + wall energy; only the explicitly accounted

@@ -861,6 +861,33 @@ int main() {
                     < enginelab::FlamePhysicsModel::turbulentFlameSpeedMps(fuel, cleanConditions),
                 "residual-gas dilution must attenuate flame speed even at low turbulence");
         {
+            // Poulos and Heywood on Heywood's residual fraction, converted
+            // from the products-only fraction the cell carries; the
+            // quadratic stops at its minimum, f = 0.43.
+            const auto toHeywood = (fuel.productMolesPerFuelMole
+                + 3.7619 * fuel.oxygenMolesPerFuelMole) / fuel.productMolesPerFuelMole;
+            const auto atTenPercent = enginelab::FlamePhysicsModel::residualDilutionFactor(
+                fuel, 0.10 / toHeywood);
+            require(enginelab::FlamePhysicsModel::residualDilutionFactor(fuel, 0.0) == 1.0
+                        && std::abs(atTenPercent - (1.0 - 0.4062 + 0.04706)) < 1.0e-12
+                        && std::abs(enginelab::FlamePhysicsModel::residualDilutionFactor(fuel, 0.9)
+                            - (1.0 - 4.062 * 0.43 + 4.706 * 0.43 * 0.43)) < 1.0e-12,
+                    "residual dilution must follow Poulos and Heywood's fit on Heywood's fraction");
+            // The turbulent front feels the laminar speed as S_L^(2/3)
+            // (Hires, Tabaczynski and Novak): a well-stirred flame slows by
+            // less than the laminar factor, and by more than its 2/3 power
+            // only through its small laminar share.
+            auto stirred = cleanConditions;
+            stirred.meanPistonSpeedMps = 15.0;
+            stirred.load = 1.0;
+            auto stirredDiluted = stirred;
+            stirredDiluted.burnedGasFraction = 0.10 / toHeywood;
+            const auto ratio = enginelab::FlamePhysicsModel::turbulentFlameSpeedMps(fuel, stirredDiluted)
+                / enginelab::FlamePhysicsModel::turbulentFlameSpeedMps(fuel, stirred);
+            require(ratio > atTenPercent && ratio < std::cbrt(atTenPercent * atTenPercent),
+                    "a turbulent flame must feel residual dilution as S_L to the 2/3 power");
+        }
+        {
             // The front burns into the charge as it was at ignition. The
             // cylinder's mean burned fraction climbs with the flame's own
             // products; those sit behind the front and must not slow it.
