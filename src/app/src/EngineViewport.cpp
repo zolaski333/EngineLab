@@ -2029,7 +2029,15 @@ void EngineViewport::updateInspector() {
         return result;
     };
 
-    switch (identity.role) {
+    // A two-stroke's exhaust port is its window (owner 2026-11-30: the
+    // port stub offered nothing to edit): the stub opens the window's
+    // editor, the barrel's ports shared by every cylinder. Joining paths
+    // stays on the primary pipe.
+    const auto role = config.cycle == EngineCycle::twoStroke && identity.role == render::PartRole::exhaustPorts
+        ? render::PartRole::exhaustValve : identity.role;
+    if (role != identity.role && cylinder == nullptr && !config.cylinders.empty()) cylinder = &config.cylinders.front();
+
+    switch (role) {
     case render::PartRole::block:
         title = "Cylinder block";
         subtitle = juce::String(config.name);
@@ -2352,7 +2360,7 @@ void EngineViewport::updateInspector() {
     }
     case render::PartRole::intakeValve:
     case render::PartRole::exhaustValve: {
-        const auto intake = identity.role == render::PartRole::intakeValve;
+        const auto intake = role == render::PartRole::intakeValve;
         // A two-stroke's parts here are its ports (EngineModel3D); no cam.
         if (config.cycle == EngineCycle::twoStroke) {
             title = intake ? "Transfer ports" : "Exhaust port";
@@ -2369,6 +2377,11 @@ void EngineViewport::updateInspector() {
                 add("Width", millimetres(model_.units, intake ? transferPortWidthMm(ports, *cylinder)
                                                               : exhaustPortWidthMm(ports, *cylinder))
                                  + (derived ? " (from the bore)" : ""));
+                // The round hole of the window's full area, the size the
+                // 3-D view draws the port and its pipe is compared with.
+                if (!intake)
+                    add("As a round port", millimetres(model_.units,
+                        std::sqrt(4.0 * exhaustPortsGeometricAreaMm2(ports, *cylinder) / std::numbers::pi)));
             }
             if (intake) {
                 add("Port Cd", juce::String(config.twoStroke.portDischargeCoefficient, 2));
@@ -2664,24 +2677,30 @@ void EngineViewport::updateInspector() {
             add("Exhaust paths", juce::String(static_cast<int>(config.exhaustPaths.size())));
             edit = joinEdit(config.exhaustPaths.front().id);
         }
-        // The port's own size (owner 2026-11-27): its effective diameter per
-        // valve, the camshafts' port fraction of the valve head.
+        // The port's own size (owner 2026-11-27): its effective diameter,
+        // all a cylinder's exhaust valves together, the size its primary is
+        // compared with (owner 2026-11-30: a per-valve figure read 25 mm
+        // against a 36 mm pipe). The per-valve figure is shown beside it.
         if (const auto port = exhaustPortDiameterMm(config); port && configEditor_) {
-            const auto valve = exhaustValveDiameterMm(config.cylinders.front());
-            add("Port / valve area", juce::String(100.0 * (*port / valve) * (*port / valve), 0) + " %");
+            const auto& first = config.cylinders.front();
+            const auto count = static_cast<double>(std::clamp(first.exhaustValveCount, 1U, 4U));
+            const auto valves = exhaustValveDiameterMm(first) * std::sqrt(count);
+            add("Port / valve area", juce::String(100.0 * (*port / valves) * (*port / valves), 0) + " %");
+            if (count > 1.0) add("Per valve", juce::String(*port / std::sqrt(count), 1) + " mm");
             const auto joins = edit.has_value();
             if (!joins) {
                 edit = PartInspector::Edit {};
                 edit->key = (std::uint64_t { 9 } << 60U) | (std::uint64_t { 1 } << 40U);
                 edit->heading = "EXHAUST PORT";
             }
-            edit->length("Port diameter", *port, 0.5, 0.1, std::ceil(valve * std::sqrt(0.2) * 10.0) / 10.0,
-                         std::floor(valve * std::sqrt(1.2) * 10.0) / 10.0).decimals = 1;
-            const auto portNote = juce::String("Port diameter: the round hole that flows what each exhaust port flows at "
-                "full lift (its effective area, as a flow bench reads it), per valve, every cylinder's. It caps the "
-                "valve's flow once the lift is past about a quarter of its diameter; below that the curtain sets it. "
-                "A production port is about 0.71 of the valve (51 % of its area), a ported race head 0.80-0.90. "
-                "Once set it keeps its size when the valves change. The running engine takes it.");
+            edit->length("Port diameter", *port, 0.5, 0.1, std::ceil(valves * std::sqrt(0.2) * 10.0) / 10.0,
+                         std::floor(valves * std::sqrt(1.2) * 10.0) / 10.0).decimals = 1;
+            const auto portNote = juce::String("Port diameter: the one round hole that flows what a cylinder's "
+                "exhaust port flows at full lift, all its valves together (its effective area, as a flow bench "
+                "reads it), every cylinder's: the size to compare with its primary pipe. It caps the valves' flow "
+                "once the lift is past about a quarter of their diameter; below that the curtain sets it. "
+                "A production port is about 0.71 of the valves' heads (51 % of their area), a ported race head "
+                "0.80-0.90. Once set it keeps its size when the valves change. The running engine takes it.");
             edit->note = joins ? edit->note + " " + portNote + " Joined restarts it." : portNote;
             const auto shown = *port;
             partEditor_ = [shown](EngineConfig& edited, const std::vector<double>& values) {

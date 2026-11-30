@@ -220,6 +220,27 @@ struct PortFlowCondition final {
     return sum;
 }
 
+/** The exhaust ports' geometric area fully open, mm^2: every window uncovered
+ *  down to bottom dead centre, a power valve open, no discharge coefficient.
+ *  The hole a pipe is clamped to: the 3-D view draws the port at the round
+ *  hole of this area, and the port editor shows it beside the primary. */
+[[nodiscard]] inline double exhaustPortsGeometricAreaMm2(const TwoStrokeConfig& ports,
+                                                         const CylinderConfig& cylinder) noexcept {
+    const auto heightBelow = [&cylinder](double openDegrees) {
+        return std::max(0.0, cylinder.strokeMm
+            - pistonTravelMm(cylinder.strokeMm, cylinder.connectingRodMm, openDegrees));
+    };
+    if (ports.exhaustWindows.empty())
+        return exhaustPortWidthMm(ports, cylinder) * heightBelow(exhaustPortOpenDegreesAt(ports, 1.0));
+    auto sum = 0.0;
+    for (const auto& window : ports.exhaustWindows) {
+        const auto height = heightBelow(window.openDegrees);
+        sum += roundedWindowAreaMm2(window.widthMm, height, window.topCornerRadiusMm, window.bottomCornerRadiusMm,
+            height);
+    }
+    return sum;
+}
+
 /** A two-stroke intake's name in engine files. */
 [[nodiscard]] inline const char* twoStrokeIntakeName(TwoStrokeIntake intake) noexcept {
     return intake == TwoStrokeIntake::cylinderPort ? "cylinder_port" : "crankcase_reed";

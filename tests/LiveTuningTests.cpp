@@ -273,6 +273,14 @@ void exhaustPortIsALiveCamshaftEdit() {
     const auto k20 = catalogueEngine("K20A");
     const auto port = exhaustPortDiameterMm(k20);
     require(port.has_value() && *port > 10.0, "the K20A's exhaust port reads a diameter");
+    // The whole port, both valves in one hole: the size its primary is
+    // compared with (owner 2026-11-30: a per-valve 25 mm read against a 36 mm
+    // pipe).
+    const auto& head = k20.cylinders.front();
+    require(head.exhaustValveCount == 2U
+                && std::abs(*port - exhaustValveDiameterMm(head)
+                       * std::sqrt(2.0 * exhaustPortHeadAreaFraction(k20.camshafts, head))) < 1.0e-9,
+            "the port's diameter is both valves' together");
     auto narrower = k20;
     require(setExhaustPortDiameterMm(narrower, 0.8 * *port).empty(), "a port 0.8 times as wide is taken");
     require(std::abs(*exhaustPortDiameterMm(narrower) - 0.8 * *port) < 1.0e-9, "the port reads what was set");
@@ -325,6 +333,14 @@ void exhaustPortIsALiveCamshaftEdit() {
     twoStroke.cycle = EngineCycle::twoStroke;
     require(!exhaustPortDiameterMm(twoStroke) && !setExhaustPortDiameterMm(twoStroke, *port).empty(),
             "a two-stroke's port is its window, not a diameter");
+    // A rotary's ports run as valves (owner 2026-11-30: not settable).
+    const auto rotary = catalogueEngine("13B");
+    const auto rotaryPort = exhaustPortDiameterMm(rotary);
+    auto rotaryNarrower = rotary;
+    require(rotaryPort.has_value() && setExhaustPortDiameterMm(rotaryNarrower, 0.9 * *rotaryPort).empty()
+                && std::abs(*exhaustPortDiameterMm(rotaryNarrower) - 0.9 * *rotaryPort) < 1.0e-9
+                && !validateEngineConfig(rotaryNarrower),
+            "a rotary's exhaust port is set in millimetres");
 }
 
 /** The air at 2,000 m (79.5 kPa) and 35 degC, taken at 6 s while held at 60 %

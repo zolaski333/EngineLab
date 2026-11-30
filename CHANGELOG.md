@@ -16,6 +16,17 @@ file formats, always with an in-memory migration).
   app is kept in millimetres (`exhaust_port_diameter_mm` on the camshaft): a
   new exhaust valve diameter no longer drags the port with it.
 
+- **The exhaust port's diameter is the whole port, the size of its pipe.**
+  The editor showed it per valve while the 3-D view drew all the valves in
+  one hole, so a 36 mm primary sat on a port that read 25 mm. It now reads
+  and sets the whole port (both valves of a four-valve head together), with
+  the per-valve figure beside it; the engine flows the same. A rotary's
+  exhaust port is set the same way, and drawn at its size instead of a
+  third of the face. A two-stroke's exhaust port opens its window's editor
+  (width, timing, power valve) and is drawn as the round hole of its
+  window's full area. A primary now flares from its port's bore to its own
+  instead of meeting it in a step.
+
 - **Individual throttles are as wide as their runners.** The designer and
   the throttle layout choice shared the single body's area out between the
   runners, so a sport four's plates were narrower than their runners (a

@@ -187,11 +187,13 @@ struct CamshaftConfig final {
      *  saturates at, read off a flow bench; 0 keeps the literature's
      *  production figure (0.51). */
     double exhaustPortHeadAreaFraction { 0.0 };
-    /** The exhaust port's effective diameter per valve, mm: the round hole
-     *  that flows what the port flows at full lift. When set it wins over
-     *  exhaustPortHeadAreaFraction, and a new valve diameter leaves the port
-     *  as it is (owner 2026-11-27: a port is a hole in the head, not a share
-     *  of the valve). 0: the fraction. */
+    /** The exhaust port's effective diameter, mm, all of a cylinder's exhaust
+     *  valves together: the one round hole that flows what the port flows at
+     *  full lift, the size its pipe is compared with (owner 2026-11-30: a
+     *  per-valve figure read 25 mm against a 36 mm primary). When set it wins
+     *  over exhaustPortHeadAreaFraction, and a new valve diameter or count
+     *  leaves the port as it is (owner 2026-11-27: a port is a hole in the
+     *  head, not a share of the valve). 0: the fraction. */
     double exhaustPortDiameterMm { 0.0 };
 };
 

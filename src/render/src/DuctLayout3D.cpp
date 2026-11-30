@@ -838,7 +838,11 @@ void mirrorSlots(const PathLayout& seatLayout, const Node& seat, const PathLayou
     twin.slotOf = slots;
 }
 
-void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points) {
+/** Shapes a component along `points`. `portDiameter`: the bore of the port a
+    pipe starts on, its flange end then flaring from it to the pipe's own
+    over a diameter and a half (owner 2026-11-30: the port and its primary
+    met in a step); 0 for none. */
+void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points, float portDiameter = 0.0F) {
     const auto& c = *node.component;
     points = resample(points, 12.0F);
     const auto start = 0.5F * node.diameter, end = 0.5F * node.outletDiameter, body = 0.5F * node.body;
@@ -851,7 +855,16 @@ void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points
             radii = radiiAlong(points, [&](float t) { return t < 0.6F ? mouth + (end - mouth) * (t / 0.6F) : end; });
             capStart = true;
         } else {
-            radii = radiiAlong(points, [&](float t) { return start + (end - start) * t; });
+            const auto flare = portDiameter > 0.0F && std::abs(portDiameter - node.diameter) > 0.5F
+                ? std::min(0.3F, 1.5F * node.diameter / std::max(1.0F, polylineLength(points)))
+                : 0.0F;
+            const auto port = 0.5F * portDiameter;
+            radii = radiiAlong(points, [&](float t) {
+                const auto own = start + (end - start) * t;
+                if (t >= flare) return own;
+                const auto u = t / flare;
+                return port + (own - port) * (u * u * (3.0F - 2.0F * u));
+            });
         }
     } else {
         const auto cone = std::clamp(0.8F * (body - std::min(start, end)) / std::max(1.0F, node.drawLength), 0.04F, 0.3F);
@@ -2677,6 +2690,8 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
         std::size_t layout;
         std::size_t node;
         DuctPiece piece;
+        /** The port it starts on's bore, 0 when it starts on a junction. */
+        float portDiameter { 0.0F };
     };
     std::vector<Pending> pending;
     std::vector<RoutedPipe> routes;
@@ -2852,7 +2867,8 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
             route.startDirection = dirA;
             route.endDirection = dirB;
             routes.push_back(std::move(route));
-            pending.push_back({ l, i, std::move(piece) });
+            const auto* startPort = fromPort && !node.cylinders.empty() ? portOf(ports, node.cylinders.front()) : nullptr;
+            pending.push_back({ l, i, std::move(piece), startPort != nullptr ? startPort->diameterMm : 0.0F });
         }
     }
 
@@ -2898,7 +2914,7 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
     if (corridor.active) mirrorRoutes(routes, obstacles, blocks);
     for (std::size_t r = 0; r < pending.size(); ++r) {
         auto& item = pending[r];
-        shapeComponent(item.piece, layouts[item.layout].nodes[item.node], std::move(routes[r].points));
+        shapeComponent(item.piece, layouts[item.layout].nodes[item.node], std::move(routes[r].points), item.portDiameter);
         pieces.push_back(std::move(item.piece));
     }
     // A rotor's passage: its port through the housing, from the face to the

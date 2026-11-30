@@ -102,22 +102,34 @@ double exhaustValveDiameterMm(const CylinderConfig& cylinder) noexcept {
     return std::clamp(cylinder.boreMm * (cylinder.exhaustValveCount == 1U ? 0.41 : 0.34), 12.0, 80.0);
 }
 
+namespace {
+// All of a cylinder's exhaust valves' heads, as one round hole: the valve's
+// diameter times the root of their count (1 to 4, as EngineSimulator counts).
+double exhaustValvesDiameterMm(const CylinderConfig& cylinder) noexcept {
+    return exhaustValveDiameterMm(cylinder)
+        * std::sqrt(static_cast<double>(std::clamp(cylinder.exhaustValveCount, 1U, 4U)));
+}
+} // namespace
+
 double exhaustPortHeadAreaFraction(const CamshaftConfig& cams, const CylinderConfig& cylinder) noexcept {
     if (cams.exhaustPortDiameterMm > 0.0) {
-        const auto valve = exhaustValveDiameterMm(cylinder);
-        return cams.exhaustPortDiameterMm * cams.exhaustPortDiameterMm / (valve * valve);
+        const auto valves = exhaustValvesDiameterMm(cylinder);
+        return cams.exhaustPortDiameterMm * cams.exhaustPortDiameterMm / (valves * valves);
     }
     return cams.exhaustPortHeadAreaFraction > 0.0 ? cams.exhaustPortHeadAreaFraction
                                                   : defaultExhaustPortHeadAreaFraction;
 }
 
+double cylinderExhaustPortDiameterMm(const CamshaftConfig& cams, const CylinderConfig& cylinder) noexcept {
+    return cams.exhaustPortDiameterMm > 0.0
+        ? cams.exhaustPortDiameterMm
+        : exhaustValvesDiameterMm(cylinder) * std::sqrt(exhaustPortHeadAreaFraction(cams, cylinder));
+}
+
 std::optional<double> exhaustPortDiameterMm(const EngineConfig& config) {
-    if (config.cycle != EngineCycle::fourStroke || config.cylinders.empty()) return std::nullopt;
+    if (config.cycle == EngineCycle::twoStroke || config.cylinders.empty()) return std::nullopt;
     const auto portOf = [&config](const CylinderConfig& cylinder) {
-        const auto& cams = camshaftOfCylinder(config, cylinder);
-        return cams.exhaustPortDiameterMm > 0.0
-            ? cams.exhaustPortDiameterMm
-            : exhaustValveDiameterMm(cylinder) * std::sqrt(exhaustPortHeadAreaFraction(cams, cylinder));
+        return cylinderExhaustPortDiameterMm(camshaftOfCylinder(config, cylinder), cylinder);
     };
     const auto port = portOf(config.cylinders.front());
     for (const auto& cylinder : config.cylinders)
@@ -128,15 +140,14 @@ std::optional<double> exhaustPortDiameterMm(const EngineConfig& config) {
 std::string setExhaustPortDiameterMm(EngineConfig& config, double diameterMm) {
     if (config.cycle == EngineCycle::twoStroke)
         return "A two-stroke's exhaust port is a window in the liner: set its width and timing on the port.";
-    if (config.cycle == EngineCycle::rotary) return "A rotary's exhaust port is in its housing, not behind a valve.";
     if (!exhaustPortDiameterMm(config))
         return "The cylinders' exhaust valves or ports differ: give them one valve diameter first.";
-    const auto valve = exhaustValveDiameterMm(config.cylinders.front());
-    const auto fraction = std::isfinite(diameterMm) && diameterMm > 0.0 ? std::pow(diameterMm / valve, 2.0) : 0.0;
+    const auto valves = exhaustValvesDiameterMm(config.cylinders.front());
+    const auto fraction = std::isfinite(diameterMm) && diameterMm > 0.0 ? std::pow(diameterMm / valves, 2.0) : 0.0;
     if (!(fraction >= 0.2 && fraction <= 1.2))
-        return "With " + std::to_string(static_cast<int>(std::lround(valve))) + " mm valves the port is "
-            + std::to_string(static_cast<int>(std::ceil(valve * std::sqrt(0.2)))) + " to "
-            + std::to_string(static_cast<int>(std::floor(valve * std::sqrt(1.2)))) + " mm.";
+        return "With these exhaust valves the port is "
+            + std::to_string(static_cast<int>(std::ceil(valves * std::sqrt(0.2)))) + " to "
+            + std::to_string(static_cast<int>(std::floor(valves * std::sqrt(1.2)))) + " mm.";
     config.camshafts.exhaustPortDiameterMm = diameterMm;
     for (auto& bank : config.banks) bank.camshafts.exhaustPortDiameterMm = diameterMm;
     return {};

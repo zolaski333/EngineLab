@@ -1012,8 +1012,13 @@ void EngineModel3D::buildDucts() {
 
         if (twoStrokeBarrel) {
             // Exhaust port: out of its window through the barrel's wall to the
-            // spigot the pipe is clamped on, sloping a little down.
-            const auto exhaustDiameter = 0.45F * b;
+            // spigot the pipe is clamped on, sloping a little down. As wide
+            // as the round hole of the windows' full area (owner 2026-11-30:
+            // drawn at 0.45 bore whatever the window), held to the barrel.
+            const auto exhaustDiameter = std::clamp(
+                static_cast<float>(std::sqrt(4.0 * exhaustPortsGeometricAreaMm2(config_.twoStroke, config)
+                    / std::numbers::pi)),
+                0.2F * b, 0.8F * b);
             const auto exhaustInner = cylinder.exhaustWindowCentre;
             const auto spigot = exhaustInner + side * (cylinder.barrelRadius - 0.5F * b + 0.06F * b);
             const auto exhaustOut = normalise(side - axis * 0.2F);
@@ -1023,14 +1028,13 @@ void EngineModel3D::buildDucts() {
         } else {
             // Exhaust port stub: out of the head on the exhaust side, as wide
             // as the port the engine flows (all its valves' effective area
-            // in one round stub; owner 2026-11-27: a new port size moved
-            // nothing). A production four-valve port draws within 1 % of
-            // the 0.34 bore it was drawn at before.
-            const auto valves = static_cast<double>(std::clamp<std::uint32_t>(config.exhaustValveCount, 1U, 4U));
-            const auto exhaustDiameter = config_.cycle == EngineCycle::fourStroke
-                ? static_cast<float>(exhaustValveDiameterMm(config)
-                      * std::sqrt(exhaustPortHeadAreaFraction(camshaftOfCylinder(config_, config), config) * valves))
-                : 0.34F * b;
+            // in one round stub, the diameter the port editor shows; owner
+            // 2026-11-27: a new port size moved nothing). A production
+            // four-valve port draws within 1 % of the 0.34 bore it was drawn
+            // at before. A rotary's ports run as valves: drawn the same way
+            // (owner 2026-11-30: drawn at 0.34 bore whatever was set).
+            const auto exhaustDiameter = static_cast<float>(
+                cylinderExhaustPortDiameterMm(camshaftOfCylinder(config_, config), config));
             const auto exhaustInner = cylinder.deckCentre + axis * (0.1F * b) + side * (0.22F * b);
             const auto exhaustPort = cylinder.deckCentre + axis * (0.3F * b) + side * (0.70F * b);
             const auto exhaustOut = normalise(side - axis * 0.25F);

@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-30 — Owner's test of main: the exhaust port's size, two-strokes and rotaries, the port-pipe step
+
+- "A 36 mm primary on a 25 mm port": the editor read the port per valve, the 3-D view drew all valves in one hole (x sqrt 2). `exhaust_port_diameter_mm` is now the whole port (fraction = D^2 / (n d_valve^2)); the per-valve figure is shown beside it. Not in a release yet, so no saved file changes meaning.
+- Rotary: its port runs as a valve, now set and drawn the same way (was 0.34 of the face). Two-stroke: the port stub opens the window's editor; drawn as the round hole of the window's full geometric area, held to 0.2-0.8 bore (was 0.45 bore).
+- Primaries from a port flare from the port's bore to their own over 1.5 diameters (smoothstep); K20A: 29.5 mm port, 45 mm primary, drawn from 29.5.
+- Physics untouched: `DynoSweepHarness --step 1000` K20A, 2JZ, RD350, 13B byte-identical before/after. ctest EngineModel3D, LiveTuning, Core, EngineDesign pass. The new checks would fail on the old code by construction (rotary read no port, 0.45 bore stub, no flare); not rebuilt without the fix to see it. Not seen in the app.
+
 ## 2026-11-29 — main after merging the owner's report on 0.15.1 and petrol efficiency 1-4
 
 - Merge a566d75 (only CHANGELOG.md and this journal conflicted). Build green; full ctest at -j 4: 125/127, `AudioRender` (180 s) and `LoadedAccelerationCatalogDfcoResume` (240 s) timed out, the two load timeouts seen on the branch; rerun alone: both pass (133 s, 161 s), so 127/127.

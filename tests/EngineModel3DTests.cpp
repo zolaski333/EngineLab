@@ -6,7 +6,9 @@
 #include <enginelab/exhaust/ExhaustGraph.hpp>
 #include <enginelab/exhaust/ExhaustPathTopologyEditor.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
+#include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/render/CrankClock.hpp>
 #include <enginelab/render/EngineModel3D.hpp>
@@ -1707,6 +1709,67 @@ void checkRotaryExhaust(const EngineConfig& config) {
     }
 }
 
+/** The exhaust port is drawn at the diameter the port editor shows, on a
+ *  four-stroke, a rotary and a two-stroke, and its primary flares from it to
+ *  its own bore (owner 2026-11-30: a 36 mm primary on a port read 25 mm, a
+ *  step where they met, a two-stroke's and a rotary's ports drawn at a share
+ *  of the bore whatever was set). */
+void checkExhaustPortsMeetTheirPipes(const EngineCatalogLoadResult& catalogue) {
+    const auto engine = [&catalogue](const std::string& name) -> const EngineConfig* {
+        for (const auto& entry : catalogue.entries)
+            if (entry.config.name.find(name) != std::string::npos) return &entry.config;
+        return nullptr;
+    };
+    const auto* k20 = engine("K20A");
+    require(k20 != nullptr, "the catalogue has the K20A");
+    {
+        const EngineModel3D model(*k20);
+        const auto port = exhaustPortDiameterMm(*k20);
+        require(port.has_value(), "the K20A's port reads a diameter");
+        const auto& anchor = model.exhaustPorts().front();
+        require(std::abs(anchor.diameterMm - *port) < 0.01, "the K20A's port is drawn at the diameter shown");
+        const auto primary = std::find_if(model.ducts().begin(), model.ducts().end(), [&](const SceneDuct& duct) {
+            return duct.kind == DuctKind::exhaustComponent && duct.componentType == ExhaustComponentType::pipe
+                && duct.centreline.size() >= 2U && duct.radii.size() == duct.centreline.size()
+                && length(duct.centreline.front() - anchor.position) < 1.0F;
+        });
+        require(primary != model.ducts().end(), "the K20A's primary starts on its port");
+        std::cout << "EngineModel3D: K20A port " << anchor.diameterMm << " mm, primary " << 2.0F * primary->radii.back()
+                  << " mm, drawn from " << 2.0F * primary->radii.front() << " mm\n";
+        require(std::abs(primary->radii.back() - 0.5F * anchor.diameterMm) > 2.0F,
+                "the K20A's primary is not the port's size (else nothing is checked)");
+        require(std::abs(primary->radii.front() - 0.5F * anchor.diameterMm) < 0.2F,
+                "the primary starts at its port's bore, no step");
+        for (std::size_t k = 1; k < primary->radii.size(); ++k)
+            require(std::abs(primary->radii[k] - primary->radii[k - 1U]) < 0.25F * primary->radii.back(),
+                    "and flares smoothly to its own");
+    }
+    const auto* rotary = engine("13B");
+    require(rotary != nullptr, "the catalogue has the 13B");
+    {
+        const auto port = exhaustPortDiameterMm(*rotary);
+        require(port.has_value(), "a rotary's port reads a diameter");
+        auto narrower = *rotary;
+        require(setExhaustPortDiameterMm(narrower, 0.9 * *port).empty(), "a rotary's port is set as a four-stroke's");
+        const EngineModel3D before(*rotary);
+        const EngineModel3D after(narrower);
+        require(std::abs(before.exhaustPorts().front().diameterMm - *port) < 0.01
+                    && std::abs(after.exhaustPorts().front().diameterMm - 0.9 * *port) < 0.01,
+                "a rotary's port is drawn at the diameter set");
+    }
+    for (const auto& entry : catalogue.entries) {
+        if (entry.config.cycle != EngineCycle::twoStroke || entry.config.cylinders.empty()) continue;
+        const EngineModel3D model(entry.config);
+        if (model.exhaustPorts().empty()) continue;
+        const auto& cylinder = entry.config.cylinders.front();
+        const auto round = std::sqrt(4.0 * exhaustPortsGeometricAreaMm2(entry.config.twoStroke, cylinder)
+            / std::numbers::pi);
+        const auto drawn = static_cast<double>(model.exhaustPorts().front().diameterMm);
+        require(std::abs(drawn - std::clamp(round, 0.2 * cylinder.boreMm, 0.8 * cylinder.boreMm)) < 0.05,
+                entry.config.name + ": a two-stroke's port is drawn as the round hole of its window");
+    }
+}
+
 void checkRotaryExhausts(const EngineCatalogLoadResult& catalogue) {
     for (const auto& entry : catalogue.entries)
         if (entry.config.cycle == EngineCycle::rotary) checkRotaryExhaust(entry.config);
@@ -2227,6 +2290,7 @@ int main() {
     }
     checkEngineEnvelope();
     checkRotaryExhausts(catalogue);
+    checkExhaustPortsMeetTheirPipes(catalogue);
     for (const auto& entry : catalogue.entries)
         if (entry.config.cycle == EngineCycle::twoStroke) checkTwoStrokeDrawing(entry.config);
     // Both kinds of injection are checked, on a direct-injection copy of the first engine if the catalogue has none.
