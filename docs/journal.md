@@ -5,6 +5,11 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-11-29 — main after merging the owner's report on 0.15.1 and petrol efficiency 1-4
+
+- Merge a566d75 (only CHANGELOG.md and this journal conflicted). Build green; full ctest at -j 4: 125/127, `AudioRender` (180 s) and `LoadedAccelerationCatalogDfcoResume` (240 s) timed out, the two load timeouts seen on the branch; rerun alone: both pass (133 s, 161 s), so 127/127.
+- Not pushed, not released; not seen in the app (the owner's test sheet lists what to check).
+
 ## 2026-11-28 — Owner's report on 0.15.1: turbo burst out, ramp out, port in mm, ITB plates, boost creep, status bar, edit freeze
 
 - Physics and default sound untouched: `DynoSweepHarness --step 1000` K20A, 2JZ, RD350, LS3, 13B byte-identical against main (0f42787, its own VS tree); `AudioRenderHarness --catalogue-filter` K20A and 2JZ WAVs byte-identical.
