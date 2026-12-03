@@ -1220,6 +1220,19 @@ void EngineRuntime::run(std::stop_token stopToken) {
         audioState_.producerTimeNanoseconds.store(static_cast<std::uint64_t>(std::max(0.0, realtimeSeconds) * 1.0e9),
                                                   std::memory_order_release);
         deadline += std::chrono::duration_cast<Clock::duration>(baseStep);
+        {
+            const auto simulatedNow = simulator_.state().simulationTimeSeconds;
+            if (const auto at = scheduledStarterReleaseSeconds_.load(std::memory_order_relaxed);
+                at >= 0.0 && simulatedNow >= at) {
+                scheduledStarterReleaseSeconds_.store(-1.0, std::memory_order_relaxed);
+                starter_.store(false);
+            }
+            if (const auto at = scheduledDynoStartSeconds_.load(std::memory_order_relaxed);
+                at >= 0.0 && simulatedNow >= at) {
+                scheduledDynoStartSeconds_.store(-1.0, std::memory_order_relaxed);
+                startDyno();
+            }
+        }
         const auto dynoDesired = dynoRequestedRunning_.load(std::memory_order_acquire);
         if (dynoDesired && !dynoActive_) beginDynoSession();
         else if (!dynoDesired && dynoActive_) {

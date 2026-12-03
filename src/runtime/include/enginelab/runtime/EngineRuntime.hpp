@@ -513,6 +513,21 @@ public:
                 std::clamp(seconds, 30.0, 300.0),
                 std::memory_order_relaxed);
     }
+    /** Instruments only: the physics thread releases the starter, and presses
+     * D as `startDyno()` would, on the first frame whose simulated time has
+     * reached the given second. A harness polling the snapshot presses D at
+     * a wall-clock moment, so load picked its start state; this one does not
+     * depend on scheduling. A negative time cancels. Set before `start()`. */
+    void scheduleStarterRelease(double simulationSeconds) noexcept {
+        scheduledStarterReleaseSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
+    void scheduleDynoStart(double simulationSeconds) noexcept {
+        scheduledDynoStartSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
 private:
     void run(std::stop_token stopToken);
     void beginDynoSession();
@@ -647,6 +662,8 @@ private:
     std::atomic<std::size_t> physicsThreadCpuSets_ { 0 };
     std::atomic<bool> physicsThreadThrottlingOptOut_ { false };
     std::atomic<double> dynoMaximumDurationSeconds_ { 60.0 };
+    std::atomic<double> scheduledStarterReleaseSeconds_ { -1.0 };
+    std::atomic<double> scheduledDynoStartSeconds_ { -1.0 };
     std::atomic<bool> paused_ { false };
     std::atomic<bool> realtimeThrottleEnabled_ { true };
     std::atomic<bool> realtimeLoadProtectionEnabled_ { true };

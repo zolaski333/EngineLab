@@ -82,7 +82,8 @@ struct Result final {
 
 [[nodiscard]] Result runOne(
     const enginelab::EngineConfig& config, bool completeSweep, bool trace,
-    double startRpm) {
+    double startRpm, double dynoAtSeconds, double starterReleaseSeconds,
+    double maximumRecoveries, bool printPoints) {
     Result result;
     result.engine = config.name;
     const auto entryRpm = sweepEntryRpm(config);
@@ -104,12 +105,28 @@ struct Result final {
     runtime.setIgnitionEnabled(true);
     runtime.setStarterEngaged(true);
     runtime.setThrottle(1.0);
+    // Deterministic start: the physics thread itself releases the starter
+    // and presses D at fixed simulated times, so no polling moment picks the
+    // start state.
+    const auto scheduled = dynoAtSeconds >= 0.0;
+    if (scheduled) {
+        runtime.scheduleStarterRelease(starterReleaseSeconds);
+        runtime.scheduleDynoStart(dynoAtSeconds);
+    }
     runtime.start();
 
     auto state = runtime.snapshot();
     const auto runUpStartSimulationTime = state.simulationTimeSeconds;
     const auto wallDeadline = Clock::now() + std::chrono::seconds(90);
-    while (state.simulationTimeSeconds - runUpStartSimulationTime < 14.0
+    while (scheduled && !state.dynoActive && Clock::now() < wallDeadline
+           && runtime.dynoRunStatus() == enginelab::DynoRunStatus::idle) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        state = runtime.snapshot();
+    }
+    if (scheduled) result.reachedHighStart = state.dynoActive
+        || runtime.dynoRunStatus() != enginelab::DynoRunStatus::idle;
+    while (!scheduled
+           && state.simulationTimeSeconds - runUpStartSimulationTime < 14.0
            && Clock::now() < wallDeadline) {
         if (state.rpm >= std::max(650.0, config.idleRpm * 0.82))
             runtime.setStarterEngaged(false);
@@ -128,8 +145,10 @@ struct Result final {
         return result;
     }
 
-    runtime.setStarterEngaged(false);
-    runtime.startDyno();
+    if (!scheduled) {
+        runtime.setStarterEngaged(false);
+        runtime.startDyno();
+    }
     const auto dynoStartSimulationTime = state.simulationTimeSeconds;
     const auto minimumRunningRpm =
         std::max(300.0, config.idleRpm * 0.40);
@@ -165,7 +184,14 @@ struct Result final {
             lastTraceTime = state.simulationTimeSeconds;
             std::cout << "trace t=" << state.simulationTimeSeconds - dynoStartSimulationTime
                       << " rpm=" << state.rpm << " preparing=" << state.dynoPreparing
-                      << " target=" << state.dynoTargetRpm << " brake=" << state.dynoBrakeTorqueNm
+                      << " phase=" << static_cast<int>(state.dynoPhase)
+                      << " target=" << state.dynoTargetRpm
+                      << " controller=" << state.dynoControllerTargetRpm
+                      << " brake=" << state.dynoBrakeTorqueNm
+                      << " contact=" << state.dynoBrakeContactFraction
+                      << " cycle_torque=" << state.cycleAveragedTorqueNm
+                      << " throttle=" << state.throttle
+                      << " starter_nm=" << state.starterTorqueNm
                       << " recoveries=" << state.dynoRecoveryCount << " points=" << validPointCount(run) << '\n';
         }
     }
@@ -216,6 +242,21 @@ struct Result final {
             result.maximumIsolatedTorqueDeviation,
             std::abs(point.torqueNm - neighbourTorque)
                 / std::max(5.0, std::abs(neighbourTorque)));
+    }
+    if (printPoints) {
+        // Every recorded bin at full precision: two scheduled runs of one
+        // build, or the same start on two builds, compare bit for bit.
+        const auto precision = std::cout.precision();
+        std::cout << std::setprecision(17);
+        for (const auto& point : run.points)
+            std::cout << "point bin=" << point.binRpm << " rpm=" << point.rpm
+                      << " torque=" << point.torqueNm << " power=" << point.powerKw
+                      << " valid=" << point.valid << '\n';
+        std::cout << "run status=" << static_cast<int>(run.status)
+                  << " stop=" << static_cast<int>(run.stopReason)
+                  << " started=" << run.startedAtSimulationSeconds
+                  << " ended=" << run.endedAtSimulationSeconds << '\n';
+        std::cout.precision(precision);
     }
     if (!run.points.empty()) result.lastRecordedRpm = run.points.back().rpm;
     result.exactRampGrid = !run.points.empty()
@@ -295,6 +336,11 @@ struct Result final {
                  || std::abs(result.sessionConfig.binWidthRpm - 50.0)
                     > 1.0e-9))
         result.failure = "completed sweep lost its terminal status or accepted protocol";
+    if (result.failure.empty() && maximumRecoveries >= 0.0
+        && static_cast<double>(result.recoveryCount) > maximumRecoveries)
+        result.failure = "the dyno recovered the engine "
+            + std::to_string(result.recoveryCount) + " times (limit "
+            + std::to_string(static_cast<int>(maximumRecoveries)) + ")";
     return result;
 }
 }
@@ -304,7 +350,11 @@ int main(int argc, char** argv) {
     std::string filter;
     bool completeSweep = false;
     bool trace = false;
+    bool printPoints = false;
     double startRpm = 0.0;
+    double dynoAtSeconds = -1.0;
+    double starterReleaseSeconds = 1.5;
+    double maximumRecoveries = -1.0;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
         if (argument == "--catalog-root" && index + 1 < argc)
@@ -315,11 +365,20 @@ int main(int argc, char** argv) {
             completeSweep = true;
         else if (argument == "--trace")
             trace = true;
+        else if (argument == "--points")
+            printPoints = true;
         else if (argument == "--start-rpm" && index + 1 < argc)
             startRpm = std::stod(argv[++index]);
+        else if (argument == "--dyno-at" && index + 1 < argc)
+            dynoAtSeconds = std::stod(argv[++index]);
+        else if (argument == "--starter-release-at" && index + 1 < argc)
+            starterReleaseSeconds = std::stod(argv[++index]);
+        else if (argument == "--max-recoveries" && index + 1 < argc)
+            maximumRecoveries = std::stod(argv[++index]);
         else if (argument == "--help") {
             std::cout << "Usage: EngineLabUserDynoHarness "
                          "[--filter NAME] [--complete] [--trace] [--start-rpm RPM] "
+                         "[--dyno-at S [--starter-release-at S]] [--max-recoveries N] [--points] "
                          "[--catalog-root PATH]\n";
             return 0;
         } else {
@@ -369,7 +428,9 @@ int main(int argc, char** argv) {
     std::size_t passed = 0;
     for (const auto* entry : selectedEntries) {
         ++matched;
-        const auto result = runOne(entry->config, completeSweep, trace, startRpm);
+        const auto result = runOne(entry->config, completeSweep, trace, startRpm,
+            dynoAtSeconds, starterReleaseSeconds, maximumRecoveries,
+            printPoints);
         const auto pass = result.failure.empty();
         if (pass) ++passed;
         std::cout << std::left << std::setw(31) << result.engine
