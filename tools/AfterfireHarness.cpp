@@ -55,6 +55,7 @@
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/audio/ThermoacousticHeatReleaseSource.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
@@ -514,6 +515,9 @@ TickResult coupledStep(enginelab::EngineSimulator& simulator,
 
 struct Options final {
     std::string engineFilter;
+    // --design LAYOUT,CYLINDERS,LITRES[,EXHAUST]: an engine the designer
+    // builds instead of a catalogue one (a V16, a nine-cylinder radial).
+    std::string design;
     bool trace { false };
     bool list { false };
     std::filesystem::path audioDirectory;
@@ -1425,6 +1429,8 @@ void printUsage() {
     std::puts(
         "EngineLabAfterfireHarness [options]\n"
         "  --engines NAME                 select one catalogue engine\n"
+        "  --design L,N,LITRES[,EXHAUST]  a designed engine instead: L inline|v|flat|radial,\n"
+        "                                 EXHAUST single|dual|h|x (the designer's own when absent)\n"
         "  --audio DIR                    render the production audio path\n"
         "  --ir FILE                      optional listening impulse response\n"
         "  --trace                        print the 240 Hz heat-release trace\n"
@@ -1460,6 +1466,7 @@ int main(int argc, char** argv) {
         };
         if (argument == "--engines" || argument == "--filter")
             options.engineFilter = next();
+        else if (argument == "--design") options.design = next();
         else if (argument == "--help" || argument == "-h") {
             printUsage();
             return 0;
@@ -1515,7 +1522,49 @@ int main(int argc, char** argv) {
     }
 
     std::vector<enginelab::EngineConfig> selected;
-    if (options.engineFilter.empty()) {
+    if (!options.design.empty()) {
+        std::vector<std::string> fields;
+        std::string field;
+        for (const auto character : options.design + ",") {
+            if (character == ',') {
+                fields.push_back(field);
+                field.clear();
+            } else {
+                field.push_back(character);
+            }
+        }
+        if (fields.size() < 3) {
+            std::fprintf(stderr, "--design wants LAYOUT,CYLINDERS,LITRES[,EXHAUST]\n");
+            return 2;
+        }
+        enginelab::EngineSpec spec;
+        spec.name = "Designed " + fields[0] + fields[1];
+        spec.layout = fields[0] == "v" ? enginelab::EngineLayout::vLayout
+            : fields[0] == "flat" ? enginelab::EngineLayout::flat
+            : fields[0] == "radial" ? enginelab::EngineLayout::radial
+            : enginelab::EngineLayout::inlineLayout;
+        spec.cylinderCount = static_cast<std::uint32_t>(std::stoul(fields[1]));
+        spec.displacementLitres = std::stod(fields[2]);
+        if (spec.layout == enginelab::EngineLayout::radial)
+            spec.use = enginelab::EngineUse::aircraft;
+        if (fields.size() > 3) {
+            const auto& exhaust = fields[3];
+            spec.exhaustSystem = exhaust == "single"
+                ? enginelab::ExhaustSystem::single
+                : exhaust == "dual" ? enginelab::ExhaustSystem::dual
+                : exhaust == "h" ? enginelab::ExhaustSystem::dualHPipe
+                : exhaust == "x" ? enginelab::ExhaustSystem::dualXPipe
+                : enginelab::ExhaustSystem::automatic;
+        }
+        auto designed = enginelab::designCatalogueEngine(spec,
+            std::filesystem::path(ENGINELAB_CATALOG_ROOT));
+        if (!designed.config) {
+            std::fprintf(stderr, "--design refused: %s\n",
+                designed.error.c_str());
+            return 1;
+        }
+        selected.push_back(std::move(*designed.config));
+    } else if (options.engineFilter.empty()) {
         selected.reserve(catalog.entries.size());
         for (const auto& entry : catalog.entries) {
             auto config = entry.config;
