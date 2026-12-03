@@ -1063,6 +1063,15 @@ bool ExhaustGasNetwork::configure(const ExhaustNetworkLayout& layout,
         ductReactionStates_.emplace_back(duct.cells_.size());
     junctionReactionStates_.assign(junctionStates_.size(), {});
     unburnedPockets_.fill(UnburnedPocket {});
+    unburnedPocketCounters_ = UnburnedPocketCounters {};
+    junctionOutgoingDuctCounts_.assign(junctionStates_.size(), 0U);
+    for (const auto& face : layout_.interfaces())
+        if (face.upstream.type == ExhaustEndpointType::junction
+            && face.downstream.type == ExhaustEndpointType::ductInlet
+            && face.upstream.elementIndex < junctionOutgoingDuctCounts_.size())
+            ++junctionOutgoingDuctCounts_[face.upstream.elementIndex];
+    for (const auto count : junctionOutgoingDuctCounts_)
+        if (count > 1U) ++unburnedPocketCounters_.splittingJunctions;
     configured_ = true;
     return true;
 }
@@ -1244,6 +1253,7 @@ bool ExhaustGasNetwork::adoptStateFrom(const ExhaustGasNetwork& previous) noexce
               previous.junctionReactionStates_.end(), junctionReactionStates_.begin());
     // Same ducts, another mesh: a pocket's position is in metres.
     unburnedPockets_ = previous.unburnedPockets_;
+    unburnedPocketCounters_ = previous.unburnedPocketCounters_;
     std::copy(previous.cylinderReservoirStates_.begin(),
               previous.cylinderReservoirStates_.end(), cylinderReservoirStates_.begin());
     std::copy(previous.cylinderReservoirPrimitives_.begin(),
@@ -1760,11 +1770,19 @@ void ExhaustGasNetwork::carryPocket(UnburnedPocket& pocket,
     // A junction is well mixed: a pocket leaves it by its first outgoing duct
     // on the next call.
     if (pocket.inJunction) {
+        const auto splitting = pocket.elementIndex
+                < junctionOutgoingDuctCounts_.size()
+            && junctionOutgoingDuctCounts_[pocket.elementIndex] > 1U;
+        std::size_t rank = 0;
         for (const auto& face : interfaces) {
             if (!matches(face.upstream, ExhaustEndpointType::junction,
                     pocket.elementIndex)
                 || face.downstream.type != ExhaustEndpointType::ductInlet)
                 continue;
+            if (splitting) {
+                auto& exits = unburnedPocketCounters_.splitJunctionExitsByBranch;
+                ++exits[std::min(rank, exits.size() - 1)];
+            }
             pocket.inJunction = false;
             pocket.elementIndex = face.downstream.elementIndex;
             pocket.positionM = 0.0;
@@ -1835,24 +1853,34 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     if (!configured_ || !(reaction.pocketMixingTimeSeconds > 0.0)
         || !(fuelKg > 0.0) || !(oxygenKg > 0.0) || !(temperatureK > 0.0)
         || !finite(fuelKg) || !finite(oxygenKg) || !finite(temperatureK)
-        || !(reaction.fuelMolarMassKg > 0.0))
+        || !(reaction.fuelMolarMassKg > 0.0)) {
+        ++unburnedPocketCounters_.rejectedInvalid;
         return false;
+    }
     const auto oxygenMassPerFuelMass =
         reaction.oxygenMolesPerFuelMole * 0.032 / reaction.fuelMolarMassKg;
     const auto equivalenceRatio = fuelKg * oxygenMassPerFuelMass / oxygenKg;
     if (equivalenceRatio < reaction.minimumEquivalenceRatio
-        || equivalenceRatio > richEquivalenceLimit(reaction, temperatureK))
+        || equivalenceRatio > richEquivalenceLimit(reaction, temperatureK)) {
+        ++unburnedPocketCounters_.rejectedEquivalenceRatio;
         return false;
+    }
     const auto ports = layout_.cylinderPorts();
     const auto port = std::find_if(ports.begin(), ports.end(),
         [cylinderId](const CompiledCylinderPort& candidate) {
             return candidate.cylinderId == cylinderId;
         });
-    if (port == ports.end()) return false;
+    if (port == ports.end()) {
+        ++unburnedPocketCounters_.rejectedNoPort;
+        return false;
+    }
     const auto slot = std::find_if(unburnedPockets_.begin(),
         unburnedPockets_.end(),
         [](const UnburnedPocket& pocket) { return !pocket.active; });
-    if (slot == unburnedPockets_.end()) return false;
+    if (slot == unburnedPockets_.end()) {
+        ++unburnedPocketCounters_.rejectedSlotsFull;
+        return false;
+    }
     const auto& endpoint = port->networkEndpoint;
     UnburnedPocket pocket;
     pocket.active = true;
@@ -1865,6 +1893,7 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     pocket.oxygenKg = oxygenKg;
     pocket.temperatureK = temperatureK;
     *slot = pocket;
+    ++unburnedPocketCounters_.emitted;
     return true;
 }
 
@@ -1881,6 +1910,11 @@ void ExhaustGasNetwork::igniteUnburnedPockets(std::uint32_t cylinderId) noexcept
         if (pocket.active && pocket.inJunction == inJunction
             && pocket.elementIndex == endpoint.elementIndex)
             pocket.burning = true;
+}
+
+UnburnedPocketCounters ExhaustGasNetwork::unburnedPocketCounters()
+    const noexcept {
+    return unburnedPocketCounters_;
 }
 
 std::size_t ExhaustGasNetwork::activeUnburnedPocketCount() const noexcept {

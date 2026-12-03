@@ -171,6 +171,10 @@ struct RealtimeTiming final {
 struct Metrics final {
     std::string name;
     bool ran { false };
+    // Unburned pockets over the overrun (lift-off to tip-in), and the most
+    // alive at once against the network's slots.
+    enginelab::gasdynamics::UnburnedPocketCounters overrunPockets {};
+    std::size_t peakLivePockets { 0 };
     double liftOffTime { 0.0 };
     double tipInTime { 0.0 };
     double rpmAtLiftOff { 0.0 };
@@ -854,6 +858,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     metrics.liftOffTime = t;
     metrics.rpmAtLiftOff = simulator.state().rpm;
     const auto liftOffIndex = samples.size();
+    const auto pocketsAtLiftOff = simulator.exhaustUnburnedPocketCounters();
     if (audio) {
         if (metrics.preLiftReactionWindowMeasured)
             metrics.preLiftReactionAcoustics =
@@ -881,6 +886,8 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
             audio->renderFrame(tick.frame, simulator, false,
                 tick.drive.requestedLoad);
         record(tick, 0.0);
+        metrics.peakLivePockets = std::max(metrics.peakLivePockets,
+            simulator.exhaustActiveUnburnedPocketCount());
         if (step == static_cast<int>(0.5 / stepSeconds))
             misfiresAtSettle = tick.frame.state.misfireEventCount;
         else if (step > static_cast<int>(0.5 / stepSeconds))
@@ -894,6 +901,25 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     metrics.reactionWindowSimulationTiming = summariseRealtimeTiming(
         std::move(overrunSimulationDurationsSeconds), stepSeconds);
     metrics.tipInTime = t;
+    {
+        const auto atTipIn = simulator.exhaustUnburnedPocketCounters();
+        auto& pockets = metrics.overrunPockets;
+        pockets.emitted = atTipIn.emitted - pocketsAtLiftOff.emitted;
+        pockets.rejectedSlotsFull =
+            atTipIn.rejectedSlotsFull - pocketsAtLiftOff.rejectedSlotsFull;
+        pockets.rejectedEquivalenceRatio = atTipIn.rejectedEquivalenceRatio
+            - pocketsAtLiftOff.rejectedEquivalenceRatio;
+        pockets.rejectedNoPort =
+            atTipIn.rejectedNoPort - pocketsAtLiftOff.rejectedNoPort;
+        pockets.rejectedInvalid =
+            atTipIn.rejectedInvalid - pocketsAtLiftOff.rejectedInvalid;
+        for (std::size_t index = 0;
+             index < pockets.splitJunctionExitsByBranch.size(); ++index)
+            pockets.splitJunctionExitsByBranch[index] =
+                atTipIn.splitJunctionExitsByBranch[index]
+                - pocketsAtLiftOff.splitJunctionExitsByBranch[index];
+        pockets.splittingJunctions = atTipIn.splittingJunctions;
+    }
     const auto tipInIndex = samples.size();
     if (audio) {
         metrics.reactionAcoustics = audio->reactionDiagnostics();
@@ -1315,6 +1341,26 @@ void report(const Metrics& metrics) {
                     "  stddev %6.1f ms\n",
             metrics.minimumEventIntervalMs, metrics.maximumEventIntervalMs,
             metrics.eventIntervalStdDevMs);
+    {
+        const auto& pockets = metrics.overrunPockets;
+        std::printf("    pockets emitted %llu  rejected slots_full=%llu"
+                    " phi=%llu no_port=%llu invalid=%llu  peak live %zu/%zu\n",
+            static_cast<unsigned long long>(pockets.emitted),
+            static_cast<unsigned long long>(pockets.rejectedSlotsFull),
+            static_cast<unsigned long long>(pockets.rejectedEquivalenceRatio),
+            static_cast<unsigned long long>(pockets.rejectedNoPort),
+            static_cast<unsigned long long>(pockets.rejectedInvalid),
+            metrics.peakLivePockets,
+            enginelab::gasdynamics::ExhaustGasNetwork::unburnedPocketSlots());
+        const auto& exits = pockets.splitJunctionExitsByBranch;
+        std::printf("    pockets splitting junctions %llu, exits by branch"
+                    " 1st=%llu 2nd=%llu 3rd=%llu 4th+=%llu\n",
+            static_cast<unsigned long long>(pockets.splittingJunctions),
+            static_cast<unsigned long long>(exits[0]),
+            static_cast<unsigned long long>(exits[1]),
+            static_cast<unsigned long long>(exits[2]),
+            static_cast<unsigned long long>(exits[3]));
+    }
     std::printf("    port  overrun peak %7.1f kPa  pre-lift mean %7.1f kPa\n",
         metrics.portPeakDuringOverrunKpa, metrics.portBaselineKpa);
     std::printf("    simulation step %llu x %.3f ms: mean=%5.1f %%"

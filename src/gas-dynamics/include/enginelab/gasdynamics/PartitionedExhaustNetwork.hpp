@@ -83,6 +83,8 @@ public:
     /** In the part holding the cylinder's port. */
     void igniteUnburnedPockets(std::uint32_t cylinderId) noexcept;
     [[nodiscard]] std::size_t activeUnburnedPocketCount() const noexcept;
+    /** Every part's, summed, with the pockets no part's port could take. */
+    [[nodiscard]] UnburnedPocketCounters unburnedPocketCounters() const noexcept;
 
     /** Every part by exactly durationSeconds. Completed only if each part
      * completed; substep counts are the busiest part's, the time steps the
@@ -138,6 +140,8 @@ private:
     std::vector<Place> interfaceAt_;
     std::vector<Place> portAt_;
     std::vector<Place> outletAt_;
+    /** Pockets refused here, before any part: no part holds the port. */
+    std::uint64_t pocketsWithoutPort_ { 0 };
     ExhaustGasNetwork::ParallelFor parallelFor_ {};
     // Per-advance work, sized by configure() so that nothing realtime
     // allocates. Part p's boundaries and samples occupy

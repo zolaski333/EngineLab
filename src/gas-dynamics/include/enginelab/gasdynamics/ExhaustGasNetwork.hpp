@@ -294,6 +294,43 @@ struct ExhaustFuelReactionResult final {
     std::size_t droppedSourceCount { 0 };
 };
 
+/** What happened to the unburned pockets since the network was configured
+ * (diagnostics only: nothing reads them back). A pocket is bookkeeping: the
+ * fuel and oxygen it tracks are already in the cells, which the cylinder's
+ * valve flow filled, so a rejected pocket loses its ignition and induction
+ * tracking, not mass. */
+struct UnburnedPocketCounters final {
+    /** Pockets that took a slot. */
+    std::uint64_t emitted { 0 };
+    /** Rejected because every slot held a live pocket. */
+    std::uint64_t rejectedSlotsFull { 0 };
+    /** Rejected because the pocket's own equivalence ratio was outside the
+     * flammability window (lean limit or the rich limit at its temperature). */
+    std::uint64_t rejectedEquivalenceRatio { 0 };
+    /** Rejected because the cylinder has no port in this network. */
+    std::uint64_t rejectedNoPort { 0 };
+    /** Rejected for a non-positive or non-finite charge, or pockets off. */
+    std::uint64_t rejectedInvalid { 0 };
+    /** Pockets that left a junction with more than one outgoing duct, by the
+     * rank of the duct they took among its outgoing ducts (interface order;
+     * the last entry counts every rank from it on). */
+    std::array<std::uint64_t, 4> splitJunctionExitsByBranch {};
+    /** Junctions with more than one outgoing duct, in the layout. */
+    std::uint64_t splittingJunctions { 0 };
+
+    UnburnedPocketCounters& operator+=(const UnburnedPocketCounters& other) noexcept {
+        emitted += other.emitted;
+        rejectedSlotsFull += other.rejectedSlotsFull;
+        rejectedEquivalenceRatio += other.rejectedEquivalenceRatio;
+        rejectedNoPort += other.rejectedNoPort;
+        rejectedInvalid += other.rejectedInvalid;
+        for (std::size_t index = 0; index < splitJunctionExitsByBranch.size(); ++index)
+            splitJunctionExitsByBranch[index] += other.splitJunctionExitsByBranch[index];
+        splittingJunctions += other.splittingJunctions;
+        return *this;
+    }
+};
+
 /** Globally coupled finite-volume exhaust network.
  *
  * Every duct and junction participates in the same SSP-RK2 stages. Direct
@@ -399,6 +436,11 @@ public:
      * (journal 2026-10-25). */
     void igniteUnburnedPockets(std::uint32_t cylinderId) noexcept;
     [[nodiscard]] std::size_t activeUnburnedPocketCount() const noexcept;
+    [[nodiscard]] UnburnedPocketCounters unburnedPocketCounters() const noexcept;
+    /** Pockets one network (one part) can carry at once. */
+    [[nodiscard]] static constexpr std::size_t unburnedPocketSlots() noexcept {
+        return maximumUnburnedPockets;
+    }
 
     /** Advance the complete network by exactly durationSeconds when successful.
      * Missing cylinder IDs are treated as closed valves. Duplicate supplied IDs
@@ -746,6 +788,9 @@ private:
     };
     static constexpr std::size_t maximumUnburnedPockets { 32 };
     std::array<UnburnedPocket, maximumUnburnedPockets> unburnedPockets_ {};
+    UnburnedPocketCounters unburnedPocketCounters_ {};
+    /** Outgoing ducts of each junction, sized by configure(). */
+    std::vector<std::uint32_t> junctionOutgoingDuctCounts_;
     [[nodiscard]] static std::size_t pocketCellIndex(
         const UnburnedPocket& pocket, double ductLengthM,
         std::size_t cellCount) noexcept;
