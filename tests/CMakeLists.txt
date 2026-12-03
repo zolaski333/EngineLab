@@ -6,6 +6,11 @@ target_link_libraries(EngineLabCoreTests PRIVATE EngineLab::Audio)
 target_compile_definitions(EngineLabCoreTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
 enginelab_set_warnings(EngineLabCoreTests)
 add_test(NAME EngineLab.Core COMMAND EngineLabCoreTests)
+# Core drives a live EngineRuntime against wall-clock waits nothing scales by
+# load (a gear asked for must be in 600 ms later): inside a -j 4 suite it
+# failed there and passed alone in 54 s (journal 2026-12-03). Run alone, as
+# the user-dyno tests are.
+set_tests_properties(EngineLab.Core PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(EngineLabAudioVoicingTests AudioVoicingTests.cpp)
 target_link_libraries(EngineLabAudioVoicingTests PRIVATE
