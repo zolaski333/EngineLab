@@ -737,11 +737,17 @@ if(TARGET EngineLabAudioRenderHarness)
             PROPERTIES TIMEOUT 600)
         set_tests_properties(EngineLab.AudioTransients PROPERTIES TIMEOUT 600)
     else()
+        # AudioRender's work is fixed (four engines through the paced runtime,
+        # then ~124 s of offline audio, 72 of them the whole catalogue) and it
+        # grew with the catalogue: 133-151 s alone, 195 s and more under a
+        # -j 4 suite, where 180 s timed it out on nearly every full run the
+        # journal records (2026-12-03). 360 s is 2.4 x its slowest run
+        # alone, 1.8 x its slowest under -j 4; a hang still ends there.
+        set_tests_properties(EngineLab.AudioRender PROPERTIES TIMEOUT 360)
         set_tests_properties(
-            EngineLab.AudioRender
             EngineLab.AudioRuntimeDiscontinuity
+            EngineLab.AudioTransients
             PROPERTIES TIMEOUT 180)
-        set_tests_properties(EngineLab.AudioTransients PROPERTIES TIMEOUT 180)
     endif()
 endif()
 if(TARGET EngineLabShiftTransientHarness)
@@ -811,10 +817,14 @@ if(TARGET EngineLabLoadedAccelerationHarness)
         EngineLab.LoadedAccelerationAudi
         PROPERTIES TIMEOUT 120)
     set_tests_properties(
-        EngineLab.LoadedAccelerationCatalogDfcoResume
         EngineLab.StandingStartCatalogue
         EngineLab.StandingStartSettledIdle
         PROPERTIES TIMEOUT 240)
+    # A fixed catalogue loop, 148-162 s alone, 204-237 s and more under a
+    # -j 4 suite, where 240 s timed it out on most full runs (journal
+    # 2026-12-03). 360 s: 2.2 x its slowest run alone, 1.5 x 240 s.
+    set_tests_properties(EngineLab.LoadedAccelerationCatalogDfcoResume
+        PROPERTIES TIMEOUT 360)
 endif()
 if(TARGET EngineLabUserDynoHarness)
     # A free-running engine against a 90 s wall-clock deadline: run alone, so a
