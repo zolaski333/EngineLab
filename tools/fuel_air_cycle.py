@@ -105,16 +105,19 @@ def cycle(gas, rc, lam, t1, p1, lhv):
     return efficiency, left
 
 
-# The dissociation table's axes. Temperature: below the first node the
-# equilibrium holds under 0.1 kJ per mole of products (0.05 % of the gas's
-# energy at 1,500 K), so the first row is held at zero and the table starts
-# there. Molar density (mol/m3, the cell's whole gas), doubling from 4 to
-# 4,096: an open exhaust valve to 400 bar at 2,500 K. Excess oxygen per mole
-# of products r, uniform in s = r / (r + 0.5) from 0 to 0.8 (r 0 to 2, lambda
-# 1 to ~3.7).
-DISSOCIATION_T0 = 1400.0
+# The dissociation table's axes. Temperature: the first row is held at zero,
+# so nothing at or below it pays for the table. At 1,700 K the equilibrium
+# holds 0.2-0.6 kJ per mole of products (0.1-0.3 % of the gas's energy), and
+# zeroing everything under it moves the ideal cycle by at most 0.0002 of
+# efficiency (rc 11.5 lambda 1.0, rc 8.7 lambda 1.1, rc 12.5 lambda 1.3; a
+# 1,400 K floor cost the real-time loop ~11 %, most of it in the exhaust
+# stroke's 1,400-1,700 K gas). Molar density (mol/m3, the cell's whole gas),
+# doubling from 4 to 4,096 (an open exhaust valve to 400 bar at 2,500 K),
+# read linearly within each doubling. Excess oxygen per mole of products r,
+# uniform in s = r / (r + 0.5) from 0 to 0.8 (r 0 to 2, lambda 1 to ~3.7).
+DISSOCIATION_T0 = 1700.0
 DISSOCIATION_DT = 50.0
-DISSOCIATION_NT = 45
+DISSOCIATION_NT = 39
 DISSOCIATION_RHO0 = 4.0
 DISSOCIATION_NRHO = 11
 DISSOCIATION_NS = 9

@@ -25,11 +25,12 @@
  */
 namespace enginelab::dissociation {
 
-/** The table's first temperature node. At and below it the equilibrium gas
- *  holds under 0.1 kJ per mole of products more than the frozen one (0.05 %
- *  of its energy at 1,500 K): the node is held at zero and the table ends
- *  there, so nothing cooler pays for it. */
-inline constexpr double tableFloorK = 1'400.0;
+/** The table's first temperature node, held at zero so nothing cooler pays
+ *  for the table. The equilibrium gas holds 0.2-0.6 kJ per mole of products
+ *  there (0.1-0.3 % of its energy); zeroing it all moves the ideal cycle by
+ *  at most 0.0002 of efficiency, where a 1,400 K floor cost the real-time
+ *  loop ~11 % (the exhaust stroke's gas sits between the two). */
+inline constexpr double tableFloorK = 1'700.0;
 
 /** One (molar density, excess oxygen) column of the table, its bilinear
  *  weights found once for every temperature read along it. */
@@ -48,8 +49,8 @@ struct Point final {
 
 /** The column for a gas of `molarDensityMolPerM3` (all its moles over its
  *  volume) holding `oxygenPerProductMole` moles of oxygen a mole of products.
- *  Both are clamped to the table's range (4-4,096 mol/m3; 0-2 moles of
- *  oxygen, lambda ~1 to ~3.7). */
+ *  Both are clamped to the table's range (4-4,096 mol/m3, read linearly
+ *  within each doubling; 0-2 moles of oxygen, lambda ~1 to ~3.7). */
 [[nodiscard]] Column columnFor(double molarDensityMolPerM3, double oxygenPerProductMole) noexcept;
 
 /** The table along a column at `temperatureK`, linear in temperature (and
@@ -57,14 +58,21 @@ struct Point final {
  *  floor. */
 [[nodiscard]] Point at(const Column& column, double temperatureK) noexcept;
 
+/** An equilibrium gas's temperature and the moles its dissociation adds per
+ *  mole of products. */
+struct Equilibrium final {
+    double temperatureK { 0.0 };
+    double extraMolesPerMol { 0.0 };
+};
+
 /** The temperature at which a gas holding `productMoles` of products and the
  *  heat capacity coefficients `interceptJPerK` and `slopeJPerK2` (its sensible
  *  energy intercept T + slope T^2 / 2) holds `internalEnergyJ` in chemical
  *  equilibrium: the root of intercept T + slope T^2 / 2 + productMoles d(T) =
- *  internalEnergyJ, exact on the table's linear pieces. `frozenTemperatureK`,
- *  the root without dissociation, bounds it from above and must be over the
- *  floor. */
-[[nodiscard]] double equilibriumTemperatureK(const Column& column, double interceptJPerK,
+ *  internalEnergyJ, exact on the table's linear pieces; and the table's extra
+ *  moles there. `frozenTemperatureK`, the root without dissociation, bounds it
+ *  from above and must be over the floor. */
+[[nodiscard]] Equilibrium equilibrium(const Column& column, double interceptJPerK,
     double slopeJPerK2, double productMoles, double internalEnergyJ,
     double frozenTemperatureK) noexcept;
 

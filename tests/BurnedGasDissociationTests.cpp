@@ -117,13 +117,13 @@ int main() {
         enginelab::GasCell dissociatingCool;
         dissociatingCool.setBurnedGasDissociation(true);
         for (auto* cell : { &frozenCool, &dissociatingCool })
-            cell->initialise(400.0, 0.4, 1'300.0, { 0.02, 0.7, 0.0, 0.25 });
+            cell->initialise(400.0, 0.4, 1'650.0, { 0.02, 0.7, 0.0, 0.25 });
         frozenCool.setVolumeAdiabatic(0.5);
         dissociatingCool.setVolumeAdiabatic(0.5);
         require(frozenCool.temperatureK() == dissociatingCool.temperatureK()
                 && frozenCool.pressureKpa() == dissociatingCool.pressureKpa()
                 && frozenCool.internalEnergyJoules() == dissociatingCool.internalEnergyJoules(),
-            "under 1,400 K the dissociating gas must be the frozen one bit for bit");
+            "under 1,700 K the dissociating gas must be the frozen one bit for bit");
 
         std::cout << "PASS: burned gas dissociation against the equilibrium fuel-air cycle\n";
         return 0;

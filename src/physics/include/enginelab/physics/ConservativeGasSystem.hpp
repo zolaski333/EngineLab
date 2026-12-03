@@ -1,5 +1,7 @@
 #pragma once
 
+#include <enginelab/physics/BurnedGasDissociation.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <span>
@@ -98,7 +100,7 @@ public:
     void configureFuelChemistry(double fuelMolarMassKg, double oxygenMolesPerFuelMole,
                                 double productMolesPerFuelMole) noexcept;
     /** Hold the burned gas in chemical equilibrium (BurnedGasDissociation):
-     *  above 1,400 K part of the internal energy sits in its dissociation, so
+     *  above 1,700 K part of the internal energy sits in its dissociation, so
      *  temperature and pressure are the equilibrium gas's and an adiabatic
      *  volume change expands it in equilibrium. Off (the default) the cell is
      *  the frozen gas, bit for bit. The table is the isooctane surrogate's
@@ -224,14 +226,27 @@ private:
     [[nodiscard]] static double temperatureForEnergy(
         HeatCapacityCoefficients coefficients, double internalEnergyJ) noexcept;
     /** The temperature and the moles of the gas as it is: frozen, or in
-     *  equilibrium when the cell dissociates and its frozen root is over the
-     *  table's floor (extraMoles is then the dissociation's). */
+     *  equilibrium when the cell dissociates and `frozenTemperatureK` (the
+     *  root without dissociation) is over the table's floor (extraMoles is
+     *  then the dissociation's). */
     struct GasState final {
         double temperatureK {};
         double extraMoles {};
         bool dissociated {};
     };
-    [[nodiscard]] GasState gasState(HeatCapacityCoefficients coefficients) const noexcept;
+    [[nodiscard]] GasState gasState(HeatCapacityCoefficients coefficients,
+        double frozenTemperatureK) const noexcept;
+    /** Whether a gas at `frozenTemperatureK` must be read in equilibrium. */
+    [[nodiscard]] bool dissociates(double frozenTemperatureK) const noexcept {
+        return burnedGasDissociation_ && frozenTemperatureK > dissociation::tableFloorK;
+    }
+    struct GammaAndPressure final {
+        double gamma {};
+        double pressureKpa {};
+    };
+    /** heatCapacityRatioEffective() and pressureKpa(), from one equilibrium
+     *  solve when the cell dissociates. */
+    [[nodiscard]] GammaAndPressure gammaAndPressure() const noexcept;
     GasMixture mixture_ {};
     double internalEnergyJ_ { 0.0 };
     double volumeM3_ { 0.001 };

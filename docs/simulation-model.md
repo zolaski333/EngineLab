@@ -114,12 +114,13 @@ the products at gamma 1.26 at every temperature) expanded a burnt charge at
 ~1.35 and so extracted ~13 % too much work.
 
 A four-stroke spark piston engine's cylinders also hold their burned gas in
-chemical equilibrium (`BurnedGasDissociation`): above 1,400 K part of the
+chemical equilibrium (`BurnedGasDissociation`): above 1,700 K part of the
 internal energy sits in the CO, H2, OH, H, O and NO the products dissociate
 into, and the gas has a few more moles. A table computed offline with Cantera
 (`tools/fuel_air_cycle.py --dissociation-cpp`, NASA data; nothing in the build
 needs Cantera) gives, per mole of products, that energy and those moles over
-temperature (1,400-3,600 K), the gas's molar density and its excess oxygen;
+temperature (1,700-3,600 K; zeroing it under 1,700 K moves the ideal cycle
+by at most 0.0002), the gas's molar density and its excess oxygen;
 the cell's temperature is the exact root of its sensible energy plus that
 energy on the table's linear pieces, and its pressure counts the extra moles.
 A volume change steps frozen, then the gas re-equilibrates at the new volume.

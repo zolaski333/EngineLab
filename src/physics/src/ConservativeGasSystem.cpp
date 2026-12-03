@@ -187,8 +187,8 @@ void GasCell::setVolumeAdiabatic(double volumeLitres) noexcept {
     // 0.1 deg: 0.0003 of efficiency on the fuel-air cycle).
     auto gasConstant = universalGasConstant;
     auto heldEnergyJ = 0.0;
-    if (burnedGasDissociation_) {
-        const auto state = gasState(coefficients);
+    if (dissociates(initialTemperature)) {
+        const auto state = gasState(coefficients, initialTemperature);
         if (state.dissociated) {
             initialTemperature = state.temperatureK;
             heldEnergyJ = internalEnergyJ_ - initialTemperature * (coefficients.interceptJPerK
@@ -366,26 +366,26 @@ void GasCell::applyFlowResistance(double lengthM, double hydraulicDiameterM,
 double GasCell::pressureKpa() const noexcept {
     const auto n = totalMoles();
     if (n <= 1.0e-15 || volumeM3_ <= minimumVolumeM3) return 0.0;
-    if (!burnedGasDissociation_)
-        return n * universalGasConstant * temperatureK() / volumeM3_ / 1'000.0;
-    const auto state = gasState(heatCapacityCoefficients());
+    const auto coefficients = heatCapacityCoefficients();
+    const auto frozen = temperatureForEnergy(coefficients, internalEnergyJ_);
+    if (!dissociates(frozen))
+        return n * universalGasConstant * frozen / volumeM3_ / 1'000.0;
+    const auto state = gasState(coefficients, frozen);
     return (n + state.extraMoles) * universalGasConstant * state.temperatureK
         / volumeM3_ / 1'000.0;
 }
 
-GasCell::GasState GasCell::gasState(HeatCapacityCoefficients coefficients) const noexcept {
-    const auto frozen = temperatureForEnergy(coefficients, internalEnergyJ_);
-    if (!burnedGasDissociation_ || !(frozen > dissociation::tableFloorK)
-            || !(mixture_.burnedMoles > 1.0e-15) || volumeM3_ <= minimumVolumeM3)
+GasCell::GasState GasCell::gasState(HeatCapacityCoefficients coefficients,
+                                    double frozen) const noexcept {
+    if (!dissociates(frozen) || !(mixture_.burnedMoles > 1.0e-15)
+            || volumeM3_ <= minimumVolumeM3)
         return { frozen, 0.0, false };
-    const auto column = dissociation::columnFor(totalMoles() / volumeM3_,
-        mixture_.oxygenMoles / mixture_.burnedMoles);
-    const auto temperature = dissociation::equilibriumTemperatureK(column,
+    const auto state = dissociation::equilibrium(
+        dissociation::columnFor(totalMoles() / volumeM3_,
+            mixture_.oxygenMoles / mixture_.burnedMoles),
         coefficients.interceptJPerK, coefficients.slopeJPerK2, mixture_.burnedMoles,
         internalEnergyJ_, frozen);
-    return { temperature,
-             mixture_.burnedMoles * dissociation::at(column, temperature).extraMolesPerMol,
-             true };
+    return { state.temperatureK, mixture_.burnedMoles * state.extraMolesPerMol, true };
 }
 
 GasCell::HeatCapacityCoefficients GasCell::heatCapacityCoefficients() const noexcept {
@@ -428,9 +428,10 @@ double GasCell::temperatureK() const noexcept {
     // this view would hide energy above the cap and make pressure
     // inconsistent with the cell's thermodynamic state.
     if (totalMoles() <= 1.0e-15) return 0.0;
-    if (!burnedGasDissociation_)
-        return temperatureForEnergy(heatCapacityCoefficients(), internalEnergyJ_);
-    return gasState(heatCapacityCoefficients()).temperatureK;
+    const auto coefficients = heatCapacityCoefficients();
+    const auto frozen = temperatureForEnergy(coefficients, internalEnergyJ_);
+    if (!dissociates(frozen)) return frozen;
+    return gasState(coefficients, frozen).temperatureK;
 }
 
 double GasCell::molarHeatCapacityCvEffective() const noexcept {
@@ -440,9 +441,9 @@ double GasCell::molarHeatCapacityCvEffective() const noexcept {
     // A dissociated gas: the frozen species' Cv at its equilibrium
     // temperature (the dissociation's own heat capacity is not counted in
     // gamma or the speed of sound).
-    const auto temperature = burnedGasDissociation_
-        ? gasState(coefficients).temperatureK
-        : temperatureForEnergy(coefficients, internalEnergyJ_);
+    const auto frozen = temperatureForEnergy(coefficients, internalEnergyJ_);
+    const auto temperature = dissociates(frozen)
+        ? gasState(coefficients, frozen).temperatureK : frozen;
     return std::clamp((coefficients.interceptJPerK + coefficients.slopeJPerK2 * temperature) / n,
         0.5 * molarHeatCapacityCv, fuelVapourCvJPerMolK);
 }
@@ -456,11 +457,26 @@ double GasCell::heatCapacityRatioEffective() const noexcept {
     return std::clamp(1.0 + universalGasConstant / molarHeatCapacityCvEffective(), 1.05, 1.67);
 }
 
+GasCell::GammaAndPressure GasCell::gammaAndPressure() const noexcept {
+    if (!burnedGasDissociation_) return { heatCapacityRatioEffective(), pressureKpa() };
+    // One equilibrium solve for both (each alone would solve its own).
+    const auto n = totalMoles();
+    if (n <= 1.0e-15) return { gammaAir, 0.0 };
+    const auto coefficients = heatCapacityCoefficients();
+    const auto state = gasState(coefficients, temperatureForEnergy(coefficients, internalEnergyJ_));
+    const auto cv = std::clamp(
+        (coefficients.interceptJPerK + coefficients.slopeJPerK2 * state.temperatureK) / n,
+        0.5 * molarHeatCapacityCv, fuelVapourCvJPerMolK);
+    const auto pressure = volumeM3_ <= minimumVolumeM3 ? 0.0
+        : (n + state.extraMoles) * universalGasConstant * state.temperatureK / volumeM3_ / 1'000.0;
+    return { std::clamp(1.0 + universalGasConstant / cv, 1.05, 1.67), pressure };
+}
+
 double GasCell::speedOfSoundMps() const noexcept {
     const auto m = massKg();
     if (m <= 1.0e-12 || volumeM3_ <= minimumVolumeM3) return 340.0;
-    const auto gamma = heatCapacityRatioEffective();
-    const auto pressurePa = pressureKpa() * 1'000.0;
+    const auto [gamma, pressureKpaNow] = gammaAndPressure();
+    const auto pressurePa = pressureKpaNow * 1'000.0;
     const auto density = m / volumeM3_;
     return std::sqrt(std::max(1.0, gamma * pressurePa / density));
 }
@@ -476,12 +492,11 @@ double GasCell::dynamicPressureKpa(double nx, double ny) const noexcept {
     if (std::abs(vDotN) <= 1.0e-12) return 0.0;
     const auto density = m / volumeM3_;
     // q = ½·ρ·|v_n|·v_n  (signed, in Pa → kPa)
-    const auto gamma = heatCapacityRatioEffective();
     // pressureKpa() is a pure function of the (unchanged) cell state; evaluate it
     // once. It was previously called three times per invocation, and this method
     // is one of the two effective-pressure evaluations inside the flow solver's
     // inner bisection — the dominant realtime cost of the simulator.
-    const auto staticPressureKpa = pressureKpa();
+    const auto [gamma, staticPressureKpa] = gammaAndPressure();
     const auto speedOfSoundSquared = std::max(1.0, gamma * staticPressureKpa * 1'000.0 / density);
     const auto machSquared = vDotN * vDotN / speedOfSoundSquared;
     const auto stagnationRatio = std::pow(1.0 + (gamma - 1.0) * 0.5 * machSquared,
