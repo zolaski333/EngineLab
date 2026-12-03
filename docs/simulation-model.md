@@ -113,6 +113,25 @@ the 1-D ducts carry the same laws. A calorically perfect gas (N2 at 5/2 R,
 the products at gamma 1.26 at every temperature) expanded a burnt charge at
 ~1.35 and so extracted ~13 % too much work.
 
+A four-stroke spark piston engine's cylinders also hold their burned gas in
+chemical equilibrium (`BurnedGasDissociation`): above 1,400 K part of the
+internal energy sits in the CO, H2, OH, H, O and NO the products dissociate
+into, and the gas has a few more moles. A table computed offline with Cantera
+(`tools/fuel_air_cycle.py --dissociation-cpp`, NASA data; nothing in the build
+needs Cantera) gives, per mole of products, that energy and those moles over
+temperature (1,400-3,600 K), the gas's molar density and its excess oxygen;
+the cell's temperature is the exact root of its sensible energy plus that
+energy on the table's linear pieces, and its pressure counts the extra moles.
+A volume change steps frozen, then the gas re-equilibrates at the new volume.
+On the ideal fuel-air cycle this costs what Cantera's equilibrium does (rc
+11.5, lambda 1.0: 1.5 points; peak 3,196 -> 2,924 K, end of expansion 30 K
+hotter; `EngineLab.BurnedGasDissociation`). Not modelled: kinetics (the NO
+recombines as the gas cools), the dissociation's own heat capacity in gamma
+and the speed of sound, and the gas handed to the 1-D exhaust, which reads
+it frozen (at an open exhaust valve, ~1,800 K, the table holds ~0.5 % of the
+gas's energy). The rotary, two-strokes and diesels keep the frozen gas, as do
+fuels other than the isooctane surrogate the table was computed for.
+
 Temperature and pressure stay derived from all the conserved internal energy,
 including beyond the usual thermal range of the engine: no display ceiling can
 hide an energy reserve in a cell.

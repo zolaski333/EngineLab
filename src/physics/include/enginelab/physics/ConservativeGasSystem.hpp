@@ -97,6 +97,15 @@ public:
     void injectNitrousOxideMoles(double moles, double temperatureK, double latentHeatJPerMol) noexcept;
     void configureFuelChemistry(double fuelMolarMassKg, double oxygenMolesPerFuelMole,
                                 double productMolesPerFuelMole) noexcept;
+    /** Hold the burned gas in chemical equilibrium (BurnedGasDissociation):
+     *  above 1,400 K part of the internal energy sits in its dissociation, so
+     *  temperature and pressure are the equilibrium gas's and an adiabatic
+     *  volume change expands it in equilibrium. Off (the default) the cell is
+     *  the frozen gas, bit for bit. The table is the isooctane surrogate's
+     *  products (12.5 O2 and 17 products a fuel mole); the caller turns it on
+     *  only for that chemistry. */
+    void setBurnedGasDissociation(bool enabled) noexcept { burnedGasDissociation_ = enabled; }
+    [[nodiscard]] bool burnedGasDissociation() const noexcept { return burnedGasDissociation_; }
     void setBulkVelocityMps(double velocity) noexcept {
         momentumXKgMps_ = massKg() * velocity * dx_;
         momentumYKgMps_ = massKg() * velocity * dy_;
@@ -197,7 +206,8 @@ public:
     }
 
     /** The internal energy the cell's gas holds at `temperatureK`,
-     *  integrated from 0 K: sum n (intercept T + slope T^2 / 2). */
+     *  integrated from 0 K: sum n (intercept T + slope T^2 / 2), and a
+     *  dissociating cell's chemical part at its density and composition. */
     [[nodiscard]] double internalEnergyAtTemperatureJ(double temperatureK) const noexcept;
 
 private:
@@ -213,6 +223,15 @@ private:
      *  positive root of intercept T + slope T^2 / 2 = U. */
     [[nodiscard]] static double temperatureForEnergy(
         HeatCapacityCoefficients coefficients, double internalEnergyJ) noexcept;
+    /** The temperature and the moles of the gas as it is: frozen, or in
+     *  equilibrium when the cell dissociates and its frozen root is over the
+     *  table's floor (extraMoles is then the dissociation's). */
+    struct GasState final {
+        double temperatureK {};
+        double extraMoles {};
+        bool dissociated {};
+    };
+    [[nodiscard]] GasState gasState(HeatCapacityCoefficients coefficients) const noexcept;
     GasMixture mixture_ {};
     double internalEnergyJ_ { 0.0 };
     double volumeM3_ { 0.001 };
@@ -227,6 +246,7 @@ private:
     double oxygenMolesPerFuelMole_ { 12.5 };
     double productMolesPerFuelMole_ { 17.0 };
     double burnedGasMolarMassKg_ { burnedGasMolarMassKg };
+    bool burnedGasDissociation_ { false };
 };
 
 /** Change in all extensive state carried by one frozen-state flow branch. */

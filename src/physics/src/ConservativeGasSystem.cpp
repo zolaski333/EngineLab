@@ -1,4 +1,5 @@
 #include <enginelab/physics/ConservativeGasSystem.hpp>
+#include <enginelab/physics/BurnedGasDissociation.hpp>
 
 #include <limits>
 #include <numbers>
@@ -178,19 +179,36 @@ void GasCell::setVolumeAdiabatic(double volumeLitres) noexcept {
     const auto coefficients = heatCapacityCoefficients();
     const auto a = coefficients.interceptJPerK / n;
     const auto b = coefficients.slopeJPerK2 / n;
-    const auto initialTemperature = temperatureForEnergy(coefficients, internalEnergyJ_);
+    auto initialTemperature = temperatureForEnergy(coefficients, internalEnergyJ_);
+    // A dissociated gas steps frozen (its CO, H2, OH... and their energy
+    // held, the extra moles pushing on the piston), then re-equilibrates at
+    // the new volume when its temperature is next read: frozen steps of a
+    // crank substep converge on the equilibrium expansion (1.5 deg against
+    // 0.1 deg: 0.0003 of efficiency on the fuel-air cycle).
+    auto gasConstant = universalGasConstant;
+    auto heldEnergyJ = 0.0;
+    if (burnedGasDissociation_) {
+        const auto state = gasState(coefficients);
+        if (state.dissociated) {
+            initialTemperature = state.temperatureK;
+            heldEnergyJ = internalEnergyJ_ - initialTemperature * (coefficients.interceptJPerK
+                + 0.5 * coefficients.slopeJPerK2 * initialTemperature);
+            gasConstant *= 1.0 + state.extraMoles / n;
+        }
+    }
     const auto logRatio = std::log(volumeM3_ / newVolume);
     auto temperature = initialTemperature * std::exp(
-        universalGasConstant * logRatio / (a + b * initialTemperature));
+        gasConstant * logRatio / (a + b * initialTemperature));
     if (b != 0.0) {
         for (int iteration = 0; iteration < 3; ++iteration) {
             const auto residual = a * std::log(temperature / initialTemperature)
-                + b * (temperature - initialTemperature) - universalGasConstant * logRatio;
+                + b * (temperature - initialTemperature) - gasConstant * logRatio;
             temperature -= residual / (a / temperature + b);
         }
     }
     internalEnergyJ_ = std::max(0.0, temperature * (coefficients.interceptJPerK
         + 0.5 * coefficients.slopeJPerK2 * temperature));
+    if (heldEnergyJ != 0.0) internalEnergyJ_ += heldEnergyJ;
     volumeM3_ = newVolume;
 }
 
@@ -348,7 +366,26 @@ void GasCell::applyFlowResistance(double lengthM, double hydraulicDiameterM,
 double GasCell::pressureKpa() const noexcept {
     const auto n = totalMoles();
     if (n <= 1.0e-15 || volumeM3_ <= minimumVolumeM3) return 0.0;
-    return n * universalGasConstant * temperatureK() / volumeM3_ / 1'000.0;
+    if (!burnedGasDissociation_)
+        return n * universalGasConstant * temperatureK() / volumeM3_ / 1'000.0;
+    const auto state = gasState(heatCapacityCoefficients());
+    return (n + state.extraMoles) * universalGasConstant * state.temperatureK
+        / volumeM3_ / 1'000.0;
+}
+
+GasCell::GasState GasCell::gasState(HeatCapacityCoefficients coefficients) const noexcept {
+    const auto frozen = temperatureForEnergy(coefficients, internalEnergyJ_);
+    if (!burnedGasDissociation_ || !(frozen > dissociation::tableFloorK)
+            || !(mixture_.burnedMoles > 1.0e-15) || volumeM3_ <= minimumVolumeM3)
+        return { frozen, 0.0, false };
+    const auto column = dissociation::columnFor(totalMoles() / volumeM3_,
+        mixture_.oxygenMoles / mixture_.burnedMoles);
+    const auto temperature = dissociation::equilibriumTemperatureK(column,
+        coefficients.interceptJPerK, coefficients.slopeJPerK2, mixture_.burnedMoles,
+        internalEnergyJ_, frozen);
+    return { temperature,
+             mixture_.burnedMoles * dissociation::at(column, temperature).extraMolesPerMol,
+             true };
 }
 
 GasCell::HeatCapacityCoefficients GasCell::heatCapacityCoefficients() const noexcept {
@@ -375,23 +412,37 @@ double GasCell::temperatureForEnergy(
 
 double GasCell::internalEnergyAtTemperatureJ(double temperatureK) const noexcept {
     const auto coefficients = heatCapacityCoefficients();
-    return temperatureK * (coefficients.interceptJPerK
+    const auto sensible = temperatureK * (coefficients.interceptJPerK
         + 0.5 * coefficients.slopeJPerK2 * temperatureK);
+    if (!burnedGasDissociation_ || !(temperatureK > dissociation::tableFloorK)
+            || !(mixture_.burnedMoles > 1.0e-15) || volumeM3_ <= minimumVolumeM3)
+        return sensible;
+    return sensible + mixture_.burnedMoles * dissociation::at(
+        dissociation::columnFor(totalMoles() / volumeM3_,
+            mixture_.oxygenMoles / mixture_.burnedMoles), temperatureK).energyJPerMol;
 }
 
 double GasCell::temperatureK() const noexcept {
     // Do not cap the derived temperature: internalEnergyJ_ is the conserved
-    // sensible energy. Capping only this view would hide energy above the cap
-    // and make pressure inconsistent with the cell's thermodynamic state.
+    // energy (sensible, and a dissociated gas's chemical part). Capping only
+    // this view would hide energy above the cap and make pressure
+    // inconsistent with the cell's thermodynamic state.
     if (totalMoles() <= 1.0e-15) return 0.0;
-    return temperatureForEnergy(heatCapacityCoefficients(), internalEnergyJ_);
+    if (!burnedGasDissociation_)
+        return temperatureForEnergy(heatCapacityCoefficients(), internalEnergyJ_);
+    return gasState(heatCapacityCoefficients()).temperatureK;
 }
 
 double GasCell::molarHeatCapacityCvEffective() const noexcept {
     const auto n = totalMoles();
     if (n <= 1.0e-15) return molarHeatCapacityCv;
     const auto coefficients = heatCapacityCoefficients();
-    const auto temperature = temperatureForEnergy(coefficients, internalEnergyJ_);
+    // A dissociated gas: the frozen species' Cv at its equilibrium
+    // temperature (the dissociation's own heat capacity is not counted in
+    // gamma or the speed of sound).
+    const auto temperature = burnedGasDissociation_
+        ? gasState(coefficients).temperatureK
+        : temperatureForEnergy(coefficients, internalEnergyJ_);
     return std::clamp((coefficients.interceptJPerK + coefficients.slopeJPerK2 * temperature) / n,
         0.5 * molarHeatCapacityCv, fuelVapourCvJPerMolK);
 }
@@ -448,9 +499,11 @@ GasFlowResult ConservativeGasSystem::transfer(GasCell& source, GasCell& sink, do
     const auto sourceMoles = source.totalMoles();
     // h = u + R T per mole, u the source's own mean (the mixture's Cv varies
     // with temperature, so u is not Cv T).
+    // A dissociated source pushes p V / n, its extra moles included.
     const auto specificEnthalpy = sourceMoles > 1.0e-15
-        ? source.internalEnergyJ_ / sourceMoles
-            + GasCell::universalGasConstant * source.temperatureK()
+        ? source.internalEnergyJ_ / sourceMoles + (source.burnedGasDissociation_
+            ? source.pressureKpa() * 1'000.0 * source.volumeM3_ / sourceMoles
+            : GasCell::universalGasConstant * source.temperatureK())
         : 0.0;
     const auto thermalLimit = source.internalEnergyJ_ / std::max(1.0, specificEnthalpy) * 0.98;
     const auto amount = std::clamp(moles, 0.0, std::min(sourceMoles * 0.999, thermalLimit));

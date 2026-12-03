@@ -23,6 +23,17 @@ fuel-air cycle table (none was readable).
 
 Usage: python tools/fuel_air_cycle.py [--t1 K] [--p1 bar] [--cpp]
 --cpp prints the table as the C++ initialiser EngineLabDynoSweepHarness uses.
+
+--dissociation-cpp prints instead the burned gas's dissociation table that
+`src/physics/src/BurnedGasDissociation.cpp` reads (run 2026-12-03, Cantera
+3.2.0): the simulator's burned gas (its products, 8 CO2 to 9 H2O an isooctane,
+with the nitrogen of their air, 0.21/0.79, and any excess oxygen) taken from
+frozen to equilibrium at the same temperature and density. For each
+temperature, molar density and excess oxygen per mole of products, the energy
+the equilibrium holds above the frozen gas (J per mole of products: what the
+dissociated CO, H2, OH, H, O, NO and N store) and the moles it adds (per mole
+of products). A residual is the same burned gas, so it needs no axis of its
+own.
 """
 import argparse
 
@@ -94,12 +105,88 @@ def cycle(gas, rc, lam, t1, p1, lhv):
     return efficiency, left
 
 
+# The dissociation table's axes. Temperature: below the first node the
+# equilibrium holds under 0.1 kJ per mole of products (0.05 % of the gas's
+# energy at 1,500 K), so the first row is held at zero and the table starts
+# there. Molar density (mol/m3, the cell's whole gas), doubling from 4 to
+# 4,096: an open exhaust valve to 400 bar at 2,500 K. Excess oxygen per mole
+# of products r, uniform in s = r / (r + 0.5) from 0 to 0.8 (r 0 to 2, lambda
+# 1 to ~3.7).
+DISSOCIATION_T0 = 1400.0
+DISSOCIATION_DT = 50.0
+DISSOCIATION_NT = 45
+DISSOCIATION_RHO0 = 4.0
+DISSOCIATION_NRHO = 11
+DISSOCIATION_NS = 9
+DISSOCIATION_DS = 0.1
+# The simulator's burned gas: GasCell's product pseudo-species and its air.
+PRODUCTS_PER_FUEL = 17.0
+OXYGEN_PER_FUEL = 12.5
+INERT_PER_OXYGEN = 0.79 / 0.21
+
+
+def burned_gas(excess_oxygen_per_product):
+    """Frozen burned gas per 17 moles of products, and its total moles."""
+    o2 = PRODUCTS_PER_FUEL * excess_oxygen_per_product
+    n2 = (OXYGEN_PER_FUEL + o2) * INERT_PER_OXYGEN
+    return {"CO2": 8.0, "H2O": 9.0, "O2": o2, "N2": n2}, PRODUCTS_PER_FUEL + o2 + n2
+
+
+def dissociation(gas, temperature, molar_density, excess_oxygen_per_product):
+    """(energy J/mol of products, extra moles per mole of products) the
+    equilibrium holds against the frozen gas at the same T and density."""
+    composition, moles = burned_gas(excess_oxygen_per_product)
+    gas.TPX = temperature, ct.one_atm, composition
+    frozen_molar_mass = gas.mean_molecular_weight  # kg/kmol
+    gas.TDX = temperature, molar_density * frozen_molar_mass / 1000.0, composition
+    frozen_energy = gas.int_energy_mass
+    gas.equilibrate("TV")
+    product_mass = frozen_molar_mass * moles / PRODUCTS_PER_FUEL / 1000.0  # kg/mol
+    energy = (gas.int_energy_mass - frozen_energy) * product_mass
+    extra = (frozen_molar_mass / gas.mean_molecular_weight - 1.0) * moles / PRODUCTS_PER_FUEL
+    return energy, extra
+
+
+def dissociation_table():
+    species = {s.name: s for s in ct.Species.list_from_file("nasa_gas.yaml")}
+    gas = ct.Solution(thermo="ideal-gas", species=[species[n] for n in PRODUCTS if n != "Ar"])
+    table = []
+    for i in range(DISSOCIATION_NT):
+        temperature = DISSOCIATION_T0 + DISSOCIATION_DT * i
+        plane = []
+        for j in range(DISSOCIATION_NRHO):
+            density = DISSOCIATION_RHO0 * 2.0 ** j
+            row = []
+            for k in range(DISSOCIATION_NS):
+                s = DISSOCIATION_DS * k
+                r = 0.5 * s / (1.0 - s)
+                row.append((0.0, 0.0) if i == 0 else dissociation(gas, temperature, density, r))
+            plane.append(row)
+        table.append(plane)
+    return table
+
+
+def print_dissociation_cpp():
+    table = dissociation_table()
+    print(f"// tools/fuel_air_cycle.py --dissociation-cpp (Cantera {ct.__version__}, nasa_gas.yaml):")
+    print(f"// [T {DISSOCIATION_T0:g} K + {DISSOCIATION_DT:g} i][density {DISSOCIATION_RHO0:g} x 2^j mol/m3]"
+          f"[s = {DISSOCIATION_DS:g} k], {{J per mol of products, extra mol per mol of products}}")
+    for i, plane in enumerate(table):
+        print(f"    // T {DISSOCIATION_T0 + DISSOCIATION_DT * i:g} K")
+        for row in plane:
+            print("    " + " ".join(f"{{{e:.6g}, {x:.6g}}}," for e, x in row))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--t1", type=float, default=350.0)
     parser.add_argument("--p1", type=float, default=1.0)
     parser.add_argument("--cpp", action="store_true")
+    parser.add_argument("--dissociation-cpp", action="store_true")
     args = parser.parse_args()
+    if args.dissociation_cpp:
+        print_dissociation_cpp()
+        return
     gas = make_gas()
     make_gas.cache = make_gas()
     lhv = heating_value(gas)
