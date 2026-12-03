@@ -105,12 +105,11 @@ cmake --build out/build/windows-vs2022 --config Release --target package   # rel
 - A `ctest` silent after `Start N:` is **stuck**, not slow: judge a binary by
   its CPU delta, never a file's mtime (stdio flushes in 4 KB blocks). A very
   short time can be a failure (`EngineLab.Core` ~54 s alone, aborts in ~8). The
-  suite: 127 tests, ~27 min at `-j 4`, throughput-bound (the test times sum
-  to ~4 x the wall time; `IdleStabilityRegression` ~14.5 min is the longest);
-  `Core` and the user-dyno tests are `RUN_SERIAL`. **Never run it beside a
-  harness or sweep** (a WSL suite included): wall-clock deadlines do not scale
-  by load. A failure seen only at `-j 4` is rerun alone before it is
-  believed; a limit it outgrew is resized from measured times, never by rerun.
+  suite: 127 tests, ~27 min at `-j 4`, throughput-bound (`Core`, user dynos
+  `RUN_SERIAL`). **Never run it beside a harness or sweep** (a WSL suite
+  included): wall-clock deadlines do not scale by load. A failure seen only
+  at `-j 4` is rerun alone before it is believed; an outgrown limit is
+  resized from measured times.
 - **Release**: bump `project(EngineLab VERSION ...)`, date `[Unreleased]` in
   `CHANGELOG.md`, push the tag `v<version>` (`release.yml` checks they match).
 
