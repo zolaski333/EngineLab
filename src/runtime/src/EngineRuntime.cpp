@@ -1300,11 +1300,11 @@ void EngineRuntime::run(std::stop_token stopToken) {
                         dynoHoldRpm_.load(std::memory_order_relaxed);
 
                 // "Stopped" asks the cycle-scale speed too, not one firing
-                // dip of the end-of-frame speed. A CP2 pressed during a dip
-                // under the running line was given the starter, 0.18
-                // throttle and a reset brake while it ran at ~2,500 rpm; the
-                // throttle transient set the brake swinging 0-185 N.m until
-                // it stalled (journal 2026-12-03). After a recovery the line
+                // dip of the end-of-frame speed. A CP2 pressed during such a
+                // dip was once given the starter, 0.18 throttle and a reset
+                // brake while it ran at ~2,500 rpm; the throttle transient
+                // set the brake swinging until it stalled (journal
+                // 2026-12-03). After a recovery the line
                 // is the stall line: a light twin near 1,300 rpm dips under
                 // the running line within every cycle, so the approach
                 // restarted from 1,148 rpm on each dip and never climbed,
@@ -1457,8 +1457,8 @@ void EngineRuntime::run(std::stop_token stopToken) {
                     }
                 }
                 // A stall is the cycle-scale speed falling, not one firing
-                // dip: a CP2 held at 1,200 rpm reads 800-1,650 rpm at the end
-                // of its frames, and each dip under 770 was a "stall" (192
+                // dip: a CP2 held at 1,200 rpm swings hundreds of rpm at the
+                // end of its frames, and each dip under 770 was a "stall" (197
                 // recoveries in 20 s held at 840, journal 2026-12-03). The
                 // end-of-frame speed must still be under the line too, so
                 // this fires only where the former test did.
