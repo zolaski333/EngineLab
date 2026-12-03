@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-03 — Petrol efficiency, step 5a: the burned gas in chemical equilibrium (four-stroke spark pistons)
+
+- One factor: a Cantera 3.2.0 table (1,700-3,600 K, molar density, excess oxygen) read in the cylinder's GasCell; rotary, two-strokes and diesel frozen (`DynoSweepHarness --step 1000` 13B, RD350, EA288 byte-identical). The exhaust network still reads the cylinder's gas frozen.
+- Ideal fuel-air cycle on one GasCell (`EngineLab.BurnedGasDissociation`, fails with the setter stubbed): rc 11.5 lambda 1 loses 0.0153 (Cantera 0.0159), rc 8.7 lambda 1.1 0.0096 (0.0097); peak 275 K cooler.
+- Real engines, `--energy-balance`, 3,000 rpm up, against main eda4347: brake efficiency at lambda 1.0 -0.24 to -0.63 points (K20A, 2JZ, LS3, CP4, Hayabusa), RC8 -0.5 to -0.9; lambda 0.9 0 to -0.6, 1.1 -0.1 to -0.5. EGT +3 to +12 C, torque -0.5 to -2.8 %. Far under the ideal cycle's 1.5 points: the real charge peaks cooler and slower.
+- Not measured as gains: 2,000 rpm rows move 2-3 % either way (settle); the owner's RC8 stalls or flips boost state at 2,000-3,000 rpm already on main (stalled at lambda 0.9 and 1.0), so it says nothing there.
+- Real time (`RealtimeBudgetHarness --free-run --with-audio`, interleaved, min of 3 rounds): CP4 1.140 -> 1.119, 2JZ 1.290 -> 1.237, 13B control 1.200 / 1.183; no drop. A 1,400 K floor cost 10-12 % (every read paid the solve); 1,700 K moves the ideal cycle by 0.0002.
+- Idles (`--idle --settle 4`): within 14 rpm (2JZ 729 -> 743, I5 655 -> 646). A/B clips (`EngineLab-essais/ab-dissociation-etape5a`): raw loudness B - A within 0.2 dB, flat-6 rev +0.9; not listened to.
+- ctest -j 4: 126/128. Two tight gates tip, thresholds left to the owner: `CatalogBoostHold`, I5 pressure ratio 2.586 for 2.56 (main 2.552: the hotter exhaust drives the turbine); `AudioRender` (alone), EL-R5 radial 98.6 % of energy under 250 Hz for 98.5 (main 98.1).
+
 ## 2026-11-30 — Owner's test of main: the exhaust port's size, two-strokes and rotaries, the port-pipe step
 
 - "A 36 mm primary on a 25 mm port": the editor read the port per valve, the 3-D view drew all valves in one hole (x sqrt 2). `exhaust_port_diameter_mm` is now the whole port (fraction = D^2 / (n d_valve^2)); the per-valve figure is shown beside it. Not in a release yet, so no saved file changes meaning.
