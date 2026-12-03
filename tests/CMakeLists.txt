@@ -832,6 +832,22 @@ if(TARGET EngineLabUserDynoHarness)
         EngineLab.UserDynoRampCP2Complete
         EngineLab.UserDynoRampLS3Complete
         PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    # Deterministic starts: the physics thread presses D at a simulated time.
+    # A CP2 held under its idle, where the brake cannot settle it, must end in
+    # the controller-failure fault, not retry for ever (192 recoveries in 20 s
+    # before); a ramp pressed during a firing dip must neither stall nor
+    # recover (journal 2026-12-03).
+    add_test(NAME EngineLab.UserDynoHoldUnderIdleFault
+        COMMAND EngineLabUserDynoHarness
+            --filter "11_yamaha_cp2_mt07_like" --dyno-at 0.45
+            --starter-release-at 0.2 --hold 1200 --max-recoveries 5)
+    add_test(NAME EngineLab.UserDynoFiringDipStart
+        COMMAND EngineLabUserDynoHarness
+            --filter "11_yamaha_cp2_mt07_like" --dyno-at 0.405
+            --starter-release-at 0.2 --max-recoveries 0)
+    set_tests_properties(EngineLab.UserDynoHoldUnderIdleFault
+        EngineLab.UserDynoFiringDipStart
+        PROPERTIES TIMEOUT 120)
 endif()
 if(TARGET EngineLabDieselControlHarness)
     add_test(NAME EngineLab.DieselControl

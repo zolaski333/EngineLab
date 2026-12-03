@@ -347,6 +347,16 @@ void DynoPanel::paint(juce::Graphics& g) {
                 ? utf8("Preparing \xe2\x86\x92 ") + groupedInteger(state.dynoTargetRpm) + " rpm"
                 : "Measuring " + groupedInteger(state.dynoTargetRpm) + utf8(" rpm \xc2\xb7 ")
                     + fixed(state.dynoProgress * 100.0, 0) + " %");
+    } else if (state.dynoPhase == DynoPhase::terminal && !model_.archivedRuns.empty()
+               && model_.archivedRuns.back().stopReason == DynoStopReason::controllerFailure) {
+        // The run the brake kept stalling (or could not settle again) ended
+        // here: say so until the next run, instead of the idle mode line.
+        const auto& failed = model_.archivedRuns.back();
+        statusColour = colours::warn;
+        status = failed.sessionConfig.mode == DynoMode::hold
+            ? utf8("Stopped \xc2\xb7 brake could not hold ")
+                + groupedInteger(failed.sessionConfig.holdRpm) + " rpm"
+            : utf8("Stopped \xc2\xb7 brake could not hold the engine");
     } else if (state.dynoHoldEnabled) {
         statusColour = colours::ok;
         status = "Hold " + groupedInteger(state.dynoHoldRpm) + " rpm";

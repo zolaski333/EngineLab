@@ -730,6 +730,14 @@ private:
     bool dynoPullDownRequired_ { false };
     double dynoThrottleCommand_ { 0.18 };
     std::uint32_t dynoRecoveryCount_ { 0 };
+    /** After a recovery: how long the engine has held near the target under
+     * the preparation brake. The sweep resumes only once it has settled. */
+    double dynoRecoverySettledSeconds_ { 0.0 };
+    /** Set when the brake stalled the engine more often than the run allows. */
+    bool dynoControllerFailed_ { false };
+    /** The frame-mean shaft speed through an 8 rad/s filter: what a stall
+     * decision reads beside the end-of-frame speed. */
+    double dynoShaftFilteredRpm_ { 0.0 };
     double dynoBrakeTorqueNm_ { 0.0 };
     std::optional<DynoWindowEstimate> previousRampEstimate_;
     double lastCompletedBrakeCycleTorqueNm_ { 0.0 };

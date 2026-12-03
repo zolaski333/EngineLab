@@ -83,8 +83,9 @@ struct Result final {
 [[nodiscard]] Result runOne(
     const enginelab::EngineConfig& config, bool completeSweep, bool trace,
     double startRpm, double dynoAtSeconds, double starterReleaseSeconds,
-    double maximumRecoveries, bool printPoints) {
+    double maximumRecoveries, bool printPoints, double holdRpm) {
     Result result;
+    const auto holding = holdRpm > 0.0;
     result.engine = config.name;
     const auto entryRpm = sweepEntryRpm(config);
     const auto ceilingRpm = sweepCeilingRpm(config);
@@ -102,6 +103,10 @@ struct Result final {
     // silently turn the test back into a 250 rpm ladder.
     runtime.setDynoRampEnabled(true);
     runtime.setDynoRampRpmPerSecond(500.0);
+    if (holding) {
+        runtime.setDynoHoldEnabled(true);
+        runtime.setDynoHoldRpm(holdRpm);
+    }
     runtime.setIgnitionEnabled(true);
     runtime.setStarterEngaged(true);
     runtime.setThrottle(1.0);
@@ -163,7 +168,9 @@ struct Result final {
     };
     while (state.simulationTimeSeconds - dynoStartSimulationTime < 80.0
            && Clock::now() < wallDeadline
-           && (completeSweep ? runtime.dynoRunning()
+           && (holding ? runtime.dynoRunning()
+                   && state.simulationTimeSeconds - dynoStartSimulationTime < 20.0
+               : completeSweep ? runtime.dynoRunning()
                              : validPointCount(run) < 3)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         state = runtime.snapshot();
@@ -205,7 +212,7 @@ struct Result final {
     result.finalQualityReasons = state.dynoQualityReasons;
     result.finalPreparing = state.dynoPreparing;
 
-    if (completeSweep && !runtime.dynoRunning()) {
+    if (!runtime.dynoRunning()) {
         const auto history = runtime.dynoHistory();
         if (!history.empty())
             run = history.back();
@@ -279,6 +286,20 @@ struct Result final {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     runtime.stop();
 
+    std::cout << "run_end status=" << static_cast<int>(result.runStatus)
+              << " stop=" << static_cast<int>(result.stopReason)
+              << " recoveries=" << result.recoveryCount << '\n';
+    if (holding) {
+        // A hold has no sweep to finish: it either holds without retrying
+        // past the limit, or ends in the fault the user is shown.
+        if (result.stopReason == enginelab::DynoStopReason::controllerFailure)
+            std::cout << "hold ended in the controller-failure fault\n";
+        else if (maximumRecoveries >= 0.0
+                 && static_cast<double>(result.recoveryCount) > maximumRecoveries)
+            result.failure = "the hold recovered the engine "
+                + std::to_string(result.recoveryCount) + " times without the fault";
+        return result;
+    }
     if (!result.observedPreparation)
         result.failure = "progressive preparation phase was not observed; status="
             + std::to_string(static_cast<int>(result.runStatus))
@@ -353,8 +374,9 @@ int main(int argc, char** argv) {
     bool printPoints = false;
     double startRpm = 0.0;
     double dynoAtSeconds = -1.0;
-    double starterReleaseSeconds = 1.5;
+    double starterReleaseSeconds = 0.2;
     double maximumRecoveries = -1.0;
+    double holdRpm = 0.0;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
         if (argument == "--catalog-root" && index + 1 < argc)
@@ -373,12 +395,14 @@ int main(int argc, char** argv) {
             dynoAtSeconds = std::stod(argv[++index]);
         else if (argument == "--starter-release-at" && index + 1 < argc)
             starterReleaseSeconds = std::stod(argv[++index]);
+        else if (argument == "--hold" && index + 1 < argc)
+            holdRpm = std::stod(argv[++index]);
         else if (argument == "--max-recoveries" && index + 1 < argc)
             maximumRecoveries = std::stod(argv[++index]);
         else if (argument == "--help") {
             std::cout << "Usage: EngineLabUserDynoHarness "
                          "[--filter NAME] [--complete] [--trace] [--start-rpm RPM] "
-                         "[--dyno-at S [--starter-release-at S]] [--max-recoveries N] [--points] "
+                         "[--dyno-at S [--starter-release-at S]] [--max-recoveries N] [--points] [--hold RPM] "
                          "[--catalog-root PATH]\n";
             return 0;
         } else {
@@ -430,7 +454,7 @@ int main(int argc, char** argv) {
         ++matched;
         const auto result = runOne(entry->config, completeSweep, trace, startRpm,
             dynoAtSeconds, starterReleaseSeconds, maximumRecoveries,
-            printPoints);
+            printPoints, holdRpm);
         const auto pass = result.failure.empty();
         if (pass) ++passed;
         std::cout << std::left << std::setw(31) << result.engine
