@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-03 — The user dyno's stall-recovery loop
+
+- Reproducible now: `UserDynoHarness --dyno-at S` has the physics thread press D at a simulated time (two CP2 runs: 155 points bit-identical). 121 CP2 ramp starts (D at 0.400-1.000 s): one (0.405) stalled once, none looped; the 2026-10-30 inertia cap had removed the 293-loop signature from the ramp. `--hold` found it again: a CP2 held at 840 / 1,000 / 1,200 rpm made 192 / 216 / 148 recoveries in 20 s and never ended.
+- Cause, traced: "stalled" (770 rpm) and "stopped" (1,148 rpm) read the end-of-frame speed, which the twin swings +-400 rpm within a cycle (800-1,650 held at 1,200), and each recovery handed the engine back to full throttle at its stall target the frame it crossed 1,148 rpm. At 0.405, D landed in such a dip: starter, 0.18 throttle and a reset brake on an engine at ~2,500 rpm; the brake then swung 0-185 N.m until it stalled.
+- Fix: both lines also need the frame-mean speed through the absorber's 8 rad/s filter under them (the stall test fires only where it did); after a recovery the approach starts at the running line and the sweep resumes after 1 s within 100 rpm of target. Safety net: more than 5 recoveries, or 10 s unsettled after one, ends the run invalid / controllerFailure ("Stopped · brake could not hold ..." in the panel).
+- After: 0.405 runs clean (0 recoveries); holds at 840 / 1,000 end in the fault (1-2 recoveries), 1,200 holds after 3, 1,400 never recovers. 120/121 starts give the same first points bit for bit (0.405 changes, +0.5 % torque); CP2 complete sweeps from two starts, the LS3's, and a 2,500 rpm hold are bit-identical. `DynoSweepHarness` does not use the runtime: its rows and every idle are untouched by construction.
+- New tests `UserDynoHoldUnderIdleFault` and `UserDynoFiringDipStart` fail on the unfixed build (147 recoveries, no fault; a stall). Full `ctest -j 4` 127/128 in 26.6 min, the one failure `AudioRender`'s 180 s timeout, 122 s alone.
+- Not fixed: the preparation brake can still swing on a light twin (outside the dyno's stall logic); a WOT CP2 under its idle is not holdable by this absorber. Not seen in the app.
+
 ## 2026-11-30 — Owner's test of main: the exhaust port's size, two-strokes and rotaries, the port-pipe step
 
 - "A 36 mm primary on a 25 mm port": the editor read the port per valve, the 3-D view drew all valves in one hole (x sqrt 2). `exhaust_port_diameter_mm` is now the whole port (fraction = D^2 / (n d_valve^2)); the per-valve figure is shown beside it. Not in a release yet, so no saved file changes meaning.
