@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — Engine files between versions: schema 10, the writer's version, keys not read named
+
+- Inventory: since schema 9 began (4c74f61, 2026-08-22) 35 commits added about 120 keys, the same in JSON and YAML, with no schema bump; each absent key reads as its struct default. Off-by-default features (nitrous, engine brake, exhaust valve, rotary, two-stroke ports, reeds, windows and ducts, carburettors, quickshifter, surge) keep the old behaviour. Two model defaults do not reproduce an old file's own version: thermal `regulated` (true since 6e7c869) and diesel `compression_ignition_mixed_premix` (true since f935d0c). These are model changes, not file losses. The four `overrun_pulse_*`/`overrun_fuel_fraction` keys have been read by nothing since 20ce7d0.
+- 0.15.1 loads a schema 9 file from today's main and silently drops every key it does not know. With schema 10 it refuses the file instead ("Unsupported schema version", an old message that cannot be changed now).
+- Chosen (the owner may revise it): a newer schema is refused with a message naming both versions; there is no best-effort load, because a schema bump is kept for changes in meaning that an older reader would misread. Since schema 10, a new key alone needs no bump: readers name the keys they do not read.
+- JSON reports unread keys exactly: its objects record every key looked up in them. YAML checks against the keys the JSON decoder reads for the same engine, so a block absent from that engine's JSON (nitrous not fitted) is not checked.
+- Proof: the new `EngineLab.EngineFileVersion` fails 13 checks with the reporting and the message disabled. CatalogRoundTrip, SavedEngine, Scripting and ToolArguments pass. `DynoSweepHarness --step 3000` K20A and RD350, run from the catalogue and from the schema 9 saved files, are byte-identical to eda4347's harness. Full ctest at -j 4: 127/128; `AudioRender` timed out (180 s, the known -j 4 load) and passes alone (123 s). The notices have not been seen in the app.
+
 ## 2026-12-03 — The user dyno's stall-recovery loop
 
 - Reproducible now: `UserDynoHarness --dyno-at S` has the physics thread press D at a simulated time (two CP2 runs: 155 points bit-identical). On main eda4347, 121 CP2 ramp starts (D at 0.400-1.000 s): none looped; one (0.515) recovered 5 times in 0.8 s; the 2026-10-30 inertia cap had removed the 293-loop signature from the ramp. `--hold` found it again: a CP2 held at 840 / 1,000 / 1,200 / 1,400 rpm made 197 / 214 / 160 / 9 recoveries in 20 s and never ended.

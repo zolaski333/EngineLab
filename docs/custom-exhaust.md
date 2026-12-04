@@ -567,9 +567,10 @@ stay the references for banks and serialisation.
 ## Compatibility with existing configurations
 
 `graph` is optional. Without it, EngineLab compiles the old geometry fields
-into primaries, merge, muffler and outlet. Engine files of schemas 1 to 8 stay
-readable and are migrated in memory to schema 9. Every new JSON/YAML export
-carries `schema_version: 9`. Schema 8 adds the explicitly parameterised
+into primaries, merge, muffler and outlet. Engine files of schemas 1 to 9 stay
+readable and are migrated in memory to schema 10. Every new JSON/YAML export
+carries `schema_version: 10` (schema 10 changes nothing in the exhaust; see
+*Engine files between versions* in `architecture.md`). Schema 8 adds the explicitly parameterised
 afterfire induction correlation; schema 9 adds the `crossover` type,
 `crossover_coupling`, `from_port` and `to_port`. A document older than schema 8
 receives zero exponents and keeps its flat timer exactly. The historical

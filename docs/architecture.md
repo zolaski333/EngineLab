@@ -37,7 +37,7 @@ catalog + diagnostics + serialization + scripting
 | `EngineLabSimulation` | Deterministic orchestration of the models and state integration; a bit-identical worker pool for the gas networks |
 | `EngineLabRuntime` | Simulation thread, transmission/vehicle, dyno, snapshots and bridge to audio |
 | `EngineLabAudio` | SI exhaust characteristics, passive radiation, explicit convolution and non-exhaust layers |
-| `EngineLabSerialization` | JSON/YAML round-trip in the current engine schema (9) and migration of older files |
+| `EngineLabSerialization` | JSON/YAML round-trip in the current engine schema (10), migration of older files, and the keys a file holds that this version does not read |
 | `EngineLabScripting` | Safe compilation of the `.els` DSL and a background dependency watcher |
 | `EngineLabCatalog` | Loading of the shipped engines and parts |
 | `EngineLabDiagnostics` | Explanatory diagnostics for the UI |
@@ -203,9 +203,11 @@ limiter in the current integration.
 ### Structural configuration
 
 JSON, YAML and `.els` all produce a complete `EngineConfig`. The decoders accept
-engine schemas 1 to 9 (`currentEngineSchemaVersion`); normalisation migrates an
-older file to schema 9 in memory, filling what each later schema added with its
-documented default, and every export writes schema 9. Normalisation makes explicit topologies authoritative, then
+engine schemas 1 to 10 (`currentEngineSchemaVersion`); normalisation migrates an
+older file to schema 10 in memory, filling what each later schema added with its
+documented default, and every export writes schema 10 with the version that
+wrote it (`enginelab_version`, for messages only; see *Engine files between
+versions*). Normalisation makes explicit topologies authoritative, then
 validation checks identifiers, ranges, cylinder assignments, solver frequency
 and acyclic graphs. An accepted configuration is used to build a new runtime.
 The old one is stopped only after its replacement could be created.
@@ -231,6 +233,48 @@ read: the engine never runs on other tables than its own. The file (JSON or YAML
 voicing the engine speaks with
 (`audio_voicing`: family and key); the voicing itself is read back from the
 catalogue's voicing files (`restoreAudioVoicing`).
+
+### Engine files between versions
+
+Users share engine files across versions, so a file either loads as it was
+written, or the load says what it did not keep, or it is refused with both
+versions named; never a silent loss.
+
+- **Schema.** A file carries `schema_version` and, since schema 10,
+  `enginelab_version` (the `project(EngineLab VERSION ...)` that wrote it).
+  The schema decides; the version only names the writer in messages. A file
+  of a newer schema is refused before anything else in it is read: "This
+  engine was saved by EngineLab 0.17.0 (engine file schema 11). EngineLab
+  0.16.0 reads engine file schemas 1 to 10: update EngineLab to open it."
+  Schema 10 migrates nothing from 9. It exists because about 120 keys were
+  added while the number stayed at 9 (from August to November 2026), and a
+  schema 9 reader (0.15.1 and earlier) loads a newer file while dropping the
+  keys it does not know without a word; it refuses schema 10.
+- **Keys not read.** `EngineDecodeResult::unknownKeys` lists every key of
+  the document the decoder never asked for, as a path
+  (`engine.cylinders[].swirl_ratio`, `[]` for every element), sorted. The JSON
+  decoder knows exactly: its tree's objects remember the keys looked up in
+  them (`EngineKeyTracking.hpp`), and whatever was never looked up is unread.
+  The YAML decoder judges a document against the keys the JSON decoder asks
+  of the same engine (the two read one vocabulary in one shape, which
+  `EngineLab.CatalogRoundTrip` and `EngineLab.EngineFileVersion` hold); a
+  YAML block of a feature the engine does not have (a nitrous block with
+  `fitted: false`) is not judged. A retired key of an old file (the overrun
+  pulse keys of schema 6) is listed too: its value is not read. The saved
+  engine file's own `ecu_calibration` is never listed.
+- **Who says it.** The app shows a non-blocking notice after an import or a
+  drop, with the clamped values of the same load ("loaded, not as written"),
+  and after an *Apply* in the JSON editor; the startup report lists a saved
+  engine's unread keys under "Not read". An `.els` base raises warning
+  `ES310`. The harnesses that take `--saved-engine` print the line on
+  stderr. A save writes what the engine holds, so it drops the unread keys:
+  the notice says so.
+- **When to raise the schema.** When an older reader would misread a file: a
+  key whose meaning changes, or a migration. A new key whose absence keeps
+  the old behaviour needs no new schema since 10: an older reader names it.
+- **Not covered.** The catalogue loader (`engines/*.engine.yaml`, shipped
+  with the build that reads them) reports nothing; the ECU tables inside a
+  saved engine follow their own schema (`docs/ecu-tuning.md`).
 
 Leaving an edited engine for another one keeps its edits for the session:
 `MainComponent` stores its configuration and its `CalibrationStore`, and

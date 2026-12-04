@@ -1209,6 +1209,8 @@ int main(int argc, char** argv) {
             std::cerr << "saved engine: " << saved.error << '\n';
             return EXIT_FAILURE;
         }
+        if (!saved.unknownKeys.empty())
+            std::cerr << "saved engine: " << enginelab::unreadKeysLine(savedEngineFile, saved) << '\n';
         if (useSavedEcu) {
             if (!saved.engine->calibration) {
                 std::cerr << "--saved-ecu: " << savedEngineFile.string() << " carries no ECU calibration\n";

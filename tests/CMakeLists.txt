@@ -1074,6 +1074,18 @@ target_compile_definitions(EngineLabCatalogRoundTripTests PRIVATE ENGINELAB_CATA
 enginelab_set_warnings(EngineLabCatalogRoundTripTests)
 add_test(NAME EngineLab.CatalogRoundTrip COMMAND EngineLabCatalogRoundTripTests)
 
+# Engine files between versions: schema 10, the writer's version, keys not
+# read named, a newer schema refused with both versions.
+add_executable(EngineLabEngineFileVersionTests EngineFileVersionTests.cpp)
+target_link_libraries(EngineLabEngineFileVersionTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog
+    nlohmann_json::nlohmann_json yaml-cpp::yaml-cpp)
+target_compile_definitions(EngineLabEngineFileVersionTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}"
+    ENGINELAB_ENGINE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/engine-files")
+enginelab_set_warnings(EngineLabEngineFileVersionTests)
+add_test(NAME EngineLab.EngineFileVersion COMMAND EngineLabEngineFileVersionTests)
+
 add_executable(EngineLabEngineDesignTests EngineDesignTests.cpp)
 target_link_libraries(EngineLabEngineDesignTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu

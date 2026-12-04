@@ -1,0 +1,1533 @@
+{
+  "ecu_calibration": {
+    "calibrations": [
+      {
+        "kind": "table_2d",
+        "metadata": {
+          "description": "Commanded mixture by engine speed and load, in petrol AFR (lambda x 14.7): another fuel is metered at the same lambda.",
+          "display_name": "Target AFR",
+          "display_precision": 2,
+          "id": "fuel.target_afr",
+          "limits": {
+            "maximum": 30.0,
+            "minimum": 9.0
+          },
+          "live_editable": true,
+          "unit": "afr"
+        },
+        "values": [
+          14.649999999999999,
+          14.649999999999999,
+          14.649999999999999,
+          14.649999999999999,
+          14.649999999999999,
+          14.649999999999999,
+          14.649999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          14.299999999999999,
+          13.95,
+          13.95,
+          13.95,
+          13.95,
+          13.95,
+          13.95,
+          13.95,
+          13.95,
+          13.6,
+          13.6,
+          13.6,
+          13.6,
+          13.6,
+          13.6,
+          13.6,
+          13.6,
+          13.25,
+          13.25,
+          13.25,
+          13.25,
+          13.25,
+          13.25,
+          13.25,
+          13.25,
+          12.9,
+          13.087499999999999,
+          13.087499999999999,
+          13.087499999999999,
+          13.087499999999999,
+          13.087499999999999,
+          13.087499999999999,
+          13.087499999999999,
+          12.737499999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.924999999999999,
+          12.575,
+          12.6,
+          12.6,
+          12.6,
+          12.6,
+          12.6,
+          12.6,
+          12.6,
+          12.25,
+          11.95,
+          11.95,
+          11.95,
+          11.95,
+          11.95,
+          11.95,
+          11.95,
+          11.6,
+          11.299999999999999,
+          11.299999999999999,
+          11.299999999999999,
+          11.299999999999999,
+          11.299999999999999,
+          11.299999999999999,
+          11.299999999999999,
+          10.95
+        ],
+        "x_axis": {
+          "breakpoints": [
+            0.0,
+            800.0,
+            1500.0,
+            2500.0,
+            3500.0,
+            5000.0,
+            6500.0,
+            10000.0
+          ],
+          "display_name": "Engine speed",
+          "id": "rpm",
+          "quantity": "engine_speed",
+          "unit": "rpm"
+        },
+        "y_axis": {
+          "breakpoints": [
+            0.0,
+            0.25,
+            0.5,
+            0.75,
+            1.0,
+            1.25,
+            1.5,
+            2.0,
+            3.0,
+            4.0
+          ],
+          "display_name": "Normalised load",
+          "id": "load",
+          "quantity": "normalized_load",
+          "unit": "ratio"
+        }
+      },
+      {
+        "kind": "scalar",
+        "metadata": {
+          "description": "The speed the idle governor holds with the throttle shut, warm and unloaded. It opens and closes the idle air (the fuel on a diesel) to hold it; an engine whose closed-throttle leak alone outruns the target, or whose idle air is all open, idles where its air takes it.",
+          "display_name": "Idle target",
+          "display_precision": 0,
+          "id": "idle.target_rpm",
+          "limits": {
+            "maximum": 3000.0,
+            "minimum": 50.0
+          },
+          "live_editable": true,
+          "unit": "rpm"
+        },
+        "value": 1300.0
+      },
+      {
+        "kind": "table_2d",
+        "metadata": {
+          "description": "Absolute crankshaft spark advance.",
+          "display_name": "Spark advance",
+          "display_precision": 2,
+          "id": "ignition.advance_deg",
+          "limits": {
+            "maximum": 55.0,
+            "minimum": -10.0
+          },
+          "live_editable": true,
+          "unit": "deg_crank"
+        },
+        "values": [
+          19.0,
+          22.2,
+          25.0,
+          27.0,
+          27.0,
+          27.0,
+          27.0,
+          27.0,
+          16.75,
+          19.95,
+          22.75,
+          24.75,
+          24.75,
+          24.75,
+          24.75,
+          24.75,
+          14.5,
+          17.7,
+          20.5,
+          22.5,
+          22.5,
+          22.5,
+          22.5,
+          22.5,
+          12.25,
+          15.45,
+          18.25,
+          20.25,
+          20.25,
+          20.25,
+          20.25,
+          20.25,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          10.0,
+          13.2,
+          16.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0,
+          18.0
+        ],
+        "x_axis": {
+          "breakpoints": [
+            0.0,
+            800.0,
+            1500.0,
+            2500.0,
+            3500.0,
+            5000.0,
+            6500.0,
+            10000.0
+          ],
+          "display_name": "Engine speed",
+          "id": "rpm",
+          "quantity": "engine_speed",
+          "unit": "rpm"
+        },
+        "y_axis": {
+          "breakpoints": [
+            0.0,
+            0.25,
+            0.5,
+            0.75,
+            1.0,
+            1.25,
+            1.5,
+            2.0,
+            3.0,
+            4.0
+          ],
+          "display_name": "Normalised load",
+          "id": "load",
+          "quantity": "normalized_load",
+          "unit": "ratio"
+        }
+      },
+      {
+        "kind": "scalar",
+        "metadata": {
+          "description": "The most spark the knock control may pull. It retards fast while the engine knocks and gives the advance back at about a degree per second, so it settles at the knock limit; past this much retard the knock is no longer held. Zero turns knock control off: the knock then runs free and severe knock damages the engine.",
+          "display_name": "Knock retard limit",
+          "display_precision": 1,
+          "id": "knock.retard_deg_per_intensity",
+          "limits": {
+            "maximum": 40.0,
+            "minimum": 0.0
+          },
+          "live_editable": true,
+          "unit": "deg_crank"
+        },
+        "value": 12.0
+      },
+      {
+        "kind": "scalar",
+        "metadata": {
+          "description": "Rev limit while the vehicle stands in gear with the throttle past half (two-step): the clutch takes up from there. Released above 5 km/h. Zero turns it off.",
+          "display_name": "Launch control",
+          "display_precision": 0,
+          "id": "limits.launch_rpm",
+          "limits": {
+            "maximum": 25000.0,
+            "minimum": 0.0
+          },
+          "live_editable": true,
+          "unit": "rpm"
+        },
+        "value": 0.0
+      },
+      {
+        "kind": "scalar",
+        "metadata": {
+          "description": "Rev limiter threshold.",
+          "display_name": "Rev limiter",
+          "display_precision": 0,
+          "id": "limits.rev_rpm",
+          "limits": {
+            "maximum": 25000.0,
+            "minimum": 150.0
+          },
+          "live_editable": true,
+          "unit": "rpm"
+        },
+        "value": 10000.0
+      }
+    ],
+    "description": "Live-editable ECU tables generated from the engine configuration.",
+    "name": "Yamaha RD350LC-like 347 Two-Stroke Twin - ECU calibration",
+    "revision": 1,
+    "schema_version": 1,
+    "source": "engine-default"
+  },
+  "engine": {
+    "acoustic_observer": {
+      "left_microphone_m": {
+        "x": -0.16,
+        "y": 3.5,
+        "z": 0.7
+      },
+      "listening_distance_m": 4.0,
+      "right_microphone_m": {
+        "x": 0.16,
+        "y": 3.5,
+        "z": 0.7
+      },
+      "sound_speed_mps": 344.40082825103656
+    },
+    "ambient_pressure_kpa": 101.325,
+    "ambient_temperature_c": 22.0,
+    "audio_voicing": {
+      "family": "motorcycle",
+      "key": "17_yamaha_rd350lc_like.engine"
+    },
+    "bank_angle_deg": 0.0,
+    "banks": [
+      {
+        "angle_deg": 0.0,
+        "camshafts": {
+          "continuous_control": {
+            "enabled": false,
+            "response_frequency_hz": 8.0,
+            "samples": []
+          },
+          "exhaust_centerline_deg": 112.0,
+          "exhaust_duration_deg": 244.0,
+          "exhaust_flow_coefficient": 0.62,
+          "exhaust_flow_curve": [],
+          "exhaust_lift_mm": 9.8,
+          "exhaust_lift_profile": [],
+          "high_exhaust_duration_deg": 276.0,
+          "high_exhaust_lift_mm": 11.8,
+          "high_exhaust_lift_profile": [],
+          "high_intake_duration_deg": 282.0,
+          "high_intake_lift_mm": 12.5,
+          "high_intake_lift_profile": [],
+          "intake_centerline_deg": 110.0,
+          "intake_duration_deg": 248.0,
+          "intake_flow_coefficient": 0.62,
+          "intake_flow_curve": [],
+          "intake_lift_mm": 10.2,
+          "intake_lift_profile": [],
+          "switch_rpm": 5800.0,
+          "switch_throttle": 0.55,
+          "variable_profile_enabled": false
+        },
+        "cylinder_ids": [
+          1,
+          2
+        ],
+        "exhaust_path_id": 1,
+        "id": 1,
+        "intake_id": 1
+      }
+    ],
+    "camshafts": {
+      "continuous_control": {
+        "enabled": false,
+        "response_frequency_hz": 8.0,
+        "samples": []
+      },
+      "exhaust_centerline_deg": 112.0,
+      "exhaust_duration_deg": 244.0,
+      "exhaust_flow_coefficient": 0.62,
+      "exhaust_flow_curve": [],
+      "exhaust_lift_mm": 9.8,
+      "exhaust_lift_profile": [],
+      "high_exhaust_duration_deg": 276.0,
+      "high_exhaust_lift_mm": 11.8,
+      "high_exhaust_lift_profile": [],
+      "high_intake_duration_deg": 282.0,
+      "high_intake_lift_mm": 12.5,
+      "high_intake_lift_profile": [],
+      "intake_centerline_deg": 110.0,
+      "intake_duration_deg": 248.0,
+      "intake_flow_coefficient": 0.62,
+      "intake_flow_curve": [],
+      "intake_lift_mm": 10.2,
+      "intake_lift_profile": [],
+      "switch_rpm": 5800.0,
+      "switch_throttle": 0.55,
+      "variable_profile_enabled": false
+    },
+    "combustion_calibration": {
+      "base_ignition_delay_s": 0.00035,
+      "chamber_turbulence_intensity_ratio": 3.0,
+      "compression_ignition_delay_scale": 1.0,
+      "compression_ignition_mixed_premix": true,
+      "compression_ignition_mixing_time_s": 0.0014,
+      "compression_ignition_premixed_fraction": 0.2,
+      "cycle_variation_correlation": 0.45,
+      "cycle_variation_cov": 0.0,
+      "ignition_delay_pressure_exponent": 0.35,
+      "ignition_delay_temperature_exponent": 1.1,
+      "ignition_site_count": 1,
+      "residual_dilution_sensitivity": 0.78,
+      "wall_heat_transfer_w_per_k": 0.42
+    },
+    "cooling_efficiency": 1.0,
+    "crank_journals": [
+      {
+        "angle_deg": 0.0,
+        "crankshaft_id": 1,
+        "id": 1,
+        "throw_mm": 27.0
+      },
+      {
+        "angle_deg": 180.0,
+        "crankshaft_id": 1,
+        "id": 2,
+        "throw_mm": 27.0
+      }
+    ],
+    "crankshafts": [
+      {
+        "flywheel_mass_kg": 8.0,
+        "friction_torque_nm": 0.0,
+        "id": 1,
+        "mass_kg": 18.0,
+        "moment_of_inertia_kg_m2": 0.03,
+        "phase_offset_deg": 0.0,
+        "position_x_mm": 0.0,
+        "position_y_mm": 0.0,
+        "rotation_ratio": 1.0
+      }
+    ],
+    "cycle": "two_stroke",
+    "cylinders": [
+      {
+        "articulated_journal_angle_deg": 0.0,
+        "articulated_journal_radius_mm": 0.0,
+        "bank_id": 1,
+        "bank_offset_deg": 0.0,
+        "blow_by_coefficient": 2e-05,
+        "bore_mm": 64.0,
+        "compression_height_mm": 0.0,
+        "compression_ratio": 11.2,
+        "connecting_rod_inertia_kg_m2": 0.0,
+        "connecting_rod_mass_g": 600.0,
+        "connecting_rod_mm": 110.0,
+        "connecting_rod_type": "conventional",
+        "crank_journal_id": 1,
+        "crank_offset_deg": 0.0,
+        "deck_height_mm": 0.0,
+        "efficiency_offset": 0.0,
+        "exhaust_primary_length_mm": 0.0,
+        "exhaust_valve_count": 2,
+        "exhaust_valve_diameter_mm": 0.0,
+        "head_chamber_volume_cc": 0.0,
+        "head_gasket_thickness_mm": 0.0,
+        "id": 1,
+        "ignition_offset_deg": 0.0,
+        "intake_runner_diameter_mm": 0.0,
+        "intake_runner_length_mm": 0.0,
+        "intake_valve_count": 2,
+        "intake_valve_diameter_mm": 0.0,
+        "master_cylinder_id": 0,
+        "piston_breakaway_force_n": 45.0,
+        "piston_breakaway_velocity_mps": 0.1,
+        "piston_crown_volume_cc": 0.0,
+        "piston_friction_coefficient": 0.025,
+        "piston_mass_g": 230.0,
+        "piston_viscous_friction_ns_per_m": 4.5,
+        "sound_attenuation": 1.0,
+        "stroke_mm": 54.0,
+        "wrist_pin_offset_mm": 0.0
+      },
+      {
+        "articulated_journal_angle_deg": 0.0,
+        "articulated_journal_radius_mm": 0.0,
+        "bank_id": 1,
+        "bank_offset_deg": 0.0,
+        "blow_by_coefficient": 2e-05,
+        "bore_mm": 64.0,
+        "compression_height_mm": 0.0,
+        "compression_ratio": 11.2,
+        "connecting_rod_inertia_kg_m2": 0.0,
+        "connecting_rod_mass_g": 600.0,
+        "connecting_rod_mm": 110.0,
+        "connecting_rod_type": "conventional",
+        "crank_journal_id": 2,
+        "crank_offset_deg": 180.0,
+        "deck_height_mm": 0.0,
+        "efficiency_offset": 0.0,
+        "exhaust_primary_length_mm": 0.0,
+        "exhaust_valve_count": 2,
+        "exhaust_valve_diameter_mm": 0.0,
+        "head_chamber_volume_cc": 0.0,
+        "head_gasket_thickness_mm": 0.0,
+        "id": 2,
+        "ignition_offset_deg": 0.0,
+        "intake_runner_diameter_mm": 0.0,
+        "intake_runner_length_mm": 0.0,
+        "intake_valve_count": 2,
+        "intake_valve_diameter_mm": 0.0,
+        "master_cylinder_id": 0,
+        "piston_breakaway_force_n": 45.0,
+        "piston_breakaway_velocity_mps": 0.1,
+        "piston_crown_volume_cc": 0.0,
+        "piston_friction_coefficient": 0.025,
+        "piston_mass_g": 230.0,
+        "piston_viscous_friction_ns_per_m": 4.5,
+        "sound_attenuation": 1.0,
+        "stroke_mm": 54.0,
+        "wrist_pin_offset_mm": 0.0
+      }
+    ],
+    "exhaust": {
+      "collector_diameter_mm": 48.0,
+      "collector_volume_l": 0.0,
+      "midpipe_diameter_mm": 0.0,
+      "midpipe_length_mm": 150.0,
+      "muffler_chamber_diameter_mm": 84.0,
+      "muffler_chamber_length_mm": 250.0,
+      "muffler_packing_flow_resistivity_pa_s_m2": 18000.0,
+      "muffler_packing_thickness_mm": 22.0,
+      "muffler_perforated_open_area_ratio": 0.35,
+      "muffler_restriction": 0.2,
+      "outlet_diameter_mm": 52.0,
+      "outlet_discharge_coefficient": 0.72,
+      "primary_diameter_mm": 34.0,
+      "primary_length_mm": 610.0
+    },
+    "exhaust_afterfire": {
+      "enabled": false,
+      "ignition_temperature_k": 900.0,
+      "induction_activation_temperature_k": 0.0,
+      "induction_decay_time_s": 0.008,
+      "induction_equivalence_ratio_exponent": 0.0,
+      "induction_pressure_exponent": 0.0,
+      "induction_reference_pressure_kpa": 101.325,
+      "induction_time_s": 0.004,
+      "maximum_equivalence_ratio": 1.8,
+      "minimum_equivalence_ratio": 0.45,
+      "overrun_maximum_throttle": 0.02,
+      "overrun_minimum_rpm": 2500.0,
+      "overrun_spark_advance_deg": -20.0,
+      "overrun_spark_cut_fraction": 0.0,
+      "pocket_mixing_time_s": 0.0,
+      "quench_temperature_k": 520.0,
+      "reaction_efficiency": 0.95,
+      "reaction_time_constant_s": 0.01,
+      "strategy": "clean_dfco"
+    },
+    "exhaust_paths": [
+      {
+        "acoustic_axis": {
+          "x": 0.0,
+          "y": 1.0,
+          "z": 0.0
+        },
+        "acoustic_position_m": {
+          "x": -0.22,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "acoustic_termination": "unflanged",
+        "audio_volume": 1.0,
+        "cylinder_ids": [
+          1
+        ],
+        "geometry": {
+          "collector_diameter_mm": 48.0,
+          "collector_volume_l": 0.0,
+          "midpipe_diameter_mm": 0.0,
+          "midpipe_length_mm": 150.0,
+          "muffler_chamber_diameter_mm": 84.0,
+          "muffler_chamber_length_mm": 250.0,
+          "muffler_packing_flow_resistivity_pa_s_m2": 18000.0,
+          "muffler_packing_thickness_mm": 22.0,
+          "muffler_perforated_open_area_ratio": 0.35,
+          "muffler_restriction": 0.2,
+          "outlet_diameter_mm": 52.0,
+          "outlet_discharge_coefficient": 0.72,
+          "primary_diameter_mm": 34.0,
+          "primary_length_mm": 610.0
+        },
+        "graph": {
+          "components": [
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 40.0,
+              "discharge_coefficient": 0.72,
+              "id": 101,
+              "length_mm": 260.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 40.0,
+              "discharge_coefficient": 0.72,
+              "id": 102,
+              "length_mm": 220.0,
+              "outlet_diameter_mm": 70.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 70.0,
+              "discharge_coefficient": 0.72,
+              "id": 103,
+              "length_mm": 200.0,
+              "outlet_diameter_mm": 110.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 110.0,
+              "discharge_coefficient": 0.72,
+              "id": 104,
+              "length_mm": 130.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 110.0,
+              "discharge_coefficient": 0.72,
+              "id": 105,
+              "length_mm": 260.0,
+              "outlet_diameter_mm": 26.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 26.0,
+              "discharge_coefficient": 0.72,
+              "id": 106,
+              "length_mm": 220.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 70.0,
+              "discharge_coefficient": 0.72,
+              "id": 107,
+              "length_mm": 300.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.1,
+              "type": "muffler",
+              "volume_l": 1.2
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 28.0,
+              "discharge_coefficient": 0.78,
+              "id": 108,
+              "length_mm": 150.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "outlet",
+              "volume_l": 0.0
+            }
+          ],
+          "connections": [
+            {
+              "from_component_id": 101,
+              "to_component_id": 102
+            },
+            {
+              "from_component_id": 102,
+              "to_component_id": 103
+            },
+            {
+              "from_component_id": 103,
+              "to_component_id": 104
+            },
+            {
+              "from_component_id": 104,
+              "to_component_id": 105
+            },
+            {
+              "from_component_id": 105,
+              "to_component_id": 106
+            },
+            {
+              "from_component_id": 106,
+              "to_component_id": 107
+            },
+            {
+              "from_component_id": 107,
+              "to_component_id": 108
+            }
+          ],
+          "cylinder_connections": [
+            {
+              "cylinder_id": 1,
+              "to_component_id": 101
+            }
+          ]
+        },
+        "id": 1,
+        "impulse_response": "",
+        "turbocharger": -1
+      },
+      {
+        "acoustic_axis": {
+          "x": 0.0,
+          "y": 1.0,
+          "z": 0.0
+        },
+        "acoustic_position_m": {
+          "x": 0.22,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "acoustic_termination": "unflanged",
+        "audio_volume": 0.97,
+        "cylinder_ids": [
+          2
+        ],
+        "geometry": {
+          "collector_diameter_mm": 48.0,
+          "collector_volume_l": 0.0,
+          "midpipe_diameter_mm": 0.0,
+          "midpipe_length_mm": 150.0,
+          "muffler_chamber_diameter_mm": 84.0,
+          "muffler_chamber_length_mm": 250.0,
+          "muffler_packing_flow_resistivity_pa_s_m2": 18000.0,
+          "muffler_packing_thickness_mm": 22.0,
+          "muffler_perforated_open_area_ratio": 0.35,
+          "muffler_restriction": 0.2,
+          "outlet_diameter_mm": 52.0,
+          "outlet_discharge_coefficient": 0.72,
+          "primary_diameter_mm": 34.0,
+          "primary_length_mm": 610.0
+        },
+        "graph": {
+          "components": [
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 40.0,
+              "discharge_coefficient": 0.72,
+              "id": 201,
+              "length_mm": 260.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 40.0,
+              "discharge_coefficient": 0.72,
+              "id": 202,
+              "length_mm": 220.0,
+              "outlet_diameter_mm": 70.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 70.0,
+              "discharge_coefficient": 0.72,
+              "id": 203,
+              "length_mm": 200.0,
+              "outlet_diameter_mm": 110.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 110.0,
+              "discharge_coefficient": 0.72,
+              "id": 204,
+              "length_mm": 130.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 110.0,
+              "discharge_coefficient": 0.72,
+              "id": 205,
+              "length_mm": 260.0,
+              "outlet_diameter_mm": 26.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 26.0,
+              "discharge_coefficient": 0.72,
+              "id": 206,
+              "length_mm": 220.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "pipe",
+              "volume_l": 0.0
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 70.0,
+              "discharge_coefficient": 0.72,
+              "id": 207,
+              "length_mm": 300.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.1,
+              "type": "muffler",
+              "volume_l": 1.2
+            },
+            {
+              "acoustic_axis": {
+                "x": 0.0,
+                "y": 1.0,
+                "z": 0.0
+              },
+              "acoustic_gain": 1.0,
+              "acoustic_position_m": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "acoustic_termination": "unflanged",
+              "catalyst_cell_density_cpsi": 0.0,
+              "catalyst_open_area_ratio": 0.0,
+              "catalyst_substrate_volumetric_heat_capacity_j_m3_k": 0.0,
+              "crossover_coupling": 0.0,
+              "diameter_mm": 28.0,
+              "discharge_coefficient": 0.78,
+              "id": 208,
+              "length_mm": 150.0,
+              "outlet_diameter_mm": 0.0,
+              "packing_flow_resistivity_pa_s_m2": 0.0,
+              "packing_thickness_mm": 0.0,
+              "perforated_open_area_ratio": 0.0,
+              "resonance_hz": 0.0,
+              "restriction": 0.0,
+              "type": "outlet",
+              "volume_l": 0.0
+            }
+          ],
+          "connections": [
+            {
+              "from_component_id": 201,
+              "to_component_id": 202
+            },
+            {
+              "from_component_id": 202,
+              "to_component_id": 203
+            },
+            {
+              "from_component_id": 203,
+              "to_component_id": 204
+            },
+            {
+              "from_component_id": 204,
+              "to_component_id": 205
+            },
+            {
+              "from_component_id": 205,
+              "to_component_id": 206
+            },
+            {
+              "from_component_id": 206,
+              "to_component_id": 207
+            },
+            {
+              "from_component_id": 207,
+              "to_component_id": 208
+            }
+          ],
+          "cylinder_connections": [
+            {
+              "cylinder_id": 2,
+              "to_component_id": 201
+            }
+          ]
+        },
+        "id": 2,
+        "impulse_response": "",
+        "turbocharger": -1
+      }
+    ],
+    "firing_order": [
+      1,
+      2
+    ],
+    "forced_induction": {
+      "bearing_friction_power_w": 280.0,
+      "blow_off_valve_discharge_coefficient": 0.72,
+      "blow_off_valve_flow_area_mm2": 0.0,
+      "blow_off_valve_opening_pressure_ratio": 1.12,
+      "charge_temperature_rise_c": 35.0,
+      "charge_volume_l": 0.0,
+      "compressor_blade_count": 0,
+      "compressor_design_mass_flow_kg_s": 0.0,
+      "compressor_efficiency": 0.68,
+      "compressor_inducer_diameter_mm": 0.0,
+      "compressor_surge": false,
+      "design_shaft_speed_rpm": 130000.0,
+      "enabled": false,
+      "full_boost_rpm": 3500.0,
+      "intercooler_effectiveness": 0.0,
+      "pressure_ratio": 1.0,
+      "shaft_inertia_kg_m2": 0.00012,
+      "supercharger_bypass_area_mm2": 0.0,
+      "supercharger_displacement_l": 0.0,
+      "supercharger_drive_ratio": 1.0,
+      "supercharger_lobe_count": 0,
+      "tonal_acoustic_efficiency": 1e-06,
+      "turbine_blade_count": 0,
+      "turbine_efficiency": 0.68,
+      "turbine_exducer_diameter_mm": 0.0,
+      "turbine_flow_area_mm2": 700.0,
+      "turbocharger_count": 1,
+      "turbulent_jet_noise_coefficient": 1e-05,
+      "type": "turbocharger",
+      "wastegate_flow_area_mm2": 520.0,
+      "wastegate_pressure_ratio": 1.05
+    },
+    "friction_coefficient": 0.07,
+    "fuel": "gasoline",
+    "fuel_properties": {
+      "cetane_number": 0.0,
+      "density_kg_per_l": 0.745,
+      "laminar_flame_speed_mps": 0.38,
+      "lower_heating_value_mj_per_kg": 43.0,
+      "molar_mass_g_per_mol": 114.23,
+      "name": "Pump gasoline",
+      "oxygen_moles_per_fuel_mole": 12.5,
+      "product_moles_per_fuel_mole": 17.0,
+      "stoichiometric_afr": 14.7,
+      "turbulence_flame_speed_gain": 1.55
+    },
+    "idle_rpm": 1300.0,
+    "ignition": {
+      "limiter_duration_s": 0.05,
+      "limiter_keeps_fuel": false,
+      "rev_limit_rpm": 10000.0,
+      "timing_curve": [
+        {
+          "advance_deg": 12.0,
+          "rpm": 0.0
+        },
+        {
+          "advance_deg": 20.0,
+          "rpm": 2000.0
+        },
+        {
+          "advance_deg": 20.0,
+          "rpm": 10000.0
+        }
+      ]
+    },
+    "injection": {
+      "direct_charge_cooling_efficiency": 0.82,
+      "direct_spray_entrainment_time_constant_s": 0.0,
+      "direct_spray_vaporisation_time_constant_s": 0.0,
+      "end_angle_deg": 355.0,
+      "fuel_temperature_c": 25.0,
+      "full_load_fuel_limit": [],
+      "injector_flow_mg_s": 9000.0,
+      "latent_heat_kj_per_kg": 350.0,
+      "mode": "port",
+      "port_charge_cooling_efficiency": 0.3,
+      "rail_pressure_bar": 3.0,
+      "reference_pressure_bar": 3.0,
+      "start_angle_deg": 250.0,
+      "vaporisation_time_constant_s": 0.02,
+      "wall_film_fraction": 0.1
+    },
+    "intake": {
+      "airbox_volume_l": 3.0,
+      "bellmouth_diameter_mm": 0.0,
+      "carburettor": {
+        "accelerator_pump_stroke_cc": 0.0,
+        "accelerator_pump_time_constant_s": 0.15,
+        "air_screw_turns": 1.5,
+        "enabled": false,
+        "fixed_venturi": false,
+        "idle_screw_turns": 1.5,
+        "jet_discharge_coefficient": 0.8,
+        "jet_lift_mm": 5.0,
+        "main_jet_flow_number": 280.0,
+        "needle_clip_position": 3.0,
+        "pilot_circuit_factor": 0.026,
+        "pilot_jet_flow_number": 35.0,
+        "starter_jet_flow_number": 0.0,
+        "venturi_diameter_mm": 0.0,
+        "wall_film_fraction": 0.25,
+        "wall_film_time_constant_s": 0.12
+      },
+      "closed_throttle_leak_mm2": 0.6,
+      "idle_bypass_area_mm2": 2.0,
+      "individual_throttles": false,
+      "inlet_duct_diameter_mm": 0.0,
+      "inlet_duct_length_mm": 0.0,
+      "plenum_volume_l": 0.5,
+      "pod_filter": false,
+      "runner_diameter_mm": 36.0,
+      "runner_length_mm": 110.0,
+      "runner_plenum_diameter_mm": 0.0,
+      "throttle_count": 1,
+      "throttle_diameter_mm": 26.0,
+      "throttle_discharge_coefficient": 0.72,
+      "throttle_distance_from_valve_mm": 0.0,
+      "throttle_gamma": 1.3
+    },
+    "intake_paths": [
+      {
+        "cylinder_ids": [
+          1
+        ],
+        "geometry": {
+          "airbox_volume_l": 3.0,
+          "bellmouth_diameter_mm": 0.0,
+          "carburettor": {
+            "accelerator_pump_stroke_cc": 0.0,
+            "accelerator_pump_time_constant_s": 0.15,
+            "air_screw_turns": 1.5,
+            "enabled": false,
+            "fixed_venturi": false,
+            "idle_screw_turns": 1.5,
+            "jet_discharge_coefficient": 0.8,
+            "jet_lift_mm": 5.0,
+            "main_jet_flow_number": 280.0,
+            "needle_clip_position": 3.0,
+            "pilot_circuit_factor": 0.026,
+            "pilot_jet_flow_number": 35.0,
+            "starter_jet_flow_number": 0.0,
+            "venturi_diameter_mm": 0.0,
+            "wall_film_fraction": 0.25,
+            "wall_film_time_constant_s": 0.12
+          },
+          "closed_throttle_leak_mm2": 0.6,
+          "idle_bypass_area_mm2": 2.0,
+          "individual_throttles": false,
+          "inlet_duct_diameter_mm": 0.0,
+          "inlet_duct_length_mm": 0.0,
+          "plenum_volume_l": 0.5,
+          "pod_filter": false,
+          "runner_diameter_mm": 36.0,
+          "runner_length_mm": 110.0,
+          "runner_plenum_diameter_mm": 0.0,
+          "throttle_count": 1,
+          "throttle_diameter_mm": 26.0,
+          "throttle_discharge_coefficient": 0.72,
+          "throttle_distance_from_valve_mm": 0.0,
+          "throttle_gamma": 1.3
+        },
+        "id": 1
+      },
+      {
+        "cylinder_ids": [
+          2
+        ],
+        "geometry": {
+          "airbox_volume_l": 3.0,
+          "bellmouth_diameter_mm": 0.0,
+          "carburettor": {
+            "accelerator_pump_stroke_cc": 0.0,
+            "accelerator_pump_time_constant_s": 0.15,
+            "air_screw_turns": 1.5,
+            "enabled": false,
+            "fixed_venturi": false,
+            "idle_screw_turns": 1.5,
+            "jet_discharge_coefficient": 0.8,
+            "jet_lift_mm": 5.0,
+            "main_jet_flow_number": 280.0,
+            "needle_clip_position": 3.0,
+            "pilot_circuit_factor": 0.026,
+            "pilot_jet_flow_number": 35.0,
+            "starter_jet_flow_number": 0.0,
+            "venturi_diameter_mm": 0.0,
+            "wall_film_fraction": 0.25,
+            "wall_film_time_constant_s": 0.12
+          },
+          "closed_throttle_leak_mm2": 0.6,
+          "idle_bypass_area_mm2": 2.0,
+          "individual_throttles": false,
+          "inlet_duct_diameter_mm": 0.0,
+          "inlet_duct_length_mm": 0.0,
+          "plenum_volume_l": 0.5,
+          "pod_filter": false,
+          "runner_diameter_mm": 36.0,
+          "runner_length_mm": 110.0,
+          "runner_plenum_diameter_mm": 0.0,
+          "throttle_count": 1,
+          "throttle_diameter_mm": 26.0,
+          "throttle_discharge_coefficient": 0.72,
+          "throttle_distance_from_valve_mm": 0.0,
+          "throttle_gamma": 1.3
+        },
+        "id": 2
+      }
+    ],
+    "layout": "inline",
+    "name": "Yamaha RD350LC-like 347 Two-Stroke Twin",
+    "octane_rating": 95.0,
+    "peak_pressure_limit_bar": 0.0,
+    "plenum_volume_l": 0.5,
+    "redline_rpm": 9500.0,
+    "rotating_inertia_kg_m2": 0.03,
+    "runner_acoustics": {
+      "coupling_gain": 0.45,
+      "damping_ratio": 0.16,
+      "enabled": true,
+      "maximum_pressure_amplitude_kpa": 35.0
+    },
+    "solver": {
+      "gas_substeps": 1,
+      "maximum_crank_deg_per_step": 2.0,
+      "maximum_frequency_hz": 60000.0,
+      "mechanical_frequency_hz": 2000.0
+    },
+    "structural_nvh": {
+      "modes": [],
+      "provenance": "estimated_family",
+      "source": ""
+    },
+    "thermal": {
+      "coolant_heat_share": 0.24,
+      "coolant_mass_kj_per_c": 0.0,
+      "cooling_power_kw_per_c": 0.0,
+      "engine_driven_fan": false,
+      "liquid_cooled": true,
+      "oil_cooling_power_kw_per_c": 0.0,
+      "oil_heat_share": 0.05,
+      "oil_mass_kj_per_c": 0.0,
+      "regulated": true,
+      "regulated_coolant_c": 90.0,
+      "regulated_oil_c": 100.0
+    },
+    "throttle_diameter_mm": 26.0,
+    "transmission": {
+      "auto_blipper": false,
+      "automatic_downshift_rpm": 0.0,
+      "automatic_shifting": false,
+      "automatic_upshift_rpm": 0.0,
+      "centrifugal_clutch": false,
+      "centrifugal_clutch_engage_rpm": 0.0,
+      "clutch_cooling_w_per_c": 8.0,
+      "clutch_fade_start_temperature_c": 220.0,
+      "clutch_failure_temperature_c": 420.0,
+      "clutch_lock_speed_rpm": 35.0,
+      "clutch_thermal_capacity_j_per_c": 18000.0,
+      "differential_inertia_kg_m2": 0.02,
+      "driveline_efficiency": 0.88,
+      "driven_wheel_inertia_kg_m2": 1.2,
+      "dual_clutch_upshift_cylinder_cut": 0.76,
+      "dual_clutch_upshift_retard_deg": 20.0,
+      "final_drive_ratio": 5.174,
+      "gear_ratios": [
+        2.846,
+        1.947,
+        1.5,
+        1.269,
+        1.111,
+        1.04
+      ],
+      "gearbox_input_inertia_kg_m2": 0.004,
+      "max_clutch_torque_nm": 320.0,
+      "quickshifter": true,
+      "quickshifter_cut_s": 0.065,
+      "reverse_ratio": 3.2,
+      "shift_duration_s": 0.18,
+      "shift_style": "sequential",
+      "shift_torque_cut_fraction": 0.85
+    },
+    "two_stroke": {
+      "crankcase_compression_ratio": 1.35,
+      "exhaust_port_open_deg": 82.0,
+      "exhaust_port_width_mm": 0.0,
+      "port_discharge_coefficient": 0.72,
+      "scavenge_loop_length_ratio": 1.8,
+      "transfer_port_open_deg": 116.0,
+      "transfer_port_width_mm": 0.0
+    },
+    "vehicle": {
+      "center_of_gravity_height_m": 0.62,
+      "drag_coefficient": 0.62,
+      "driven_axle_layout": "rear",
+      "driven_axle_weight_fraction": 0.52,
+      "frontal_area_m2": 0.62,
+      "mass_kg": 260.0,
+      "maximum_brake_force_n": 3000.0,
+      "rolling_resistance_coefficient": 0.018,
+      "tire_friction_coefficient": 1.05,
+      "tire_radius_m": 0.3,
+      "tyre_grip_limit_enabled": false,
+      "wheelbase_m": 1.45
+    }
+  },
+  "schema_version": 9
+}

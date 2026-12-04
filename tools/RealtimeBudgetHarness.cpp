@@ -1176,6 +1176,8 @@ int main(int argc, char** argv) {
             std::cerr << "FAIL: saved engine: " << saved.error << '\n';
             return 1;
         }
+        if (!saved.unknownKeys.empty())
+            std::cerr << "saved engine: " << enginelab::unreadKeysLine(savedEngineFile, saved) << '\n';
         savedEntry.config = std::move(saved.engine->config);
         if (addTurbo && !savedEntry.config.forcedInduction.enabled)
             savedEntry.config = enginelab::withTurbocharger(savedEntry.config);

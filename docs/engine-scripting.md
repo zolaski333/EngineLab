@@ -57,9 +57,12 @@ name "Track variant"
 set engine.redline_rpm = 8200 rpm
 ```
 
-`base` accepts a v1 or v2 engine JSON or YAML. A v1 base is migrated in memory
-and the compiled result uses the current v2 schema. The path is relative to the
-file that holds the instruction.
+`base` accepts an engine JSON or YAML of any schema this build reads (1 to
+10); an older one is migrated in memory and the compiled result uses the
+current schema. A base holding keys this build does not read (a newer
+EngineLab's settings, or a typo) still compiles, with warning `ES310` naming
+them; a base of a newer schema fails with `ES308`, naming the version that
+wrote it. The path is relative to the file that holds the instruction.
 
 `include` reads another script in the same variable and configuration context:
 

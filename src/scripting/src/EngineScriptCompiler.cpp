@@ -1,5 +1,6 @@
 #include <enginelab/scripting/EngineScriptCompiler.hpp>
 
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
 
@@ -1180,6 +1181,10 @@ void CompilationContext::loadBase(const std::filesystem::path& path,
         addDiagnostic(diagnostics, "ES308", "Invalid base engine: " + decoded.error, location);
         return;
     }
+    // A newer version's settings, or a typo: said, not dropped in silence.
+    if (!decoded.unknownKeys.empty())
+        addDiagnostic(diagnostics, "ES310", "Base engine: " + unknownEngineKeysNotice(decoded.writtenBy, decoded.unknownKeys),
+                      location, ScriptDiagnosticSeverity::warning);
     config = std::move(*decoded.config);
 }
 

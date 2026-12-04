@@ -1,5 +1,7 @@
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
+#include "EngineKeyTracking.hpp"
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -7,12 +9,14 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 
 namespace enginelab {
 namespace {
-using Json = nlohmann::json;
+// Every object remembers the keys the decoder asked of it (EngineKeyTracking).
+using Json = detail::TrackedJson;
 
 /** The keys read as whole numbers (std::uint32_t). nlohmann converts 1.9
  *  to 1 and 4294967305 to 9 without a word, so an invalid value became
@@ -751,6 +755,9 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
                       {"wheelbase_m", config.vehicle.wheelbaseM},
                       {"center_of_gravity_height_m", config.vehicle.centerOfGravityHeightM},
                       {"maximum_brake_force_n", config.vehicle.maximumBrakeForceN}}} }} };
+    // Who wrote the file, for the message of a reader that cannot read all of
+    // it; nothing reads a decision off it.
+    document["enginelab_version"] = std::string(engineLabVersion());
     // The voicing itself lives in the catalogue's voicing files: an engine
     // names the one it speaks with, so a copy keeps its voice.
     if (!config.audioVoicingKey.empty())
@@ -854,24 +861,58 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     return document.dump(2);
 }
 
-EngineDecodeResult JsonEngineSerializer::decode(std::string_view text) const noexcept {
-    return decode(text, nullptr);
+namespace {
+/** The keys under `node` the decoder never asked for, as paths (an array's
+    elements share theirs: `name[]`). Below a key it did ask for, the same
+    question again: a known block can hold an unknown key. */
+void collectUnreadKeys(const Json& node, const std::string& path, std::set<std::string>& unread) {
+    if (node.is_object()) {
+        const auto& object = node.get_ref<const Json::object_t&>();
+        for (const auto& [key, child] : object) {
+            auto childPath = detail::keyPath(path, key);
+            if (!object.requested(key)) unread.insert(std::move(childPath));
+            else collectUnreadKeys(child, childPath, unread);
+        }
+    } else if (node.is_array()) {
+        for (const auto& item : node) collectUnreadKeys(item, path + "[]", unread);
+    }
 }
 
-EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
-                                                std::vector<std::string>* repairs) const noexcept {
+/** The keys asked of each object under `node`, by its path. */
+void collectVocabulary(const Json& node, const std::string& path, detail::KeyVocabulary& vocabulary) {
+    if (node.is_object()) {
+        const auto& object = node.get_ref<const Json::object_t&>();
+        auto& known = vocabulary[path];
+        known.insert(object.requestedKeys().begin(), object.requestedKeys().end());
+        for (const auto& [key, child] : object) collectVocabulary(child, detail::keyPath(path, key), vocabulary);
+    } else if (node.is_array()) {
+        for (const auto& item : node) collectVocabulary(item, path + "[]", vocabulary);
+    }
+}
+
+/** The engine of a parsed document. The schema is read first: a newer
+    file's refusal names the versions before anything else can fail. */
+EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::string>* repairs) noexcept {
     try {
-        const auto document = Json::parse(text);
-        const auto& engine = document.at("engine");
-        if (const auto& schema = document.at("schema_version"); !isUnsigned32(schema))
+        const auto& schema = document.at("schema_version");
+        if (!isUnsigned32(schema))
             return { std::nullopt, "Engine value is not a whole number from 0 to 4294967295: schema_version = "
                 + schema.dump() };
-        if (auto error = wholeNumberError(engine)) return { std::nullopt, std::move(*error) };
+        // Informational: a version string that is not one is ignored.
+        std::string writtenBy;
+        if (const auto version = document.find("enginelab_version");
+                version != document.end() && version->is_string())
+            writtenBy = version->get<std::string>();
         EngineConfig config;
-        config.schemaVersion = document.at("schema_version").get<std::uint32_t>();
+        config.schemaVersion = schema.get<std::uint32_t>();
         if (config.schemaVersion < minimumSupportedEngineSchemaVersion
-                || config.schemaVersion > currentEngineSchemaVersion)
-            return { std::nullopt, "Unsupported schema version" };
+                || config.schemaVersion > currentEngineSchemaVersion) {
+            EngineDecodeResult refused(std::nullopt, unsupportedEngineSchemaError(config.schemaVersion, writtenBy));
+            refused.writtenBy = std::move(writtenBy);
+            return refused;
+        }
+        const auto& engine = document.at("engine");
+        if (auto error = wholeNumberError(engine)) return { std::nullopt, std::move(*error) };
         config.name = engine.at("name").get<std::string>();
         const auto cycle = engine.at("cycle").get<std::string>();
         if (cycle == "four_stroke") config.cycle = EngineCycle::fourStroke;
@@ -1544,7 +1585,39 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
         normaliseEngineConfig(config);
         if (repairs != nullptr) *repairs = repairEngineConfigRanges(config);
         if (const auto error = validateEngineConfig(config)) return { std::nullopt, *error };
-        return { std::move(config), {} };
+        EngineDecodeResult decoded(std::move(config));
+        decoded.writtenBy = std::move(writtenBy);
+        return decoded;
     } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
+}
+} // namespace
+
+EngineDecodeResult JsonEngineSerializer::decode(std::string_view text) const noexcept {
+    return decode(text, nullptr);
+}
+
+EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
+                                                std::vector<std::string>* repairs) const noexcept {
+    try {
+        const auto document = Json::parse(text);
+        auto decoded = decodeEngineDocument(document, repairs);
+        if (decoded) {
+            std::set<std::string> unread;
+            collectUnreadKeys(document, {}, unread);
+            decoded.unknownKeys.assign(unread.begin(), unread.end());
+        }
+        return decoded;
+    } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
+}
+
+detail::KeyVocabulary detail::engineKeyVocabulary(const EngineConfig& config) {
+    KeyVocabulary vocabulary;
+    try {
+        const auto document = Json::parse(JsonEngineSerializer {}.encode(config));
+        if (decodeEngineDocument(document, nullptr)) collectVocabulary(document, {}, vocabulary);
+    } catch (const std::exception&) {
+        vocabulary.clear();
+    }
+    return vocabulary;
 }
 } // namespace enginelab
