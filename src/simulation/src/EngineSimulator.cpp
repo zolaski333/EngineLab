@@ -8387,6 +8387,15 @@ void EngineSimulator::reset() noexcept {
         blowByPendingSeconds_[index] = 0.0;
         individualThrottleMapKpa_[index] = config_.ambientPressureKpa;
         configureFuel(cylinderGas_[index]);
+        // The burned gas in chemical equilibrium (BurnedGasDissociation):
+        // four-stroke spark pistons on the isooctane surrogate the table was
+        // computed for. The rotary and two-strokes still run the older
+        // completeness curve (journal 2026-11-28) and the diesel burns lean
+        // on its own chemistry: all keep the frozen gas.
+        cylinderGas_[index].setBurnedGasDissociation(
+            config_.cycle == EngineCycle::fourStroke && config_.fuel == FuelType::gasoline
+            && std::abs(config_.fuelProperties.oxygenMolesPerFuelMole - 12.5) < 1.0e-9
+            && std::abs(config_.fuelProperties.productMolesPerFuelMole - 17.0) < 1.0e-9);
 
         const auto& cyl = config_.cylinders[index];
         const auto pistonAreaM2 = std::numbers::pi * std::pow(cyl.boreMm * 0.0005, 2.0);

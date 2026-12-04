@@ -35,6 +35,11 @@ target_link_libraries(EngineLabValveTurbulenceNoiseTests PRIVATE EngineLab::Audi
 enginelab_set_warnings(EngineLabValveTurbulenceNoiseTests)
 add_test(NAME EngineLab.ValveTurbulenceNoise COMMAND EngineLabValveTurbulenceNoiseTests)
 
+add_executable(EngineLabBurnedGasDissociationTests BurnedGasDissociationTests.cpp)
+target_link_libraries(EngineLabBurnedGasDissociationTests PRIVATE EngineLab::Physics)
+enginelab_set_warnings(EngineLabBurnedGasDissociationTests)
+add_test(NAME EngineLab.BurnedGasDissociation COMMAND EngineLabBurnedGasDissociationTests)
+
 add_executable(EngineLabCombustionCycleVariationTests
     CombustionCycleVariationTests.cpp)
 target_link_libraries(EngineLabCombustionCycleVariationTests PRIVATE
