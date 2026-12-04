@@ -180,7 +180,9 @@ public:
     /** Maps JUCE's default sans-serif and monospaced fonts to the embedded
         Barlow Semi Condensed and IBM Plex Mono, so windows that build plain
         FontOptions share the theme's typefaces; maps the fallback names
-        (symbolsSans, symbolsMono) to the embedded Inter and JetBrains Mono. */
+        (symbolsSans, symbolsMono) to the embedded Inter and JetBrains Mono,
+        and the mono fonts' last fallback to the system typeface resolved
+        once for the thin space (Theme.cpp). */
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override;
     juce::Rectangle<int> getTooltipBounds(const juce::String& tipText, juce::Point<int> screenPos,
                                           juce::Rectangle<int> parentArea) override;
