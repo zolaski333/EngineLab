@@ -12,7 +12,13 @@
 
 namespace enginelab {
 inline constexpr std::uint32_t minimumSupportedEngineSchemaVersion { 1 };
-inline constexpr std::uint32_t currentEngineSchemaVersion { 9 };
+/** The engine file schema this build writes. Raise it when an older reader
+    would misread a file: a key whose meaning changes, or a migration. Since
+    schema 10 a reader names every key it does not read (EngineDecodeResult::
+    unknownKeys), so a new key whose absence keeps the old behaviour needs no
+    new schema; schema 9 readers (0.15.1 and earlier) dropped such keys in
+    silence, hence schema 10. */
+inline constexpr std::uint32_t currentEngineSchemaVersion { 10 };
 
 
 enum class EngineCycle : std::uint8_t { fourStroke, twoStroke, rotary };

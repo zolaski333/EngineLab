@@ -553,8 +553,10 @@ void normaliseEngineConfig(EngineConfig& config) {
     // cellular catalyst-substrate geometry; schema 8 replaces the afterfire's
     // flat induction clock with an explicitly parameterised Livengood-Wu
     // correlation; schema 9 adds explicit paired ports and passive coupling
-    // for a four-port exhaust crossover. Older documents migrate to the
-    // documented defaults below.
+    // for a four-port exhaust crossover; schema 10 migrates nothing: it marks
+    // files 0.15.1 and earlier would read while dropping keys added under
+    // schema 9 (they refuse it), and readers since name the keys they do not
+    // read. Older documents migrate to the documented defaults below.
     const auto sourceSchemaVersion = config.schemaVersion;
     if (config.schemaVersion < currentEngineSchemaVersion)
         config.schemaVersion = currentEngineSchemaVersion;

@@ -1,6 +1,9 @@
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
+#include "EngineKeyTracking.hpp"
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <yaml-cpp/yaml.h>
+#include <set>
 #include <stdexcept>
 
 namespace enginelab {
@@ -299,9 +302,35 @@ void decodeExtendedCamshaft(CamshaftConfig& cam, const YAML::Node& node) {
 }
 }
 
+namespace {
+/** The keys under `node` outside `vocabulary`, as paths. A block the
+    vocabulary holds nothing of is one this engine's JSON leaves out (a kit
+    not fitted, a four-stroke's two-stroke ports): its keys are not judged,
+    since nothing says which of them this version reads. The walk follows
+    only the vocabulary's paths, so an alias that loops ends with them. */
+void collectUnreadKeys(const YAML::Node& node, const std::string& path, const detail::KeyVocabulary& vocabulary,
+                       std::set<std::string>& unread) {
+    if (node.IsMap()) {
+        const auto known = vocabulary.find(path);
+        if (known == vocabulary.end()) return;
+        for (const auto& item : node) {
+            const auto& key = item.first.Scalar();
+            auto childPath = detail::keyPath(path, key);
+            if (!known->second.contains(key)) unread.insert(std::move(childPath));
+            else collectUnreadKeys(item.second, childPath, vocabulary, unread);
+        }
+    } else if (node.IsSequence()) {
+        const auto elementPath = path + "[]";
+        if (!vocabulary.contains(elementPath)) return;
+        for (const auto& item : node) collectUnreadKeys(item, elementPath, vocabulary, unread);
+    }
+}
+} // namespace
+
 std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     YAML::Emitter out;
     out << YAML::BeginMap << YAML::Key << "schema_version" << YAML::Value << currentEngineSchemaVersion
+        << YAML::Key << "enginelab_version" << YAML::Value << std::string(engineLabVersion())
         << YAML::Key << "engine" << YAML::Value << YAML::BeginMap
         << YAML::Key << "name" << YAML::Value << config.name
         << YAML::Key << "cycle" << YAML::Value << (config.cycle == EngineCycle::fourStroke ? "four_stroke"
@@ -976,9 +1005,16 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         const auto document = YAML::Load(std::string(text));
         EngineConfig config;
         config.schemaVersion = document["schema_version"].as<std::uint32_t>();
+        // Informational: a version that is not a plain scalar is ignored.
+        std::string writtenBy;
+        if (const auto version = document["enginelab_version"]; version && version.IsScalar())
+            writtenBy = version.Scalar();
         if (config.schemaVersion < minimumSupportedEngineSchemaVersion
-                || config.schemaVersion > currentEngineSchemaVersion)
-            return { std::nullopt, "Unsupported schema version" };
+                || config.schemaVersion > currentEngineSchemaVersion) {
+            EngineDecodeResult refused(std::nullopt, unsupportedEngineSchemaError(config.schemaVersion, writtenBy));
+            refused.writtenBy = std::move(writtenBy);
+            return refused;
+        }
         const auto engine = document["engine"];
         config.name = engine["name"].as<std::string>();
         const auto cycle = engine["cycle"].as<std::string>();
@@ -1663,7 +1699,14 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         normaliseEngineConfig(config);
         if (repairs != nullptr) *repairs = repairEngineConfigRanges(config);
         if (const auto error = validateEngineConfig(config)) return { std::nullopt, *error };
-        return { std::move(config), {} };
+        // The keys neither decoder reads: what the JSON decoder asks of the
+        // same engine (both read one vocabulary in one shape).
+        std::set<std::string> unread;
+        collectUnreadKeys(document, {}, detail::engineKeyVocabulary(config), unread);
+        EngineDecodeResult decoded(std::move(config));
+        decoded.writtenBy = std::move(writtenBy);
+        decoded.unknownKeys.assign(unread.begin(), unread.end());
+        return decoded;
     } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
 }
 } // namespace enginelab
