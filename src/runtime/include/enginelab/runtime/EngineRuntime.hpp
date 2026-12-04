@@ -513,6 +513,21 @@ public:
                 std::clamp(seconds, 30.0, 300.0),
                 std::memory_order_relaxed);
     }
+    /** Instruments only: the physics thread releases the starter, and presses
+     * D as `startDyno()` would, on the first frame whose simulated time has
+     * reached the given second. A harness polling the snapshot presses D at
+     * a wall-clock moment, so load picked its start state; this one does not
+     * depend on scheduling. A negative time cancels. Set before `start()`. */
+    void scheduleStarterRelease(double simulationSeconds) noexcept {
+        scheduledStarterReleaseSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
+    void scheduleDynoStart(double simulationSeconds) noexcept {
+        scheduledDynoStartSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
 private:
     void run(std::stop_token stopToken);
     void beginDynoSession();
@@ -647,6 +662,8 @@ private:
     std::atomic<std::size_t> physicsThreadCpuSets_ { 0 };
     std::atomic<bool> physicsThreadThrottlingOptOut_ { false };
     std::atomic<double> dynoMaximumDurationSeconds_ { 60.0 };
+    std::atomic<double> scheduledStarterReleaseSeconds_ { -1.0 };
+    std::atomic<double> scheduledDynoStartSeconds_ { -1.0 };
     std::atomic<bool> paused_ { false };
     std::atomic<bool> realtimeThrottleEnabled_ { true };
     std::atomic<bool> realtimeLoadProtectionEnabled_ { true };
@@ -713,6 +730,14 @@ private:
     bool dynoPullDownRequired_ { false };
     double dynoThrottleCommand_ { 0.18 };
     std::uint32_t dynoRecoveryCount_ { 0 };
+    /** After a recovery: how long the engine has held near the target under
+     * the preparation brake. The sweep resumes only once it has settled. */
+    double dynoRecoverySettledSeconds_ { 0.0 };
+    /** Set when the brake stalled the engine more often than the run allows. */
+    bool dynoControllerFailed_ { false };
+    /** The frame-mean shaft speed through an 8 rad/s filter: what a stall
+     * decision reads beside the end-of-frame speed. */
+    double dynoShaftFilteredRpm_ { 0.0 };
     double dynoBrakeTorqueNm_ { 0.0 };
     std::optional<DynoWindowEstimate> previousRampEstimate_;
     double lastCompletedBrakeCycleTorqueNm_ { 0.0 };

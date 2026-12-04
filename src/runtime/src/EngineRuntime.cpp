@@ -1092,6 +1092,9 @@ void EngineRuntime::beginDynoSession() {
         > dynoPreparationDestinationRpm_ + 150.0;
     dynoThrottleCommand_ = 0.18;
     dynoRecoveryCount_ = 0;
+    dynoRecoverySettledSeconds_ = 0.0;
+    dynoControllerFailed_ = false;
+    dynoShaftFilteredRpm_ = currentRpm;
     dynoBrakeTorqueNm_ = 0.0;
     dynoAbsorber_.reset(
         simulator_.state().rpm, simulator_.state().torqueNm);
@@ -1220,6 +1223,19 @@ void EngineRuntime::run(std::stop_token stopToken) {
         audioState_.producerTimeNanoseconds.store(static_cast<std::uint64_t>(std::max(0.0, realtimeSeconds) * 1.0e9),
                                                   std::memory_order_release);
         deadline += std::chrono::duration_cast<Clock::duration>(baseStep);
+        {
+            const auto simulatedNow = simulator_.state().simulationTimeSeconds;
+            if (const auto at = scheduledStarterReleaseSeconds_.load(std::memory_order_relaxed);
+                at >= 0.0 && simulatedNow >= at) {
+                scheduledStarterReleaseSeconds_.store(-1.0, std::memory_order_relaxed);
+                starter_.store(false);
+            }
+            if (const auto at = scheduledDynoStartSeconds_.load(std::memory_order_relaxed);
+                at >= 0.0 && simulatedNow >= at) {
+                scheduledDynoStartSeconds_.store(-1.0, std::memory_order_relaxed);
+                startDyno();
+            }
+        }
         const auto dynoDesired = dynoRequestedRunning_.load(std::memory_order_acquire);
         if (dynoDesired && !dynoActive_) beginDynoSession();
         else if (!dynoDesired && dynoActive_) {
@@ -1266,12 +1282,46 @@ void EngineRuntime::run(std::stop_token stopToken) {
             const auto& dynoState = simulator_.state();
             const auto runningThreshold =
                 std::max(650.0, config_.idleRpm * 0.82);
+            const auto recoveryThreshold =
+                std::max(350.0, config_.idleRpm * 0.55);
+            {
+                // The shaft speed a stall decision reads: the frame mean
+                // through the absorber's own 8 rad/s speed filter.
+                const auto observedRpm = dynoState.frameAveragedRpm > 0.0
+                    ? dynoState.frameAveragedRpm : dynoState.rpm;
+                if (std::isfinite(observedRpm))
+                    dynoShaftFilteredRpm_ += (std::max(0.0, observedRpm)
+                        - dynoShaftFilteredRpm_)
+                        * (1.0 - std::exp(-baseStep.count() * 8.0));
+            }
             if (!dynoSweeping_) {
                 if (activeDynoConfig_.mode == DynoMode::hold)
                     dynoPreparationDestinationRpm_ =
                         dynoHoldRpm_.load(std::memory_order_relaxed);
 
-                if (dynoState.rpm < runningThreshold) {
+                // "Stopped" asks the cycle-scale speed too, not one firing
+                // dip of the end-of-frame speed. A CP2 pressed during such a
+                // dip was once given the starter, 0.18 throttle and a reset
+                // brake while it ran at ~2,500 rpm; the throttle transient
+                // set the brake swinging until it stalled (journal
+                // 2026-12-03). After a recovery the line
+                // is the stall line: a light twin near 1,300 rpm dips under
+                // the running line within every cycle, so the approach
+                // restarted from 1,148 rpm on each dip and never climbed,
+                // and a hold below the running line never counted as running.
+                const auto engineStopped = dynoState.rpm < runningThreshold
+                    && (dynoRecoveryCount_ == 0
+                        ? dynoShaftFilteredRpm_ < runningThreshold
+                        : dynoShaftFilteredRpm_ < recoveryThreshold);
+                // An engine the brake cannot settle again after a recovery
+                // (a CP2 at full throttle held at 1,200 rpm, under its idle)
+                // ends in the fault, not in 60 s of "Recovering" and a
+                // start-up timeout.
+                constexpr double recoverySettleDeadlineSeconds = 10.0;
+                if (dynoRecoveryCount_ > 0
+                    && dynoStartupElapsed_ >= recoverySettleDeadlineSeconds)
+                    dynoControllerFailed_ = true;
+                if (engineStopped) {
                     // A stopped engine is started without an absorber load.
                     // Re-resetting here also discards any brake integral left
                     // by a failed approach before the starter tries again.
@@ -1280,6 +1330,13 @@ void EngineRuntime::run(std::stop_token stopToken) {
                     dynoBrakeTorqueNm_ = 0.0;
                     dynoAbsorber_.reset(dynoState.rpm, 0.0);
                     dynoAbsorberOutput_ = {};
+                    // After a recovery the brake's approach starts where the
+                    // engine will catch, not at the speed it stalled at: a
+                    // target below the running line would pull it back down.
+                    if (dynoRecoveryCount_ > 0) {
+                        dynoPreparationTargetRpm_ = runningThreshold;
+                        dynoRecoverySettledSeconds_ = 0.0;
+                    }
                 } else {
                     starter_.store(false);
                     // Never connect an already-running engine directly to the
@@ -1314,7 +1371,29 @@ void EngineRuntime::run(std::stop_token stopToken) {
                             - dynoPreparationDestinationRpm_) <= 1.0
                         && dynoAbsorberOutput_.filteredRpm
                             <= dynoPreparationDestinationRpm_ + 100.0;
-                    if (!dynoPullDownRequired_ || pullDownComplete) {
+                    // A recovered engine was handed straight back to the
+                    // sweep the frame it crossed the running line, at full
+                    // throttle and against the target it had just fallen
+                    // from, so a brake oscillation that stalled it once could
+                    // stall it again on every retry (293 recoveries, journal
+                    // 2026-10-23). It now climbs under the slewed brake and
+                    // must hold within 100 rpm of the target for a second.
+                    auto recoverySettled = true;
+                    if (dynoRecoveryCount_ > 0) {
+                        constexpr double recoverySettleSeconds = 1.0;
+                        const auto nearDestination =
+                            std::abs(dynoPreparationTargetRpm_
+                                - dynoPreparationDestinationRpm_) <= 1.0
+                            && std::abs(dynoAbsorberOutput_.filteredRpm
+                                - dynoPreparationDestinationRpm_) <= 100.0;
+                        dynoRecoverySettledSeconds_ = nearDestination
+                            ? dynoRecoverySettledSeconds_ + baseStep.count()
+                            : 0.0;
+                        recoverySettled = dynoRecoverySettledSeconds_
+                            >= recoverySettleSeconds - 1.0e-9;
+                    }
+                    if (recoverySettled
+                        && (!dynoPullDownRequired_ || pullDownComplete)) {
                         dynoSweeping_ = true;
                         nextSampleRpm_ =
                             dynoPreparationDestinationRpm_;
@@ -1377,18 +1456,31 @@ void EngineRuntime::run(std::stop_token stopToken) {
                                     * baseStep.count());
                     }
                 }
-                const auto recoveryThreshold =
-                    std::max(350.0, config_.idleRpm * 0.55);
-                if (dynoState.rpm < recoveryThreshold) {
+                // A stall is the cycle-scale speed falling, not one firing
+                // dip: a CP2 held at 1,200 rpm swings hundreds of rpm at the
+                // end of its frames, and each dip under 770 was a "stall" (197
+                // recoveries in 20 s held at 840, journal 2026-12-03). The
+                // end-of-frame speed must still be under the line too, so
+                // this fires only where the former test did.
+                if (dynoState.rpm < recoveryThreshold
+                    && dynoShaftFilteredRpm_ < recoveryThreshold) {
                     // An unexpected weak point must not turn into a permanent
                     // stall. Release the brake, restart if required, and
                     // approach the same target progressively before retrying.
                     dynoSweeping_ = false;
                     ++dynoRecoveryCount_;
+                    // The safety net: an engine the brake keeps stalling is
+                    // not retried forever. The run ends as a controller
+                    // failure the user sees, after this frame's restart.
+                    constexpr std::uint32_t maximumDynoRecoveries = 5;
+                    if (dynoRecoveryCount_ > maximumDynoRecoveries)
+                        dynoControllerFailed_ = true;
                     dynoStartupElapsed_ = 0.0;
                     dynoStartupElapsed = 0.0;
                     dynoPreparationDestinationRpm_ = dynoTargetRpm_;
-                    dynoPreparationTargetRpm_ = dynoState.rpm;
+                    dynoPreparationTargetRpm_ =
+                        std::max(dynoState.rpm, runningThreshold);
+                    dynoRecoverySettledSeconds_ = 0.0;
                     dynoPullDownRequired_ = false;
                     dynoBrakeTorqueNm_ = 0.0;
                     dynoAbsorber_.reset(dynoState.rpm, 0.0);
@@ -2038,6 +2130,11 @@ void EngineRuntime::run(std::stop_token stopToken) {
             finishDynoSession(
                 DynoRunStatus::completed,
                 DynoStopReason::sweepCeilingReached);
+        } else if (dynoActive_ && dynoControllerFailed_) {
+            dynoRequestedRunning_.store(false, std::memory_order_release);
+            finishDynoSession(
+                DynoRunStatus::invalid,
+                DynoStopReason::controllerFailure);
         } else if (dynoActive_ && dynoStartupTimedOut) {
             dynoRequestedRunning_.store(false, std::memory_order_release);
             finishDynoSession(

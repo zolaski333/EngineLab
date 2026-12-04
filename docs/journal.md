@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-03 — The user dyno's stall-recovery loop
+
+- Reproducible now: `UserDynoHarness --dyno-at S` has the physics thread press D at a simulated time (two CP2 runs: 155 points bit-identical). On main eda4347, 121 CP2 ramp starts (D at 0.400-1.000 s): none looped; one (0.515) recovered 5 times in 0.8 s; the 2026-10-30 inertia cap had removed the 293-loop signature from the ramp. `--hold` found it again: a CP2 held at 840 / 1,000 / 1,200 / 1,400 rpm made 197 / 214 / 160 / 9 recoveries in 20 s and never ended.
+- Cause, traced: "stalled" (770 rpm) and "stopped" (1,148 rpm) read the end-of-frame speed, which the twin swings hundreds of rpm within a cycle, and each recovery handed the engine back to full throttle at its stall target the frame it crossed 1,148 rpm (0.515: pulled down from ~4,600 rpm, stalled, handed back to 1,800 at ~730 rpm five times). On the older origin/main 0f42787, a D pressed in such a dip (0.405) gave starter, 0.18 throttle and a reset brake to an engine at ~2,500 rpm, then a stall; main no longer shows it.
+- Fix: both lines also need the frame-mean speed through the absorber's 8 rad/s filter under them (the stall test fires only where it did); after a recovery the approach starts at the running line and the sweep resumes after 1 s within 100 rpm of target. Safety net: more than 5 recoveries, or 10 s unsettled after one, ends the run invalid / controllerFailure ("Stopped · brake could not hold ..." in the panel).
+- After: 121/121 starts with 0 recoveries; 120/121 give the same first points bit for bit (0.515 changes, +0.4-0.7 % torque); CP2 complete sweeps from two starts, the LS3's, and a 2,500 rpm hold are bit-identical. Holds at 840 / 1,200 end in the fault (1 / 5 recoveries), 1,000 holds after 2, 1,400 never recovers. `DynoSweepHarness` does not use the runtime: its rows and every idle are untouched by construction.
+- New tests `UserDynoHoldUnderIdleFault` and `UserDynoPullDownStart` fail on the unfixed build (161 recoveries, no fault; 5 recoveries). Full `ctest -j 4` 128/129 in 27.3 min, the one failure `AudioRender`'s 180 s timeout (known on main), 122 s alone.
+- Not fixed: the preparation brake can still swing on a light twin (outside the dyno's stall logic); a WOT CP2 under its idle is not holdable by this absorber. Not seen in the app.
+
 ## 2026-12-04 — Afterfire pockets: the 32 slots and the junction's first branch, counted
 
 - Read: a pocket is bookkeeping; `emitUnburnedPocket` writes only its slot and the fuel is already in the cells, so a refused pocket loses its tracking, not mass. New counters (taken, refused by reason, splitting-junction exits by branch) in `EngineLabAfterfireHarness`.
