@@ -402,6 +402,15 @@ public:
     /** The probe's trace; its sequence grows at the end of every frame it
         records. */
     [[nodiscard]] const GasProbeTrace& gasProbe() const noexcept { return gasProbe_; }
+    /** The physical exhaust's unburned-pocket counters since it was built
+     *  (zero without one). Read on the simulation thread. */
+    [[nodiscard]] gasdynamics::UnburnedPocketCounters exhaustUnburnedPocketCounters() const noexcept {
+        return physicalExhaustNetwork_ ? physicalExhaustNetwork_->unburnedPocketCounters()
+                                       : gasdynamics::UnburnedPocketCounters {};
+    }
+    [[nodiscard]] std::size_t exhaustActiveUnburnedPocketCount() const noexcept {
+        return physicalExhaustNetwork_ ? physicalExhaustNetwork_->activeUnburnedPocketCount() : 0;
+    }
 private:
     /** Sized once the networks exist, so a capture never allocates. */
     void configureGasFieldSnapshot();

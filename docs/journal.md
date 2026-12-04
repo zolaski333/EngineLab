@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — Afterfire pockets: the 32 slots and the junction's first branch, counted
+
+- Read: a pocket is bookkeeping; `emitUnburnedPocket` writes only its slot and the fuel is already in the cells, so a refused pocket loses its tracking, not mass. New counters (taken, refused by reason, splitting-junction exits by branch) in `EngineLabAfterfireHarness`.
+- Workshop profile (800 K, 0.5 ms, +10 deg, 40 ms, 70 % cut, schema 8), lift-off at 45 and 75 % of the redline, 15 catalogue engines and 7 designed (V16 auto and X, V12 H, V8 X, I4 dual, flat-6 dual): no slot ever full, peak 24/32 (V16 X, 3,031 rpm); at 200 ms (the user's ceiling) 25/32. Merlin, Radial, 13B and a designed radial 9 never armed; the RD350 never arms.
+- Splitting junctions: the LS3's crossover and the designed Y/H/X; no pocket left one in any run, so the first-branch rule never chose. Neither limit fixed: both documented as dormant in `docs/physical-afterfire.md`.
+- Found: most refusals are rich, holding oxygen, mean phi 2.5-7.6 (K20A 6,477 rpm: 569 of 569; V16 4,899: 1,700 of 1,700), over the 1.8 limit. A lead for the closed afterfire, not worked on.
+- Counters bit-exact: the Lab Twin's 240 Hz afterfire trace, `AudioRenderHarness` WAVs and `DynoSweepHarness` K20A, LS3, Lab Twin identical to eda4347. Full ctest -j 4: 125/127, `AudioRender` and `LoadedAccelerationCatalogDfcoResume` timed out (the known load timeouts); alone both pass (132 s, 161 s). The new `EngineLab.PartitionedExhaustNetwork` check fails without the slots-full count.
+
 ## 2026-12-03 — The full ctest at -j 4 passes on its own: two limits resized, Core run alone
 
 - Measured on main (eda4347), its own VS tree, nothing else running: one -j 4 run with every limit lifted, 127/127 in 1,613 s. Only two tests near or over their limit: `AudioRender` 195 s (180), `LoadedAccelerationCatalogDfcoResume` 204 s (240); next `StandingStartSettledIdle` 149 s (240), every other test under 0.4 of its limit.

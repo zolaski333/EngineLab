@@ -55,6 +55,7 @@
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/audio/ThermoacousticHeatReleaseSource.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
@@ -171,6 +172,10 @@ struct RealtimeTiming final {
 struct Metrics final {
     std::string name;
     bool ran { false };
+    // Unburned pockets over the overrun (lift-off to tip-in), and the most
+    // alive at once against the network's slots.
+    enginelab::gasdynamics::UnburnedPocketCounters overrunPockets {};
+    std::size_t peakLivePockets { 0 };
     double liftOffTime { 0.0 };
     double tipInTime { 0.0 };
     double rpmAtLiftOff { 0.0 };
@@ -510,6 +515,9 @@ TickResult coupledStep(enginelab::EngineSimulator& simulator,
 
 struct Options final {
     std::string engineFilter;
+    // --design LAYOUT,CYLINDERS,LITRES[,EXHAUST]: an engine the designer
+    // builds instead of a catalogue one (a V16, a nine-cylinder radial).
+    std::string design;
     bool trace { false };
     bool list { false };
     std::filesystem::path audioDirectory;
@@ -854,6 +862,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     metrics.liftOffTime = t;
     metrics.rpmAtLiftOff = simulator.state().rpm;
     const auto liftOffIndex = samples.size();
+    const auto pocketsAtLiftOff = simulator.exhaustUnburnedPocketCounters();
     if (audio) {
         if (metrics.preLiftReactionWindowMeasured)
             metrics.preLiftReactionAcoustics =
@@ -881,6 +890,8 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
             audio->renderFrame(tick.frame, simulator, false,
                 tick.drive.requestedLoad);
         record(tick, 0.0);
+        metrics.peakLivePockets = std::max(metrics.peakLivePockets,
+            simulator.exhaustActiveUnburnedPocketCount());
         if (step == static_cast<int>(0.5 / stepSeconds))
             misfiresAtSettle = tick.frame.state.misfireEventCount;
         else if (step > static_cast<int>(0.5 / stepSeconds))
@@ -894,6 +905,32 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     metrics.reactionWindowSimulationTiming = summariseRealtimeTiming(
         std::move(overrunSimulationDurationsSeconds), stepSeconds);
     metrics.tipInTime = t;
+    {
+        const auto atTipIn = simulator.exhaustUnburnedPocketCounters();
+        auto& pockets = metrics.overrunPockets;
+        pockets.emitted = atTipIn.emitted - pocketsAtLiftOff.emitted;
+        pockets.rejectedSlotsFull =
+            atTipIn.rejectedSlotsFull - pocketsAtLiftOff.rejectedSlotsFull;
+        pockets.rejectedEquivalenceRatio = atTipIn.rejectedEquivalenceRatio
+            - pocketsAtLiftOff.rejectedEquivalenceRatio;
+        pockets.rejectedRich =
+            atTipIn.rejectedRich - pocketsAtLiftOff.rejectedRich;
+        pockets.rejectedOxygenFree = atTipIn.rejectedOxygenFree
+            - pocketsAtLiftOff.rejectedOxygenFree;
+        pockets.rejectedRichEquivalenceRatioSum =
+            atTipIn.rejectedRichEquivalenceRatioSum
+            - pocketsAtLiftOff.rejectedRichEquivalenceRatioSum;
+        pockets.rejectedNoPort =
+            atTipIn.rejectedNoPort - pocketsAtLiftOff.rejectedNoPort;
+        pockets.rejectedInvalid =
+            atTipIn.rejectedInvalid - pocketsAtLiftOff.rejectedInvalid;
+        for (std::size_t index = 0;
+             index < pockets.splitJunctionExitsByBranch.size(); ++index)
+            pockets.splitJunctionExitsByBranch[index] =
+                atTipIn.splitJunctionExitsByBranch[index]
+                - pocketsAtLiftOff.splitJunctionExitsByBranch[index];
+        pockets.splittingJunctions = atTipIn.splittingJunctions;
+    }
     const auto tipInIndex = samples.size();
     if (audio) {
         metrics.reactionAcoustics = audio->reactionDiagnostics();
@@ -1315,6 +1352,33 @@ void report(const Metrics& metrics) {
                     "  stddev %6.1f ms\n",
             metrics.minimumEventIntervalMs, metrics.maximumEventIntervalMs,
             metrics.eventIntervalStdDevMs);
+    {
+        const auto& pockets = metrics.overrunPockets;
+        std::printf("    pockets emitted %llu  rejected slots_full=%llu"
+                    " phi=%llu (rich %llu: no O2 %llu, mean phi %.2f) no_port=%llu invalid=%llu  peak live %zu/%zu\n",
+            static_cast<unsigned long long>(pockets.emitted),
+            static_cast<unsigned long long>(pockets.rejectedSlotsFull),
+            static_cast<unsigned long long>(pockets.rejectedEquivalenceRatio),
+            static_cast<unsigned long long>(pockets.rejectedRich),
+            static_cast<unsigned long long>(pockets.rejectedOxygenFree),
+            pockets.rejectedRich > pockets.rejectedOxygenFree
+                ? pockets.rejectedRichEquivalenceRatioSum
+                    / static_cast<double>(pockets.rejectedRich
+                        - pockets.rejectedOxygenFree)
+                : 0.0,
+            static_cast<unsigned long long>(pockets.rejectedNoPort),
+            static_cast<unsigned long long>(pockets.rejectedInvalid),
+            metrics.peakLivePockets,
+            enginelab::gasdynamics::ExhaustGasNetwork::unburnedPocketSlots());
+        const auto& exits = pockets.splitJunctionExitsByBranch;
+        std::printf("    pockets splitting junctions %llu, exits by branch"
+                    " 1st=%llu 2nd=%llu 3rd=%llu 4th+=%llu\n",
+            static_cast<unsigned long long>(pockets.splittingJunctions),
+            static_cast<unsigned long long>(exits[0]),
+            static_cast<unsigned long long>(exits[1]),
+            static_cast<unsigned long long>(exits[2]),
+            static_cast<unsigned long long>(exits[3]));
+    }
     std::printf("    port  overrun peak %7.1f kPa  pre-lift mean %7.1f kPa\n",
         metrics.portPeakDuringOverrunKpa, metrics.portBaselineKpa);
     std::printf("    simulation step %llu x %.3f ms: mean=%5.1f %%"
@@ -1379,6 +1443,8 @@ void printUsage() {
     std::puts(
         "EngineLabAfterfireHarness [options]\n"
         "  --engines NAME                 select one catalogue engine\n"
+        "  --design L,N,LITRES[,EXHAUST]  a designed engine instead: L inline|v|flat|radial,\n"
+        "                                 EXHAUST single|dual|h|x (the designer's own when absent)\n"
         "  --audio DIR                    render the production audio path\n"
         "  --ir FILE                      optional listening impulse response\n"
         "  --trace                        print the 240 Hz heat-release trace\n"
@@ -1414,6 +1480,7 @@ int main(int argc, char** argv) {
         };
         if (argument == "--engines" || argument == "--filter")
             options.engineFilter = next();
+        else if (argument == "--design") options.design = next();
         else if (argument == "--help" || argument == "-h") {
             printUsage();
             return 0;
@@ -1469,7 +1536,49 @@ int main(int argc, char** argv) {
     }
 
     std::vector<enginelab::EngineConfig> selected;
-    if (options.engineFilter.empty()) {
+    if (!options.design.empty()) {
+        std::vector<std::string> fields;
+        std::string field;
+        for (const auto character : options.design + ",") {
+            if (character == ',') {
+                fields.push_back(field);
+                field.clear();
+            } else {
+                field.push_back(character);
+            }
+        }
+        if (fields.size() < 3) {
+            std::fprintf(stderr, "--design wants LAYOUT,CYLINDERS,LITRES[,EXHAUST]\n");
+            return 2;
+        }
+        enginelab::EngineSpec spec;
+        spec.name = "Designed " + fields[0] + fields[1];
+        spec.layout = fields[0] == "v" ? enginelab::EngineLayout::vLayout
+            : fields[0] == "flat" ? enginelab::EngineLayout::flat
+            : fields[0] == "radial" ? enginelab::EngineLayout::radial
+            : enginelab::EngineLayout::inlineLayout;
+        spec.cylinderCount = static_cast<std::uint32_t>(std::stoul(fields[1]));
+        spec.displacementLitres = std::stod(fields[2]);
+        if (spec.layout == enginelab::EngineLayout::radial)
+            spec.use = enginelab::EngineUse::aircraft;
+        if (fields.size() > 3) {
+            const auto& exhaust = fields[3];
+            spec.exhaustSystem = exhaust == "single"
+                ? enginelab::ExhaustSystem::single
+                : exhaust == "dual" ? enginelab::ExhaustSystem::dual
+                : exhaust == "h" ? enginelab::ExhaustSystem::dualHPipe
+                : exhaust == "x" ? enginelab::ExhaustSystem::dualXPipe
+                : enginelab::ExhaustSystem::automatic;
+        }
+        auto designed = enginelab::designCatalogueEngine(spec,
+            std::filesystem::path(ENGINELAB_CATALOG_ROOT));
+        if (!designed.config) {
+            std::fprintf(stderr, "--design refused: %s\n",
+                designed.error.c_str());
+            return 1;
+        }
+        selected.push_back(std::move(*designed.config));
+    } else if (options.engineFilter.empty()) {
         selected.reserve(catalog.entries.size());
         for (const auto& entry : catalog.entries) {
             auto config = entry.config;

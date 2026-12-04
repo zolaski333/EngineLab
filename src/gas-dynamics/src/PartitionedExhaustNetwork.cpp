@@ -33,6 +33,7 @@ bool PartitionedExhaustNetwork::configure(const ExhaustNetworkLayout& layout,
                                           ExhaustGasNetworkConfig config,
                                           bool partition) {
     parts_.clear();
+    pocketsWithoutPort_ = 0;
     layout_ = layout;
     const auto ducts = layout.ducts();
     const auto junctions = layout.junctions();
@@ -189,6 +190,7 @@ bool PartitionedExhaustNetwork::adoptStateFrom(const PartitionedExhaustNetwork& 
     auto succeeded = true;
     for (std::size_t index = 0; index < parts_.size(); ++index)
         succeeded = parts_[index]->adoptStateFrom(*previous.parts_[index]) && succeeded;
+    pocketsWithoutPort_ = previous.pocketsWithoutPort_;
     gatherTransfers();
     return succeeded;
 }
@@ -273,10 +275,21 @@ bool PartitionedExhaustNetwork::emitUnburnedPocket(
         [cylinderId](const CompiledCylinderPort& candidate) {
             return candidate.cylinderId == cylinderId;
         });
-    if (port == ports.end()) return false;
+    if (port == ports.end()) {
+        ++pocketsWithoutPort_;
+        return false;
+    }
     return parts_[portAt_[static_cast<std::size_t>(port - ports.begin())].part]
         ->emitUnburnedPocket(cylinderId, fuelKg, oxygenKg, temperatureK,
             reaction);
+}
+
+UnburnedPocketCounters PartitionedExhaustNetwork::unburnedPocketCounters()
+    const noexcept {
+    UnburnedPocketCounters total;
+    for (const auto& part : parts_) total += part->unburnedPocketCounters();
+    total.rejectedNoPort += pocketsWithoutPort_;
+    return total;
 }
 
 void PartitionedExhaustNetwork::igniteUnburnedPockets(
