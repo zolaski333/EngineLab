@@ -479,12 +479,14 @@ into the groups above: exhaust, cylinder sizes, settings, intake, camshafts,
 or `other`.
 `MainComponent::applyEngineEdit` takes each group live in turn and restarts
 only for `other` or a group the running engine refuses; cylinder sizes and
-camshafts take its ramp (the inspector's choice, 3 s from the JSON editor).
+camshafts are taken at the next cycle, with no ramp (the "Over 3 s / Next
+cycle" choice was removed on 2026-11-28: the two could not be told apart by
+ear; the runtime's `rampSeconds` stays, for the tests only).
 The JSON editor and the 3-D view's inspector go through it.
 
 Tune > Switch to version B (`MainComponent::switchAbVersion`, key 7) keeps the
 version not running in `abVersions_` and hands the other one to
-`applyEngineEdit` with no ramp, so the switch is heard at once. Each version
+`applyEngineEdit`, so the switch is heard at once. Each version
 also keeps its ECU tables (a calibration snapshot), published back into the
 running store when it is switched to; the ECU tuner reloads on the new
 revision. Switching engine or
@@ -943,8 +945,8 @@ had when it was selected. The camera stays and the part stays selected.
 A cylinder liner or piston offers the engine's bore and stroke the same way
 (1 mm, 0.1 mm with Shift), and its compression ratio (0.5, 0.1 with Shift;
 only the values edited are applied, so a chamber-geometry engine's ratio
-still follows its bore and stroke), with a choice between a 3 s ramp (the default) and
-the next cycle (a live bore and stroke change, see above). The view shows the target
+still follows its bore and stroke), taken at the next cycle (a live bore and
+stroke change, see above). The view shows the target
 size at once. A connecting rod offers the rods' length the same way (5 mm,
 0.5 mm with Shift), and the rod and piston masses (every cylinder's).
 
@@ -1059,7 +1061,7 @@ The other parts edit the same way, each through `MainComponent::applyEngineEdit`
 - an intake or exhaust valve: its cam's duration and lift; the cylinder
   heads: the intake and exhaust centrelines, with the lobe separation and
   the overlap. Every camshaft moves by the same amount, a variable profile's
-  high cam too, over the 3 s ramp or at the next cycle.
+  high cam too, at the next cycle.
 
 Two controls at the bottom right slow things down, and they are different.
 *0.25x / 0.5x / 1x* is the simulation's time scale
