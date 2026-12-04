@@ -146,6 +146,11 @@ void checkTheme() {
             "a lambda in interface text is drawn by the embedded Inter");
     require(mono.getTypefacePtr() != nullptr && mono.getTypefacePtr()->getName().startsWith("JetBrains"),
             "a lambda in a figure is drawn by the embedded JetBrains Mono");
+    // JUCE's text cache compares two equal fonts field by field, the fallback
+    // names character by character, at each lookup of every drawText.
+    require(std::string_view(enginelab::ui::symbolsSans).size() <= 4
+                && std::string_view(enginelab::ui::symbolsMono).size() <= 4,
+            "the fallback typeface names stay short");
     const auto plain = enginelab::ui::uiFont(14.0F).findSuitableFontForText("Torque");
     require(plain.getTypefacePtr() != nullptr && plain.getTypefacePtr()->getName().startsWith("Barlow"),
             "Latin text stays in Barlow Semi Condensed");

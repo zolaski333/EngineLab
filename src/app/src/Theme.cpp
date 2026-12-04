@@ -45,9 +45,10 @@ struct EmbeddedTypefaces final {
     }
 };
 
-// The names the mono fonts' system fallbacks answer to (getTypefaceForFont).
-constexpr const char* monoSystemRegular = "EngineLab Mono System Regular";
-constexpr const char* monoSystemMedium = "EngineLab Mono System Medium";
+// The names the mono fonts' system fallbacks answer to (getTypefaceForFont);
+// short, as symbolsSans and symbolsMono.
+constexpr const char* monoSystemRegular = "ELmr";
+constexpr const char* monoSystemMedium = "ELmm";
 
 [[nodiscard]] const EmbeddedTypefaces& typefaces() {
     static const EmbeddedTypefaces instance;
