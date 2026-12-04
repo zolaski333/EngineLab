@@ -66,6 +66,9 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   flame contact between cells or pockets. Misfires give no pop with 10 ms
   pocket mixing. "The voices add nothing" and "a pop needs ~220 J in 1 ms"
   were the lines' amplitude warp deleting 4-9 dB of each pop (fixed).
+  The 32 pocket slots or a junction sending every pocket down its first
+  branch as what loses pops (journal 2026-12-04): the slots peak at 25 on a
+  V16 at 200 ms mixing, and no pocket has reached a splitting junction.
 - **Combustion and fuel**: closing cyclic variability through dilution (it
   exists, 1.7-12.9 %); continuous fuel below ~45 % of demand (below the lean
   limit, packets burn); crediting port vapour to the port-injection pulse (a

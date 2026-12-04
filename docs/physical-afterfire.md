@@ -89,6 +89,32 @@ per network) with its own composition and temperature:
 Pockets are emitted only while an overrun afterfire or a wet limiter is
 active, so a loaded engine is bit-identical with or without them.
 
+A pocket is bookkeeping, not mass: `emitUnburnedPocket` writes only its slot,
+and the fuel and oxygen it tracks are already in the cells, which the
+cylinder's valve flow filled. A refused pocket loses its ignition, induction
+and flame tracking; its fuel stays in the cells and burns only if a cell's own
+mixture allows it. `ExhaustGasNetwork::unburnedPocketCounters()` (summed over
+the parts by `PartitionedExhaustNetwork`) counts every pocket taken and every
+one refused, by reason: slots full, rich (oxygen-free apart, with the rich
+ones' mean equivalence ratio), lean, no port, invalid. It also counts, at a
+junction with more than one outgoing duct, which branch a pocket leaves by.
+`EngineLabAfterfireHarness` prints them over the overrun with the peak of live
+pockets. Measured (journal 2026-12-04), the two limits are dormant:
+
+- the 32 slots never fill: at most 25 live, on a designed V16 at the user's
+  longest mixing time (200 ms); a refused pocket would be counted as
+  `slots_full`, and nothing yet merges or evicts one;
+- a pocket in a junction leaves by the junction's first outgoing duct
+  (interface order), whatever the flow. No pocket has yet reached a splitting
+  junction (the LS3's crossover, a designed Y, H or X), so the rule has never
+  decided where a pocket burns. A flow-weighted, deterministic split is the
+  fix if one ever does.
+
+Most refusals are rich: on most engines the overrun charge leaves the cylinder
+at a mean equivalence ratio of 2.5-7.6, over the 1.8 rich limit (the K20A at
+6,477 rpm takes no pocket of 569). That is a lead for the afterfire itself,
+not for the bookkeeping, and it is not worked on.
+
 ## Physical conditions
 
 A site burns only if all of the following hold:
