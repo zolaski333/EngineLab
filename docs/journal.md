@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-03 — The full ctest at -j 4 passes on its own: two limits resized, Core run alone
+
+- Measured on main (eda4347), its own VS tree, nothing else running: one -j 4 run with every limit lifted, 127/127 in 1,613 s. Only two tests near or over their limit: `AudioRender` 195 s (180), `LoadedAccelerationCatalogDfcoResume` 204 s (240); next `StandingStartSettledIdle` 149 s (240), every other test under 0.4 of its limit.
+- Both are fixed catalogue loops that grew with the catalogue (alone 133-151 s and 148-162 s in this journal). No cause beyond load: under -j 4 every test slows, and these two had 1.35 x and 1.5 x of margin alone. Both now 360 s (2.2-2.4 x their slowest run alone); no assertion, threshold or simulated work changed.
+- Third failure, `EngineLab.Core`, on the first verification run: "runtime must expose es2d-style gear state" (a live runtime, gear checked 600 ms of wall clock after the shift). Passed alone in 54 s. Now `RUN_SERIAL`, like the user-dyno tests; its waits are not touched.
+- Two full -j 4 runs after both changes: 127/127 in 1,608 s and 1,611 s. Under load: AudioRender 196/200 s, DfcoResume 210/207 s, Core alone 53 s.
+- Suite time: ~27 min, not the ~18 min written for 95 tests. It is throughput-bound: the test times sum to 6,212 s, a quarter of that is 1,553 s. The changes do not set it (1,613 s before).
+- To watch: `StandingStartSettledIdle` read 149, 154, 166, 175 s against 240 over four runs; not changed while it has not failed.
+
 ## 2026-11-30 — Owner's test of main: the exhaust port's size, two-strokes and rotaries, the port-pipe step
 
 - "A 36 mm primary on a 25 mm port": the editor read the port per valve, the 3-D view drew all valves in one hole (x sqrt 2). `exhaust_port_diameter_mm` is now the whole port (fraction = D^2 / (n d_valve^2)); the per-valve figure is shown beside it. Not in a release yet, so no saved file changes meaning.

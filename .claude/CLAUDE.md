@@ -79,7 +79,7 @@ a real recording at a known speed. No fix may require a per-engine recording.
 ```
 . scripts/vsenv.ps1                                                # EVERY call
 cmake --build out/build/windows-vs2022 --config Release            # whole project
-ctest  --test-dir out/build/windows-vs2022 -C Release -j 4         # all tests (~18 min)
+ctest  --test-dir out/build/windows-vs2022 -C Release -j 4         # all tests (~27 min)
 cmake --build out/build/windows-vs2022 --config Release --target package   # release zip
 ```
 
@@ -104,11 +104,12 @@ cmake --build out/build/windows-vs2022 --config Release --target package   # rel
 - A new test must **fail without the fix** (after rebuilding the right target).
 - A `ctest` silent after `Start N:` is **stuck**, not slow: judge a binary by
   its CPU delta, never a file's mtime (stdio flushes in 4 KB blocks). A very
-  short time can be a failure (`EngineLab.Core` ~43 s, aborts in ~8). The
-  suite: 127 tests, ~18 min at `-j 4` (`IdleStabilityRegression`, 10-14 min,
-  is the floor). **Never run it beside a harness or sweep** (a WSL suite
+  short time can be a failure (`EngineLab.Core` ~54 s alone, aborts in ~8). The
+  suite: 127 tests, ~27 min at `-j 4`, throughput-bound (`Core`, user dynos
+  `RUN_SERIAL`). **Never run it beside a harness or sweep** (a WSL suite
   included): wall-clock deadlines do not scale by load. A failure seen only
-  at `-j 4` (often a timeout) is rerun alone before it is believed.
+  at `-j 4` is rerun alone before it is believed; an outgrown limit is
+  resized from measured times.
 - **Release**: bump `project(EngineLab VERSION ...)`, date `[Unreleased]` in
   `CHANGELOG.md`, push the tag `v<version>` (`release.yml` checks they match).
 
