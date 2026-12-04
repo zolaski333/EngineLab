@@ -307,6 +307,13 @@ struct UnburnedPocketCounters final {
     /** Rejected because the pocket's own equivalence ratio was outside the
      * flammability window (lean limit or the rich limit at its temperature). */
     std::uint64_t rejectedEquivalenceRatio { 0 };
+    /** Of those, the ones above the rich limit (the rest are lean). */
+    std::uint64_t rejectedRich { 0 };
+    /** Of the rich ones, those holding no oxygen at all. */
+    std::uint64_t rejectedOxygenFree { 0 };
+    /** Sum of the equivalence ratios of the rich ones that held oxygen
+     * (over rejectedRich - rejectedOxygenFree: their mean). */
+    double rejectedRichEquivalenceRatioSum { 0.0 };
     /** Rejected because the cylinder has no port in this network. */
     std::uint64_t rejectedNoPort { 0 };
     /** Rejected for a non-positive or non-finite charge, or pockets off. */
@@ -322,6 +329,9 @@ struct UnburnedPocketCounters final {
         emitted += other.emitted;
         rejectedSlotsFull += other.rejectedSlotsFull;
         rejectedEquivalenceRatio += other.rejectedEquivalenceRatio;
+        rejectedRich += other.rejectedRich;
+        rejectedOxygenFree += other.rejectedOxygenFree;
+        rejectedRichEquivalenceRatioSum += other.rejectedRichEquivalenceRatioSum;
         rejectedNoPort += other.rejectedNoPort;
         rejectedInvalid += other.rejectedInvalid;
         for (std::size_t index = 0; index < splitJunctionExitsByBranch.size(); ++index)

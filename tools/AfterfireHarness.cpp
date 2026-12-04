@@ -913,6 +913,13 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
             atTipIn.rejectedSlotsFull - pocketsAtLiftOff.rejectedSlotsFull;
         pockets.rejectedEquivalenceRatio = atTipIn.rejectedEquivalenceRatio
             - pocketsAtLiftOff.rejectedEquivalenceRatio;
+        pockets.rejectedRich =
+            atTipIn.rejectedRich - pocketsAtLiftOff.rejectedRich;
+        pockets.rejectedOxygenFree = atTipIn.rejectedOxygenFree
+            - pocketsAtLiftOff.rejectedOxygenFree;
+        pockets.rejectedRichEquivalenceRatioSum =
+            atTipIn.rejectedRichEquivalenceRatioSum
+            - pocketsAtLiftOff.rejectedRichEquivalenceRatioSum;
         pockets.rejectedNoPort =
             atTipIn.rejectedNoPort - pocketsAtLiftOff.rejectedNoPort;
         pockets.rejectedInvalid =
@@ -1348,10 +1355,17 @@ void report(const Metrics& metrics) {
     {
         const auto& pockets = metrics.overrunPockets;
         std::printf("    pockets emitted %llu  rejected slots_full=%llu"
-                    " phi=%llu no_port=%llu invalid=%llu  peak live %zu/%zu\n",
+                    " phi=%llu (rich %llu: no O2 %llu, mean phi %.2f) no_port=%llu invalid=%llu  peak live %zu/%zu\n",
             static_cast<unsigned long long>(pockets.emitted),
             static_cast<unsigned long long>(pockets.rejectedSlotsFull),
             static_cast<unsigned long long>(pockets.rejectedEquivalenceRatio),
+            static_cast<unsigned long long>(pockets.rejectedRich),
+            static_cast<unsigned long long>(pockets.rejectedOxygenFree),
+            pockets.rejectedRich > pockets.rejectedOxygenFree
+                ? pockets.rejectedRichEquivalenceRatioSum
+                    / static_cast<double>(pockets.rejectedRich
+                        - pockets.rejectedOxygenFree)
+                : 0.0,
             static_cast<unsigned long long>(pockets.rejectedNoPort),
             static_cast<unsigned long long>(pockets.rejectedInvalid),
             metrics.peakLivePockets,

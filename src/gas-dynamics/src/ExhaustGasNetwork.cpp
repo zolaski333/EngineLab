@@ -1854,7 +1854,17 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
         || !(fuelKg > 0.0) || !(oxygenKg > 0.0) || !(temperatureK > 0.0)
         || !finite(fuelKg) || !finite(oxygenKg) || !finite(temperatureK)
         || !(reaction.fuelMolarMassKg > 0.0)) {
-        ++unburnedPocketCounters_.rejectedInvalid;
+        // Fuel without oxygen is a pocket too rich to burn, not a bad input.
+        const auto oxygenFree = configured_
+            && reaction.pocketMixingTimeSeconds > 0.0 && fuelKg > 0.0
+            && finite(fuelKg) && oxygenKg == 0.0;
+        if (oxygenFree) {
+            ++unburnedPocketCounters_.rejectedEquivalenceRatio;
+            ++unburnedPocketCounters_.rejectedRich;
+            ++unburnedPocketCounters_.rejectedOxygenFree;
+        } else {
+            ++unburnedPocketCounters_.rejectedInvalid;
+        }
         return false;
     }
     const auto oxygenMassPerFuelMass =
@@ -1863,6 +1873,11 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     if (equivalenceRatio < reaction.minimumEquivalenceRatio
         || equivalenceRatio > richEquivalenceLimit(reaction, temperatureK)) {
         ++unburnedPocketCounters_.rejectedEquivalenceRatio;
+        if (!(equivalenceRatio < reaction.minimumEquivalenceRatio)) {
+            ++unburnedPocketCounters_.rejectedRich;
+            unburnedPocketCounters_.rejectedRichEquivalenceRatioSum +=
+                equivalenceRatio;
+        }
         return false;
     }
     const auto ports = layout_.cylinderPorts();
