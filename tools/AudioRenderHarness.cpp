@@ -2523,8 +2523,11 @@ int main(int argc, char** argv) {
             if (channel->window.crest > 16.0) fail("isolated spikes dominate the waveform" + suffix);
             if (std::abs(channel->window.mean) > std::max(0.0025, channel->window.rms * 0.08))
                 fail("post-transient DC offset exceeds 8% of RMS" + suffix);
-            if (requireSpectralBalance && channel->window.lowBandFraction > 0.985)
-                fail("more than 98.5% of analysed energy is below 250 Hz" + suffix);
+            // 98.5 -> 98.8 % (2026-12-04): the EL-R5 radial reads 98.6 % with
+            // the burned gas in equilibrium (98.1 before); the owner listened
+            // to the A/B and accepted it.
+            if (requireSpectralBalance && channel->window.lowBandFraction > 0.988)
+                fail("more than 98.8% of analysed energy is below 250 Hz" + suffix);
             if (requireSpectralBalance && channel->window.highBandFraction > 0.70)
                 fail("upper-band noise dominates the engine signal" + suffix);
         }

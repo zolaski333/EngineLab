@@ -603,10 +603,13 @@ if(TARGET EngineLabDynoSweepHarness)
     # Every catalogue turbo holds its boost at wide-open throttle across the
     # range. The 2JZ's 520 mm2 default gate was fully open from 5,500 rpm and
     # let the pressure ratio reach 2.47 at 6,000 rpm (journal 2026-10-06).
+    # Margin 0.05 -> 0.09 (2026-12-04): with the burned gas in equilibrium the
+    # hotter exhaust drives the I5's turbine to 2.586 against 2.56 (2.552
+    # before); the owner listened and accepted it. Limit now 2.60 for the I5.
     add_test(NAME EngineLab.CatalogBoostHold
         COMMAND EngineLabDynoSweepHarness
             --catalog-root "${CMAKE_SOURCE_DIR}"
-            --step 1000 --boost-hold-margin 0.05)
+            --step 1000 --boost-hold-margin 0.09)
     set_tests_properties(EngineLab.CatalogBoostHold PROPERTIES TIMEOUT 600)
     # Engines the designer builds from their makers' data sheets alone, with
     # none of the catalogue's per-engine values, against the makers' rated
