@@ -16,16 +16,16 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-11-29**: `main` holds all finished work (the owner's report on
-0.15.1, issue #9's dilution law, petrol efficiency steps 1-4), not pushed, not
+**State 2026-12-04**: `main` holds all finished work (0.15.1 report, issue #9,
+petrol efficiency 1-4 and 5a dissociation, the review's fixes: dyno recovery
+loop, schema 10, afterfire counters, ctest timeouts), not pushed, not
 released: the owner checks it in the app first; a release is the owner's call.
-No work branch or worktree outside `main`; old experiments are `archive/*` tags.
+Old experiments are `archive/*` tags.
 
 **Next, in order (owner 2026-11-27)**: (1) petrol efficiency, one step at a
-time: no dissociation in the gas (1.2-1.6 points at lambda 1; a solver
-change, real-time cost unmeasured), `ignitionDelaySeconds` on the
-products-only fraction with unsourced constants, the RC8's lean BSFC too
-poor; (2) the exhaust network's single time step (a two-stroke's finer mesh
+time: `ignitionDelaySeconds` on the products-only fraction with unsourced
+constants (Heywood asked), the RC8's lean BSFC too poor (Quader SAE
+741055/760760 asked); (2) the exhaust network's single time step (a two-stroke's finer mesh
 is not real time); (3) the message thread's CPU load (up since 0.14.1).
 Waiting on the owner: the Hayabusa 4-2-1 report (the owner re-checks), the
 two-stroke roadmap's questions (journal 2026-11-25), K02/K03 (no data); ideas
@@ -105,7 +105,7 @@ cmake --build out/build/windows-vs2022 --config Release --target package   # rel
 - A `ctest` silent after `Start N:` is **stuck**, not slow: judge a binary by
   its CPU delta, never a file's mtime (stdio flushes in 4 KB blocks). A very
   short time can be a failure (`EngineLab.Core` ~54 s alone, aborts in ~8). The
-  suite: 127 tests, ~27 min at `-j 4`, throughput-bound (`Core`, user dynos
+  suite: 131 tests, ~29 min at `-j 4`, throughput-bound (`Core`, user dynos
   `RUN_SERIAL`). **Never run it beside a harness or sweep** (a WSL suite
   included): wall-clock deadlines do not scale by load. A failure seen only
   at `-j 4` is rerun alone before it is believed; an outgrown limit is

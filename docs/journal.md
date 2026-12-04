@@ -5,6 +5,29 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — main after merging the six review branches
+
+- Merged into main: ctest timeouts (S06), dead ECU keys and the ramp docs (S05), afterfire pocket counters (S01), the user dyno's recovery loop (S02), engine files at schema 10 (S08), dissociation (S17). Only this journal conflicted.
+- The owner listened to the dissociation A/B and accepted its two gates: `CatalogBoostHold` margin 0.05 -> 0.09 (I5 2.586, limit 2.60), `AudioRender` low band 98.5 -> 98.8 % (EL-R5 98.6 %).
+- VS build green; full ctest -j 4: 131/131 in 1,736 s, no rerun (AudioRender 139 s, DfcoResume 174 s, Core 55 s alone).
+- Not pushed, not released; not seen in the app.
+
+## 2026-12-04 — Engine files between versions: schema 10, the writer's version, keys not read named
+
+- Inventory: since schema 9 began (4c74f61, 2026-08-22) 35 commits added about 120 keys, the same in JSON and YAML, with no schema bump; each absent key reads as its struct default. Off-by-default features (nitrous, engine brake, exhaust valve, rotary, two-stroke ports, reeds, windows and ducts, carburettors, quickshifter, surge) keep the old behaviour. Two model defaults do not reproduce an old file's own version: thermal `regulated` (true since 6e7c869) and diesel `compression_ignition_mixed_premix` (true since f935d0c). These are model changes, not file losses. The four `overrun_pulse_*`/`overrun_fuel_fraction` keys have been read by nothing since 20ce7d0.
+- 0.15.1 loads a schema 9 file from today's main and silently drops every key it does not know. With schema 10 it refuses the file instead ("Unsupported schema version", an old message that cannot be changed now).
+- Chosen (the owner may revise it): a newer schema is refused with a message naming both versions; there is no best-effort load, because a schema bump is kept for changes in meaning that an older reader would misread. Since schema 10, a new key alone needs no bump: readers name the keys they do not read.
+- JSON reports unread keys exactly: its objects record every key looked up in them. YAML checks against the keys the JSON decoder reads for the same engine, so a block absent from that engine's JSON (nitrous not fitted) is not checked.
+- Proof: the new `EngineLab.EngineFileVersion` fails 13 checks with the reporting and the message disabled. CatalogRoundTrip, SavedEngine, Scripting and ToolArguments pass. `DynoSweepHarness --step 3000` K20A and RD350, run from the catalogue and from the schema 9 saved files, are byte-identical to eda4347's harness. Full ctest at -j 4: 127/128; `AudioRender` timed out (180 s, the known -j 4 load) and passes alone (123 s). The notices have not been seen in the app.
+
+## 2026-12-04 — Afterfire pockets: the 32 slots and the junction's first branch, counted
+
+- Read: a pocket is bookkeeping; `emitUnburnedPocket` writes only its slot and the fuel is already in the cells, so a refused pocket loses its tracking, not mass. New counters (taken, refused by reason, splitting-junction exits by branch) in `EngineLabAfterfireHarness`.
+- Workshop profile (800 K, 0.5 ms, +10 deg, 40 ms, 70 % cut, schema 8), lift-off at 45 and 75 % of the redline, 15 catalogue engines and 7 designed (V16 auto and X, V12 H, V8 X, I4 dual, flat-6 dual): no slot ever full, peak 24/32 (V16 X, 3,031 rpm); at 200 ms (the user's ceiling) 25/32. Merlin, Radial, 13B and a designed radial 9 never armed; the RD350 never arms.
+- Splitting junctions: the LS3's crossover and the designed Y/H/X; no pocket left one in any run, so the first-branch rule never chose. Neither limit fixed: both documented as dormant in `docs/physical-afterfire.md`.
+- Found: most refusals are rich, holding oxygen, mean phi 2.5-7.6 (K20A 6,477 rpm: 569 of 569; V16 4,899: 1,700 of 1,700), over the 1.8 limit. A lead for the closed afterfire, not worked on.
+- Counters bit-exact: the Lab Twin's 240 Hz afterfire trace, `AudioRenderHarness` WAVs and `DynoSweepHarness` K20A, LS3, Lab Twin identical to eda4347. Full ctest -j 4: 125/127, `AudioRender` and `LoadedAccelerationCatalogDfcoResume` timed out (the known load timeouts); alone both pass (132 s, 161 s). The new `EngineLab.PartitionedExhaustNetwork` check fails without the slots-full count.
+
 ## 2026-12-03 — Petrol efficiency, step 5a: the burned gas in chemical equilibrium (four-stroke spark pistons)
 
 - One factor: a Cantera 3.2.0 table (1,700-3,600 K, molar density, excess oxygen) read in the cylinder's GasCell; rotary, two-strokes and diesel frozen (`DynoSweepHarness --step 1000` 13B, RD350, EA288 byte-identical). The exhaust network still reads the cylinder's gas frozen.
@@ -15,14 +38,6 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Idles (`--idle --settle 4`): within 14 rpm (2JZ 729 -> 743, I5 655 -> 646). A/B clips (`EngineLab-essais/ab-dissociation-etape5a`): raw loudness B - A within 0.2 dB, flat-6 rev +0.9; not listened to.
 - ctest -j 4: 126/128. Two tight gates tip, thresholds left to the owner: `CatalogBoostHold`, I5 pressure ratio 2.586 for 2.56 (main 2.552: the hotter exhaust drives the turbine); `AudioRender` (alone), EL-R5 radial 98.6 % of energy under 250 Hz for 98.5 (main 98.1).
 
-## 2026-12-04 — Engine files between versions: schema 10, the writer's version, keys not read named
-
-- Inventory: since schema 9 began (4c74f61, 2026-08-22) 35 commits added about 120 keys, the same in JSON and YAML, with no schema bump; each absent key reads as its struct default. Off-by-default features (nitrous, engine brake, exhaust valve, rotary, two-stroke ports, reeds, windows and ducts, carburettors, quickshifter, surge) keep the old behaviour. Two model defaults do not reproduce an old file's own version: thermal `regulated` (true since 6e7c869) and diesel `compression_ignition_mixed_premix` (true since f935d0c). These are model changes, not file losses. The four `overrun_pulse_*`/`overrun_fuel_fraction` keys have been read by nothing since 20ce7d0.
-- 0.15.1 loads a schema 9 file from today's main and silently drops every key it does not know. With schema 10 it refuses the file instead ("Unsupported schema version", an old message that cannot be changed now).
-- Chosen (the owner may revise it): a newer schema is refused with a message naming both versions; there is no best-effort load, because a schema bump is kept for changes in meaning that an older reader would misread. Since schema 10, a new key alone needs no bump: readers name the keys they do not read.
-- JSON reports unread keys exactly: its objects record every key looked up in them. YAML checks against the keys the JSON decoder reads for the same engine, so a block absent from that engine's JSON (nitrous not fitted) is not checked.
-- Proof: the new `EngineLab.EngineFileVersion` fails 13 checks with the reporting and the message disabled. CatalogRoundTrip, SavedEngine, Scripting and ToolArguments pass. `DynoSweepHarness --step 3000` K20A and RD350, run from the catalogue and from the schema 9 saved files, are byte-identical to eda4347's harness. Full ctest at -j 4: 127/128; `AudioRender` timed out (180 s, the known -j 4 load) and passes alone (123 s). The notices have not been seen in the app.
-
 ## 2026-12-03 — The user dyno's stall-recovery loop
 
 - Reproducible now: `UserDynoHarness --dyno-at S` has the physics thread press D at a simulated time (two CP2 runs: 155 points bit-identical). On main eda4347, 121 CP2 ramp starts (D at 0.400-1.000 s): none looped; one (0.515) recovered 5 times in 0.8 s; the 2026-10-30 inertia cap had removed the 293-loop signature from the ramp. `--hold` found it again: a CP2 held at 840 / 1,000 / 1,200 / 1,400 rpm made 197 / 214 / 160 / 9 recoveries in 20 s and never ended.
@@ -31,14 +46,6 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - After: 121/121 starts with 0 recoveries; 120/121 give the same first points bit for bit (0.515 changes, +0.4-0.7 % torque); CP2 complete sweeps from two starts, the LS3's, and a 2,500 rpm hold are bit-identical. Holds at 840 / 1,200 end in the fault (1 / 5 recoveries), 1,000 holds after 2, 1,400 never recovers. `DynoSweepHarness` does not use the runtime: its rows and every idle are untouched by construction.
 - New tests `UserDynoHoldUnderIdleFault` and `UserDynoPullDownStart` fail on the unfixed build (161 recoveries, no fault; 5 recoveries). Full `ctest -j 4` 128/129 in 27.3 min, the one failure `AudioRender`'s 180 s timeout (known on main), 122 s alone.
 - Not fixed: the preparation brake can still swing on a light twin (outside the dyno's stall logic); a WOT CP2 under its idle is not holdable by this absorber. Not seen in the app.
-
-## 2026-12-04 — Afterfire pockets: the 32 slots and the junction's first branch, counted
-
-- Read: a pocket is bookkeeping; `emitUnburnedPocket` writes only its slot and the fuel is already in the cells, so a refused pocket loses its tracking, not mass. New counters (taken, refused by reason, splitting-junction exits by branch) in `EngineLabAfterfireHarness`.
-- Workshop profile (800 K, 0.5 ms, +10 deg, 40 ms, 70 % cut, schema 8), lift-off at 45 and 75 % of the redline, 15 catalogue engines and 7 designed (V16 auto and X, V12 H, V8 X, I4 dual, flat-6 dual): no slot ever full, peak 24/32 (V16 X, 3,031 rpm); at 200 ms (the user's ceiling) 25/32. Merlin, Radial, 13B and a designed radial 9 never armed; the RD350 never arms.
-- Splitting junctions: the LS3's crossover and the designed Y/H/X; no pocket left one in any run, so the first-branch rule never chose. Neither limit fixed: both documented as dormant in `docs/physical-afterfire.md`.
-- Found: most refusals are rich, holding oxygen, mean phi 2.5-7.6 (K20A 6,477 rpm: 569 of 569; V16 4,899: 1,700 of 1,700), over the 1.8 limit. A lead for the closed afterfire, not worked on.
-- Counters bit-exact: the Lab Twin's 240 Hz afterfire trace, `AudioRenderHarness` WAVs and `DynoSweepHarness` K20A, LS3, Lab Twin identical to eda4347. Full ctest -j 4: 125/127, `AudioRender` and `LoadedAccelerationCatalogDfcoResume` timed out (the known load timeouts); alone both pass (132 s, 161 s). The new `EngineLab.PartitionedExhaustNetwork` check fails without the slots-full count.
 
 ## 2026-12-03 — The full ctest at -j 4 passes on its own: two limits resized, Core run alone
 
