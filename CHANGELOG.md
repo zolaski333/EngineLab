@@ -9,6 +9,21 @@ file formats, always with an in-memory migration).
 
 ### Changed
 
+- **An engine file from another version loads as written, says what it did
+  not read, or says why it cannot load.** Engine files are now schema 10
+  and name the EngineLab version that wrote them. A file holding settings
+  this version does not read (a newer version's, or a misspelt key) still
+  loads, and a notice lists them: their values are not in the engine, and a
+  save drops them. The same notice follows an *Apply* in the JSON engine
+  editor, and the startup report lists a saved engine's unread settings. A
+  file from a newer schema is refused with a message naming both versions.
+  Every older file (schemas 1 to 9) loads exactly as before. 0.15.1 and
+  earlier refuse a schema 10 file ("Unsupported schema version") instead of
+  loading it without the settings added since schema 9 began, about 120 of
+  them (two-stroke ports and reeds, carburettors, nitrous, engine brake,
+  exhaust valve, rotary, gearbox styles...). Values clamped into range on an
+  import are now shown too; they were only listed for saved engines.
+
 - **The exhaust port is drawn at its size, and keeps it.** The 3-D view drew
   every four-stroke's exhaust port at a third of the bore, whatever was set,
   so a new port diameter moved nothing on screen; it now draws the port the

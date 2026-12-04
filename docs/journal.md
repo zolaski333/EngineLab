@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — Engine files between versions: schema 10, the writer's version, keys not read named
+
+- Inventory: since schema 9 began (4c74f61, 2026-08-22) 35 commits added about 120 keys, the same in JSON and YAML, with no schema bump; each absent key reads as its struct default. Off-by-default features (nitrous, engine brake, exhaust valve, rotary, two-stroke ports, reeds, windows and ducts, carburettors, quickshifter, surge) keep the old behaviour. Two model defaults do not reproduce an old file's own version: thermal `regulated` (true since 6e7c869) and diesel `compression_ignition_mixed_premix` (true since f935d0c). These are model changes, not file losses. The four `overrun_pulse_*`/`overrun_fuel_fraction` keys have been read by nothing since 20ce7d0.
+- 0.15.1 loads a schema 9 file from today's main and silently drops every key it does not know. With schema 10 it refuses the file instead ("Unsupported schema version", an old message that cannot be changed now).
+- Chosen (the owner may revise it): a newer schema is refused with a message naming both versions; there is no best-effort load, because a schema bump is kept for changes in meaning that an older reader would misread. Since schema 10, a new key alone needs no bump: readers name the keys they do not read.
+- JSON reports unread keys exactly: its objects record every key looked up in them. YAML checks against the keys the JSON decoder reads for the same engine, so a block absent from that engine's JSON (nitrous not fitted) is not checked.
+- Proof: the new `EngineLab.EngineFileVersion` fails 13 checks with the reporting and the message disabled. CatalogRoundTrip, SavedEngine, Scripting and ToolArguments pass. `DynoSweepHarness --step 3000` K20A and RD350, run from the catalogue and from the schema 9 saved files, are byte-identical to eda4347's harness. The notices have not been seen in the app.
+
 ## 2026-11-30 — Owner's test of main: the exhaust port's size, two-strokes and rotaries, the port-pipe step
 
 - "A 36 mm primary on a 25 mm port": the editor read the port per valve, the 3-D view drew all valves in one hole (x sqrt 2). `exhaust_port_diameter_mm` is now the whole port (fraction = D^2 / (n d_valve^2)); the per-valve figure is shown beside it. Not in a release yet, so no saved file changes meaning.
