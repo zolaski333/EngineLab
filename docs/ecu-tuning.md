@@ -255,9 +255,13 @@ it held closes over ~0.3 s, and the boosted manifold fired normal charges
   resume's transient mixture would otherwise be learnt as a steady error and
   lean the idle out.
 
-The framework defines reserved keys for future volumetric-efficiency, VVT/VVL,
-boost or wastegate maps. They are not instantiated in the default calibration
-and are not consumed by the current ECU.
+The ECU reads only the keys in `EcuCalibrationKeys.hpp`. A saved calibration
+entry under any other key still loads, checked only for its metadata, axes and
+dimensions; the ECU window still lists it as a page, but the ECU never reads
+it. The three reserved keys the framework once
+declared (`fuel.volumetric_efficiency`, `valvetrain.vvt_deg`,
+`valvetrain.vvl_mm`) were never read and are gone, so a file holding one keeps
+loading.
 
 ## Editing blocks of cells
 

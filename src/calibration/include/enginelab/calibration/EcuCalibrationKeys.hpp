@@ -8,9 +8,6 @@ inline constexpr std::string_view targetAirFuelRatio = "fuel.target_afr";
 inline constexpr std::string_view dieselFuelQuantityMgPerCycle =
     "fuel.diesel_quantity_mg_per_cycle";
 inline constexpr std::string_view ignitionAdvance = "ignition.advance_deg";
-inline constexpr std::string_view volumetricEfficiency = "fuel.volumetric_efficiency";
-inline constexpr std::string_view variableValveTiming = "valvetrain.vvt_deg";
-inline constexpr std::string_view variableValveLift = "valvetrain.vvl_mm";
 // Turbocharged engines: the boost the wastegate controller holds, gauge kPa
 // by engine speed. Absent (supercharger, saved tables without it): the
 // configuration's wastegate pressure ratio.
