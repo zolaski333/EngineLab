@@ -8,6 +8,7 @@
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <algorithm>
 #include <array>
 #include <variant>
@@ -314,6 +315,9 @@ juce::StringArray MainComponent::loadPresets() {
         if (error.find(" voicing: ") == std::string::npos) notLoaded(error);
         else lines.add(utf8(error));
     for (const auto& warning : saved.warnings) lines.add(utf8("Corrected: ") + utf8(warning));
+    // Loaded, but without settings this version does not read (a newer
+    // EngineLab's): said, and a save drops them.
+    for (const auto& line : saved.unreadKeys) lines.add(utf8("Not read: ") + utf8(line));
     for (auto& engine : saved.engines) {
         // The menu tells engines apart by name.
         if (presetIndexOf(engine.config.name) >= 0) {
@@ -931,6 +935,10 @@ void MainComponent::showConfigEditor(const juce::String& initialText) {
                 if (decoded) {
                     (void)restoreAudioVoicing(*decoded.config, safe->catalogRoot_);
                     safe->applyEngineEdit(*decoded.config);
+                    // A misspelt key would otherwise be dropped in silence.
+                    if (!decoded.unknownKeys.empty())
+                        safe->showError(utf8("Keys not read"),
+                            utf8(unknownEngineKeysNotice(decoded.writtenBy, decoded.unknownKeys)));
                 }
                 else safe->showError(utf8("Invalid JSON"), juce::String::fromUTF8(decoded.error.c_str()));
             }
@@ -1529,6 +1537,11 @@ void MainComponent::openEngineFile(const juce::File& file) {
         return;
     }
     auto engine = std::move(*read.engine);
+    // What the load could not keep as written: settings this version does not
+    // read (a newer EngineLab's, or a typo) and values clamped into range.
+    // Shown once the engine runs; nothing waits on it.
+    auto notice = unknownEngineKeysNotice(read.writtenBy, read.unknownKeys);
+    for (const auto& warning : read.warnings) notice += (notice.empty() ? "" : "\n") + ("Corrected: " + warning);
     // A file named like an engine of the menu is not that engine (unless it is
     // that saved engine's own file): running under its name, Save would write
     // over it.
@@ -1539,12 +1552,15 @@ void MainComponent::openEngineFile(const juce::File& file) {
     // engine; anything else running is replaced as it is.
     const auto kept = unsavedEdit();
     const auto lost = kept ? kept->first == engine.config.name : runningEngineModified();
-    confirmReplacing(lost ? utf8(config_.name) : juce::String {}, [this, engine = std::move(engine)]() mutable {
+    confirmReplacing(lost ? utf8(config_.name) : juce::String {},
+                     [this, engine = std::move(engine), notice = std::move(notice)]() mutable {
         if (const auto error = restoreAudioVoicing(engine.config, catalogRoot_))
             showError(utf8("Voicing not found"), utf8(*error));
         auto store = storeFor(Preset { engine.config, engine.calibration, engine.file });
         if (!store) engine.calibration.reset();
-        (void)switchEngine(engine.config, std::move(store), engine.calibration);
+        const auto file = fileOf(engine.file).getFileName();
+        if (switchEngine(engine.config, std::move(store), engine.calibration) && !notice.empty())
+            showError(file + utf8(": loaded, not as written"), utf8(notice));
     });
 }
 

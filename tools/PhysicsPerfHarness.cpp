@@ -761,6 +761,8 @@ int main(int argc, char** argv) {
             std::cerr << "saved engine: " << saved.error << '\n';
             return EXIT_FAILURE;
         }
+        if (!saved.unknownKeys.empty())
+            std::cerr << "saved engine: " << enginelab::unreadKeysLine(savedEngineFile, saved) << '\n';
         engines = {std::move(saved.engine->config)};
     } else if (!filter.empty())
         std::erase_if(engines, [&filter](const auto& config) {
