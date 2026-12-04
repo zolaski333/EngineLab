@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — Local time stepping of the exhaust network (S15 prototype): conserves, does not pay
+
+- Built off by default (code kept in the tag `archive/exp-local-timestep`, not merged): Berger-Oliger subcycling of ducts and junctions on a divisor chain, Berger-Colella refluxing (written from memory, the paper is paywalled), cross-level faces first order, restriction and valve faces on one level. Default runs byte-identical to d153fbe (dyno K20A, RD350, 2JZ, Merlin; WAVs K20A, RD350, LS3).
+- Closed header (`EngineLabLocalTimeStepBench`: 4 primaries, collector, slip joint, 5 L muffler junction, 0.25 s): mass and energy drift <= 4e-15 (global <= 1.3e-13); the perturbation decays to 1e-19 in both, local/global acoustic energy at most 1.13 while decaying. Collector pressure error 1.9 % of the swing (6.6 % hot, 30 kPa), 3-50x the global step's own; it falls about 4x per halving of the safety: a time error, each element runs near its own limit.
+- Dyno (`--exhaust-cost`): network cell steps K20A x1.77, CP4 x1.99, EJ25 x2.06, RD350 x1.15; worst row torque -1.65 / -3.29 / -0.51 / -22.4 %. Ports on the finest level (`--exhaust-lts-ports-fine`): K20A -0.44 %, CP4 -1.28 %, RD350 unchanged, cell steps only x1.2. Safety 0.5: K20A -1.36 %, RD350 -11 % with more cell steps than global.
+- Frame, `RealtimeBudgetHarness --free-run` at 0.8 x redline, best of 5 interleaved (control Big Twin 2.48-2.55): K20A 1.404 -> 1.437, CP4 1.375 -> 1.379, EJ25 1.624 -> 1.778, RD350 1.851 -> 1.815, RD350 at 25 mm 0.535 -> 0.554. `PhysicsPerfHarness` best us/frame at its three points: K20A +0.2 / +4.2 / +2.7 %, EJ25 -6.9 / +2.0 / +10.0 %.
+- Idles (`--trace 1 --idle`): K20A 950 -> 946, EJ25 819 -> 815, CP4 1,299 -> 1,284, RD350 1,444 -> 1,910 rpm. Probe at 8,000 rpm, RD350 belly swing -23 %; K20A and CP4 header -2.3 / -3.2 %.
+- VS build green; full ctest -j 4: 131/131 in 1,682 s, no rerun.
+- Not measured: the RD350's loss's cause (first-order cross faces suspected, as journal 2026-10-16), audio bands. Verdict for S15: no-go; the network is a small share of the frame, and a two-stroke has no step heterogeneity to exploit.
+
 ## 2026-12-04 — main after merging the six review branches
 
 - Merged into main: ctest timeouts (S06), dead ECU keys and the ramp docs (S05), afterfire pocket counters (S01), the user dyno's recovery loop (S02), engine files at schema 10 (S08), dissociation (S17). Only this journal conflicted.

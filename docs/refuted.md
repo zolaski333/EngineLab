@@ -26,7 +26,11 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   coarse closed-valve steps (x1.05, a sound
   source); a 150 mm four-stroke exhaust mesh against the idle's outlet air
   (Hayabusa, CP4, 13B, 2JZ fall under 1.0); a rotary's crank step at 3 deg, its face's 2 deg of 720 (13B
-  torque +1.45 % mean, +4.6 % at 4,000 rpm against 1.5 deg; 2 deg +0.34 %).
+  torque +1.45 % mean, +4.6 % at 4,000 rpm against 1.5 deg; 2 deg +0.34 %);
+  local time stepping of the exhaust network (subcycling with refluxing:
+  conservative and passive, but the frame gains -2 to +10 %, the 25 mm
+  RD350 stays at 0.55 real time, and torque moves 0.5-3.3 % on four-strokes,
+  22 % on the RD350; journal 2026-12-04).
 - **Two-stroke**: a 50 mm mesh; coupling the exhaust every substep beyond
   BDC-to-transfer-close, a characteristic valve, finer transfer coupling (none
   of them real time); un-gating exhaust oxidation before scavenging is right

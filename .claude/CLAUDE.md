@@ -26,7 +26,7 @@ Old experiments are `archive/*` tags.
 time: `ignitionDelaySeconds` on the products-only fraction with unsourced
 constants (Heywood asked), the RC8's lean BSFC too poor (Quader SAE
 741055/760760 asked); (2) the exhaust network's single time step (a two-stroke's finer mesh
-is not real time); (3) the message thread's CPU load (up since 0.14.1).
+is not real time; local time stepping refuted 2026-12-04); (3) the message thread's CPU load (up since 0.14.1).
 Waiting on the owner: the Hayabusa 4-2-1 report (the owner re-checks), the
 two-stroke roadmap's questions (journal 2026-11-25), K02/K03 (no data); ideas
 not asked yet: a lean dyno, gamepad and wheel input, settings lot C.
