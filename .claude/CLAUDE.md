@@ -16,19 +16,18 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-04**: `main` holds all finished work (0.15.1 report, issue #9,
-petrol efficiency 1-4 and 5a dissociation, the review's fixes: dyno recovery
-loop, schema 10, afterfire counters, ctest timeouts), not pushed, not
-released: the owner checks it in the app first; a release is the owner's call.
-Old experiments are `archive/*` tags.
+**State 2026-12-05**: `main` holds all finished work (petrol efficiency 1-5b,
+the December review's sessions), not pushed, not released: the owner checks it
+in the app first; a release is the owner's call. Old experiments are
+`archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
 
 **Next, in order (owner 2026-11-27)**: (1) petrol efficiency, one step at a
-time: `ignitionDelaySeconds` on the products-only fraction with unsourced
-constants (Heywood asked), the RC8's lean BSFC too poor (Quader SAE
-741055/760760 asked); (2) the exhaust network's single time step (a two-stroke's finer mesh
-is not real time; local time stepping refuted 2026-12-04); (3) the message thread's CPU load (up since 0.14.1; two font costs fixed 2026-12-04, 10-15 ms/s left).
+time: the RC8's lean BSFC (not the ignition delay, journal 2026-12-05); (2) the
+exhaust network's single time step (a two-stroke's finer mesh is not real
+time; local stepping refuted); (3) the message thread (10-15 ms/s left).
 Waiting on the owner: the Hayabusa 4-2-1 report (the owner re-checks), the
-two-stroke roadmap's questions (journal 2026-11-25), K02/K03 (no data); ideas
+two-stroke roadmap's questions (journal 2026-11-25) and Blair's six (journal
+2026-12-05: the X30's perforated cone), K02/K03 (no data); ideas
 not asked yet: a lean dyno, gamepad and wheel input, settings lot C.
 
 **Standing owner decisions**:
