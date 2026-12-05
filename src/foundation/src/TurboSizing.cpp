@@ -104,6 +104,8 @@ EngineConfig withTurbochargerCount(EngineConfig config, std::uint32_t count) {
     // share.
     turbo.bearingFrictionPowerWatts *= size;
     turbo.turbochargerCount = now;
+    // The new units are the shared one again: a size was one unit's.
+    turbo.unitSizes.fill(1.0);
     for (auto& path : config.exhaustPaths)
         if (path.turbocharger >= static_cast<std::int32_t>(now)) path.turbocharger = -1;
     return config;

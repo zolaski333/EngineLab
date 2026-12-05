@@ -13,6 +13,21 @@
 
 namespace enginelab::gasdynamics {
 
+/** A radial turbine's flow over that of one isentropic nozzle of the same
+ *  choked flow, at the overall ratio `pressureRatio` = outlet static over
+ *  inlet stagnation pressure. Watson and Janota (Turbocharging the Internal
+ *  Combustion Engine, 1982) model the nozzle ring and the rotor as two
+ *  orifices in series (15.10.1, p. 546): the single nozzle chokes at 1.83,
+ *  the turbine "does not choke completely" well beyond (4.7, p. 185). The
+ *  gas leaving the nozzle loses its jet; the rotor's throat is 1 / r* the
+ *  nozzle's, so both reach sound together (radial blades give 50 %
+ *  reaction, 4.2.4: "approaching 3.5:1 before the flow becomes sonic",
+ *  p. 186). Exactly 1 from an overall ratio of r*^2 down (3.5 at gamma
+ *  1.35); towards no pressure drop 1 / sqrt(1 + r*^2), 0.88. The rotor's
+ *  centrifugal field (the speed lines' spread) is left out: the book's
+ *  single line "is usually small" in error (15.10.2, p. 547). */
+[[nodiscard]] double turbineNozzleRotorFlowRatio(double pressureRatio, double gamma) noexcept;
+
 struct ExhaustGasNetworkConfig final {
     double initialPressurePa { 101'325.0 };
     double initialTemperatureK { 300.0 };
@@ -548,10 +563,14 @@ public:
      *  isentropic efficiency `efficiency` down to the receiving side's static
      *  pressure; the rest bypasses it (a wastegate) without work. The work
      *  leaves the gas on the receiving side of the face. Zero share or
-     *  efficiency: a plain restriction. Applies from the next advance. */
+     *  efficiency: a plain restriction. Applies from the next advance.
+     *  `nozzleAndRotor`: the wheel's share of the opening passes the flow of
+     *  a radial turbine's nozzle ring and rotor in series
+     *  (turbineNozzleRotorFlowRatio) instead of one nozzle's. */
     [[nodiscard]] bool setRestrictionTurbine(std::size_t interfaceIndex,
                                              double wheelShare,
-                                             double efficiency) noexcept;
+                                             double efficiency,
+                                             bool nozzleAndRotor = false) noexcept;
     /** Over the last advance: the shaft work a restriction's turbine took, J,
      *  and the mass that crossed the face forward minus backward, kg. */
     [[nodiscard]] double restrictionWorkJ(std::size_t interfaceIndex) const noexcept {
@@ -725,7 +744,11 @@ private:
     std::vector<double> interfaceOpeningAreasM2_;
     /** Per interface: the smaller of its two faces. */
     std::vector<double> interfaceFaceAreasM2_;
-    struct TurbineSetting final { double wheelShare { 0.0 }; double efficiency { 0.0 }; };
+    struct TurbineSetting final {
+        double wheelShare { 0.0 };
+        double efficiency { 0.0 };
+        bool nozzleAndRotor { false };
+    };
     std::vector<TurbineSetting> interfaceTurbines_;
     /** Active exhaust valves: their faces, whether each is an orifice this
      *  advance and its open area. */

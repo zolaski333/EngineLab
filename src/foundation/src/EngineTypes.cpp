@@ -489,6 +489,34 @@ bool vtecCamsFitted(const EngineConfig& config) noexcept {
     return firstVtecCamshaft(config) != nullptr;
 }
 
+ForcedInductionConfig turbochargerUnit(const ForcedInductionConfig& turbo, std::size_t unit) noexcept {
+    auto scaled = turbo;
+    const auto share = unit < turbo.unitSizes.size() ? turbo.unitSizes[unit] : 1.0;
+    if (share == 1.0 || !(share > 0.0)) return scaled;
+    // At the same pressure ratio and tip speed (withTurbochargerCount): the
+    // areas go as the flow, the wheels as its root and spin faster by as
+    // much, the inertia as mass times radius squared, the fifth power of the
+    // size, and journal-bearing loss at the design speed as the root.
+    const auto size = std::sqrt(share);
+    scaled.compressorDesignMassFlowKgPerSecond *= share;
+    scaled.turbineFlowAreaMm2 *= share;
+    scaled.wastegateFlowAreaMm2 *= share;
+    scaled.compressorInducerDiameterMm *= size;
+    scaled.turbineExducerDiameterMm *= size;
+    scaled.designShaftSpeedRpm /= size;
+    scaled.shaftInertiaKgM2 *= share * share * size;
+    scaled.bearingFrictionPowerWatts *= size;
+    return scaled;
+}
+
+bool turbochargerUnitsIdentical(const ForcedInductionConfig& turbo) noexcept {
+    const auto count = std::min<std::size_t>(std::max<std::uint32_t>(1U, turbo.turbochargerCount),
+        turbo.unitSizes.size());
+    for (std::size_t unit = 0; unit < count; ++unit)
+        if (turbo.unitSizes[unit] != 1.0) return false;
+    return true;
+}
+
 namespace {
 
 /** A custom lift profile stretched to another duration and lift: the high
@@ -1096,6 +1124,10 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || !(config.forcedInduction.compressorDesignMassFlowKgPerSecond == 0.0
             || inRange(config.forcedInduction.compressorDesignMassFlowKgPerSecond, 0.0001, 500.0))
         || outOfRange("forcedInduction.intercoolerEffectiveness", config.forcedInduction.intercoolerEffectiveness, 0.0, 0.95)
+        || outOfRange("forcedInduction.unitSizes[0]", config.forcedInduction.unitSizes[0], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[1]", config.forcedInduction.unitSizes[1], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[2]", config.forcedInduction.unitSizes[2], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[3]", config.forcedInduction.unitSizes[3], 0.1, 10.0)
         || outOfRange("thermal.regulatedCoolantTemperatureC", config.thermal.regulatedCoolantTemperatureC, 40.0, 130.0)
         || outOfRange("thermal.regulatedOilTemperatureC", config.thermal.regulatedOilTemperatureC, 40.0, 150.0)
         || !(config.thermal.coolantMassKjPerC == 0.0 || inRange(config.thermal.coolantMassKjPerC, 0.05, 500'000.0))

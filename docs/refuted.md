@@ -103,6 +103,14 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   boost: as used (x2, from the spark) its delay at 118-250 bar is 1.4-2.7x
   Hoepke's and 2.5-2.8x McKenzie-Cheng's (journal 2026-11-14); a weaker
   pressure exponent has no consensus (1.34, 1.73, 2.37 in three sources).
+- **Turbocharger** (journal 2026-12-05): a speed-dependent turbine flow
+  and an efficiency curve against U/C, within the book's error rather than
+  refuted by a run: Watson & Janota find one self-supporting speed line
+  usually adequate (15.10.2) and the quasi-steady error under 5 % (15.10.1),
+  and no catalogue turbo authors the turbine tip diameter U/C needs. Pulse
+  efficiency: mass-averaged it stays 65-70 % against a 70 % peak (4.6.2), so
+  the constant 0.70 is not the ~50 % time average. Unequal units sized to
+  each bank's gas share do not balance a 2 + 6 V8 (the small one overspeeds).
 - **Pass-by**: the retarded time's constant speed as an error on an
   accelerating run (under 3 cents, 23 ms; journal 2026-11-24).
 - **The other simulator's ingredients, one at a time** (journal 2026-10-13/14):

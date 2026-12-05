@@ -867,6 +867,19 @@ pressure ratio at which the flows their maps pass at their own speeds add up
 to the engine's draw. A turbocharger fed by fewer cylinders spins slower and
 passes less of the air, without any special rule.
 
+`unit_sizes` (four numbers, 0.1 to 10, all 1 by default) makes the units
+unequal: unit i is the authored one scaled as `withTurbochargerCount` scales
+a split, to `size` times its flow at the same tip speed (compressor design
+flow, turbine and wastegate areas times the size; inducer and exducer times
+its root; design speed over the root; inertia times size^2.5; bearing loss
+times the root; `turbochargerUnit()`). Each compressor reads its own map in
+the parallel solve, each shaft its own inertia, each turbine face its own
+area, and the overspeed line is each unit's. A smaller unit spins faster and
+spools sooner. All sizes 1 run the identical-unit arithmetic unchanged (the
+catalogue bit for bit). The turbocharger's sound and its 3-D drawing stay the
+authored unit's. A sequential system (one unit cut in at speed) is not
+modelled: both units always run.
+
 `compressor_surge` (off by default) resolves the compressor duct and the
 charge in time, Greitzer's model (ASME J. Eng. Power 98, 1976): the duct's
 flow accelerates on the wheels' head over the charge's pressure (the
@@ -902,6 +915,21 @@ and the wastegate jet is dissipated in the housing. `EngineLab.RestrictionFace`
 checks the choked flow, the work against its isentropic ceiling, the energy
 balance and the cooling. The manifold therefore sits at turbine inlet
 pressure and the downpipe at turbine outlet pressure, pulse by pulse.
+
+That one nozzle is, in Watson and Janota's words (*Turbocharging the Internal
+Combustion Engine*, 1982, 15.10.1, p. 545), a convenient but major
+simplification: it chokes at an overall ratio of 1.85, where a radial inflow
+turbine, a nozzle ring and a rotor in series (4.7, p. 185-186), only chokes
+near 3.5. `turbine_nozzle_and_rotor` (off by default) passes the wheel's
+share through two isentropic nozzles in series instead, the rotor's throat
+sized so that both choke together (so the choked flow, and the authored area,
+are unchanged): the flow over one nozzle's is 1 below an overall ratio of
+r*^2 (0.28 for gamma 1.4), falls to 1/sqrt(1 + r*^2) (0.88) with no pressure
+drop, and is solved per face and pulse by regula falsi
+(`gasdynamics::turbineNozzleRotorFlowRatio`). The rotor's speed dependence
+(its centrifugal field opposes the flow) and an efficiency against U/C are
+not modelled: the book itself finds a single speed line usually adequate
+(15.10.2), and no catalogue turbo authors a turbine tip diameter.
 
 If a path has no such junction (a custom graph without a collector), the
 older model applies: every outlet is narrowed by the turbine and wastegate

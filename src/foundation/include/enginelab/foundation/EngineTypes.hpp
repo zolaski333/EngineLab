@@ -1174,7 +1174,32 @@ struct ForcedInductionConfig final {
      * The catalogue engines have none authored: with a real one their
      * torque rises 19-29 % above their makers' figures (journal 2026-10-15). */
     double intercoolerEffectiveness { 0.0 };
+    /** The turbine's flow as its nozzle ring and rotor in series (Watson and
+     * Janota 1982, 15.10.1; gasdynamics::turbineNozzleRotorFlowRatio): the
+     * same choked flow as `turbineFlowAreaMm2`'s nozzle, reached near an
+     * overall ratio of 3.5 instead of 1.85, and up to 12 % less flow below
+     * it. Off (the default): one isentropic nozzle of that area. Read by the
+     * exhaust network's turbine faces (not by an engine whose paths have
+     * none, which keeps the lumped outlet turbine). */
+    bool turbineNozzleAndRotor { false };
+    /** Each turbocharger's size against the unit above (index = unit): its
+     * flow (compressor design flow, turbine and wastegate areas) times the
+     * size, its wheels times its root at the same tip speed (design speed
+     * over the root, inertia times size^2.5, bearing loss times the root),
+     * as `withTurbochargerCount` sizes a unit. All 1 (the default):
+     * identical units. 0.1 to 10; units past `turbochargerCount` unused. */
+    std::array<double, maximumTurbochargers> unitSizes { 1.0, 1.0, 1.0, 1.0 };
 };
+static_assert(maximumTurbochargers == 4, "unitSizes' initialiser and its validation list four units");
+
+/** One turbocharger of `turbo` (`unitSizes[unit]`): the shared unit itself
+ *  when its size is 1, else that unit scaled. Its compressor design flow is
+ *  scaled only when authored; an engine-derived one is scaled by the
+ *  caller (compressorDesignMassFlowKgPerSecond). */
+[[nodiscard]] ForcedInductionConfig turbochargerUnit(const ForcedInductionConfig& turbo, std::size_t unit) noexcept;
+
+/** True when the first `turbochargerCount` units are all of size 1. */
+[[nodiscard]] bool turbochargerUnitsIdentical(const ForcedInductionConfig& turbo) noexcept;
 
 /** A compressor map's top speed line over the centre of its map: a map's
  *  peak-efficiency island sits at 75-80 % of its highest speed line. The

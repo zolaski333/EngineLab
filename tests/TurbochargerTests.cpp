@@ -10,6 +10,8 @@
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
+#include <enginelab/serialization/JsonEngineSerializer.hpp>
+#include <enginelab/serialization/YamlEngineSerializer.hpp>
 #include <enginelab/simulation/EngineSimulator.hpp>
 
 #include <algorithm>
@@ -339,6 +341,82 @@ void aSmallBankSpinsSlower() {
     require(run.flowShare[0] < 0.4, "and its compressor passes the smaller share of the air");
 }
 
+/** A unit's size scales it as a count split does; all sizes 1 are the
+ *  shared unit itself, and the engine file keeps sizes and the radial turbine
+ *  flag (written only when set, so older files read back unchanged). */
+void unitSizesScaleAUnit() {
+    auto single = withPaths(withTurbocharger(makeDefaultInlineFour()), { { 1, 4 }, { 2, 3 } });
+    single.forcedInduction.compressorDesignMassFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(single);
+    auto sized = single;
+    sized.forcedInduction.turbochargerCount = 2;
+    require(turbochargerUnitsIdentical(sized.forcedInduction), "sizes of 1 are identical units");
+    const auto same = turbochargerUnit(sized.forcedInduction, 1);
+    require(same.turbineFlowAreaMm2 == sized.forcedInduction.turbineFlowAreaMm2
+            && same.shaftInertiaKgM2 == sized.forcedInduction.shaftInertiaKgM2
+            && same.designShaftSpeedRpm == sized.forcedInduction.designShaftSpeedRpm,
+        "a unit of size 1 is the shared one exactly");
+    sized.forcedInduction.unitSizes[1] = 0.5;
+    require(!turbochargerUnitsIdentical(sized.forcedInduction), "a size other than 1 makes the units unequal");
+    const auto half = turbochargerUnit(sized.forcedInduction, 1);
+    const auto byHand = asTwinUnits(single, 2).forcedInduction;
+    require(std::abs(half.turbineFlowAreaMm2 - byHand.turbineFlowAreaMm2) < 1.0e-9
+            && std::abs(half.wastegateFlowAreaMm2 - byHand.wastegateFlowAreaMm2) < 1.0e-9
+            && std::abs(half.shaftInertiaKgM2 / byHand.shaftInertiaKgM2 - 1.0) < 1.0e-12
+            && std::abs(half.designShaftSpeedRpm / byHand.designShaftSpeedRpm - 1.0) < 1.0e-12
+            && std::abs(half.compressorInducerDiameterMm / byHand.compressorInducerDiameterMm - 1.0) < 1.0e-12
+            && std::abs(half.compressorDesignMassFlowKgPerSecond / byHand.compressorDesignMassFlowKgPerSecond - 1.0)
+                < 1.0e-12,
+        "a unit of size 0.5 is the one split in two");
+    require(!validateEngineConfig(sized), "a sized unit is valid");
+    auto tiny = sized;
+    tiny.forcedInduction.unitSizes[0] = 0.05;
+    require(validateEngineConfig(tiny).has_value(), "a size under 0.1 is refused");
+
+    sized.forcedInduction.turbineNozzleAndRotor = true;
+    const JsonEngineSerializer json;
+    const YamlEngineSerializer yaml;
+    for (const auto* serializer : { static_cast<const IEngineSerializer*>(&json),
+             static_cast<const IEngineSerializer*>(&yaml) }) {
+        const auto plain = serializer->encode(single);
+        require(plain.find("unit_sizes") == std::string::npos
+                && plain.find("turbine_nozzle_and_rotor") == std::string::npos,
+            "an engine without them writes neither key");
+        const auto back = serializer->decode(serializer->encode(sized));
+        require(back.config.has_value() && back.config->forcedInduction.turbineNozzleAndRotor
+                && back.config->forcedInduction.unitSizes[0] == 1.0
+                && back.config->forcedInduction.unitSizes[1] == 0.5,
+            "the engine file keeps the sizes and the radial turbine flow");
+        require(back.unknownKeys.empty(), "and reads both keys (none left unread)");
+        const auto plainBack = serializer->decode(plain);
+        require(plainBack.config.has_value() && !plainBack.config->forcedInduction.turbineNozzleAndRotor
+                && turbochargerUnitsIdentical(plainBack.config->forcedInduction),
+            "a file without them reads the defaults");
+    }
+}
+
+/** The V8 of `aSmallBankSpinsSlower` with each turbocharger sized to its
+ *  bank's gas (0.5 and 1.5 of the split unit). Identical units leave the
+ *  small one at 0.66 of the large one's share of its design speed, with 22 %
+ *  of the air; sized, the small one runs ahead of it (1.31 against 0.94 x
+ *  design when written: two cylinders' blowdowns on a quarter of the area)
+ *  and passes more of the air. */
+void unequalUnitsMatchTheirBanks() {
+    auto engine = asTwinUnits(withPaths(withTurbocharger(makeDefaultV8()),
+        { { 1, 2 }, { 3, 4, 5, 6, 7, 8 } }), 2);
+    engine.forcedInduction.unitSizes[0] = 0.5;
+    engine.forcedInduction.unitSizes[1] = 1.5;
+    require(!validateEngineConfig(engine), "valid fixture");
+    const auto run = heldFullLoad(engine, 9.0);
+    const auto small = run.shaftRpm[0] / turbochargerUnit(engine.forcedInduction, 0).designShaftSpeedRpm;
+    const auto large = run.shaftRpm[1] / turbochargerUnit(engine.forcedInduction, 1).designShaftSpeedRpm;
+    std::cout << "  V8, 2 + 6 cylinders on 0.5 + 1.5 units: shafts " << run.shaftRpm[0] << " / "
+              << run.shaftRpm[1] << " rpm (" << small << " / " << large << " x design), flow shares "
+              << run.flowShare[0] << " / " << run.flowShare[1] << ", boost " << run.boostRatio << '\n';
+    require(run.boostRatio > 1.2, "the fixture makes boost (else this proves nothing)");
+    require(small > large, "the unit sized to the small bank runs ahead of the other against its design speed");
+    require(run.flowShare[0] > 0.3, "and its compressor passes more than the 22 % an identical unit does");
+}
+
 /** The ECU's boost table is the boost: by default the configuration's
  *  wastegate ratio, and a lower table holds a lower boost. */
 void boostTableIsTheTarget() {
@@ -561,6 +639,10 @@ int main() {
     std::cout << "two identical = one double: ok\n";
     aSmallBankSpinsSlower();
     std::cout << "two plus six cylinders: ok\n";
+    unitSizesScaleAUnit();
+    std::cout << "unit sizes: ok\n";
+    unequalUnitsMatchTheirBanks();
+    std::cout << "unequal units on unequal banks: ok\n";
     boostTableIsTheTarget();
     std::cout << "ECU boost table: ok\n";
     highBoostHoldsSteady();

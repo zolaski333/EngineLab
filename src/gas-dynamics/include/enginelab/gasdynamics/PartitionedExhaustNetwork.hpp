@@ -116,7 +116,8 @@ public:
                                                    double areaM2) noexcept;
     [[nodiscard]] bool setRestrictionTurbine(std::size_t interfaceIndex,
                                              double wheelShare,
-                                             double efficiency) noexcept;
+                                             double efficiency,
+                                             bool nozzleAndRotor = false) noexcept;
     [[nodiscard]] double restrictionWorkJ(std::size_t interfaceIndex) const noexcept;
 
 private:

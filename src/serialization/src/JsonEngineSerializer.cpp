@@ -758,6 +758,12 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     // Who wrote the file, for the message of a reader that cannot read all of
     // it; nothing reads a decision off it.
     document["enginelab_version"] = std::string(engineLabVersion());
+    // Written only when set, so a file without them writes back as it was.
+    if (config.forcedInduction.turbineNozzleAndRotor)
+        document["engine"]["forced_induction"]["turbine_nozzle_and_rotor"] = true;
+    if (std::any_of(config.forcedInduction.unitSizes.begin(), config.forcedInduction.unitSizes.end(),
+            [](double size) { return size != 1.0; }))
+        document["engine"]["forced_induction"]["unit_sizes"] = config.forcedInduction.unitSizes;
     // The voicing itself lives in the catalogue's voicing files: an engine
     // names the one it speaks with, so a copy keeps its voice.
     if (!config.audioVoicingKey.empty())
@@ -1004,6 +1010,12 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.forcedInduction.turbochargerCount = forced.value("turbocharger_count", config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced.value("compressor_design_mass_flow_kg_s", config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced.value("intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness);
+            config.forcedInduction.turbineNozzleAndRotor = forced.value("turbine_nozzle_and_rotor", config.forcedInduction.turbineNozzleAndRotor);
+            if (forced.contains("unit_sizes")) {
+                const auto sizes = forced.at("unit_sizes").get<std::vector<double>>();
+                for (std::size_t unit = 0; unit < std::min(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
+                    config.forcedInduction.unitSizes[unit] = sizes[unit];
+            }
         }
         if (engine.contains("thermal")) {
             const auto& thermal = engine.at("thermal");

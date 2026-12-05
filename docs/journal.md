@@ -5,6 +5,17 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-05 — Watson & Janota's radial turbine flow, and turbochargers of different sizes (S29)
+
+- Read against Watson & Janota 1982: the one-nozzle turbine is their "major simplification" (15.10.1); a radial turbine is a nozzle and a rotor in series and chokes near 3.5 (4.7). Speed-dependent flow and efficiency against U/C not built: the book finds one speed line usually adequate (15.10.2), no catalogue turbo has a turbine tip diameter (`refuted.md`).
+- Built, off by default: `turbine_nozzle_and_rotor` (both throats choke together, so the choked flow and fitted areas are unchanged; 0.88 of one nozzle with no pressure drop) and `unit_sizes` (each unit scaled as a count split). Off = byte-identical to 5bdaed2: full catalogue dyno, the four turbos' `--boost-hold-margin 0.05` sweeps and spools, 24 WAVs, AudioRender report from line 13.
+- Radial flow on (2JZ / EJ25 / I5 / TDI): held torque -0.0 to -0.8 % (gate holding), back pressure +2-3 kPa; EJ25 at 2,000 rpm reaches 2.05 instead of 1.80 (+8 % torque). Spool t90 (`TurboDownstreamAuthority --spool`) at 2,000 rpm 6.25 -> 5.14 / (higher final) / 3.13 -> 2.45 / 4.05 -> 2.96 s; at 3,000 rpm 1.16 -> 0.97, 1.48 -> 1.28, 0.88 -> 0.79, 0.79 -> 0.73 s.
+- Real time (`--free-run`, 5 interleaved rounds, first dropped, control K20A 1.55-1.69): off vs 5bdaed2 within the rounds' spread (2JZ 1.58 / 1.57, EJ25 1.755 / 1.75 median); radial flow on 2JZ 1.50, EJ25 1.63 (-5 to -7 %).
+- Unequal sizes, V8 2 + 6 cylinders: identical units 97 / 147 krpm (0.66 x), 22 % of the air to the small one; sized 0.5 / 1.5, the small one 1.31 x its design speed (past its top line) against 0.94, 39 % of the air. Sizing by gas share overshoots: two cylinders' blowdowns on a quarter of the area.
+- VS build green; full ctest -j 4 131/131 in 1,680 s, alone.
+- Each new test fails without its feature, run (not committed): `unit_sizes` reset to 1 in the simulator's constructor, `EngineLab.Turbocharger` fails (0.61 / 1.61 x design, 22 % of the air); the flag dropped in `setRestrictionTurbine`, `EngineLab.RestrictionFace` fails (low_ratio 1). Both test targets rebuilt each way; restored, both pass.
+- Not done: radial flow not proposed on (the catalogue's turbine areas were fitted with one nozzle; no measured spool to refit against), so no A/B clips; sound and 3-D view not per unit; a sequential system (2JZ-GTE) needs a technical source (the "Toyota Supra (JZA80)" PDF is a 4-page magazine article, Auto Sports 2012, in Chinese).
+
 ## 2026-12-05 — Two-stroke against Blair (1996): his racer reproduced, the X30's deficit is its modelled silencer
 
 - New reference engine `tests/reference-data/blair-125-racer/` (Blair Sec. 5.5.2, pipe A2), unsourced values as the X30's. Production: 18.9 kW at 12,000 against 26.0 measured (-27 %), DR 0.93/1.14; `engineering` 23.7 (-9 %); `high-precision` 25.3 (-3 %), DR 0.99, TE 0.80/0.71, CE 0.79/0.81; 11,000 rpm -19 %, 9,000 +17 %.
