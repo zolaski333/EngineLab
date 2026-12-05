@@ -729,7 +729,16 @@ of the liquid in the bottle (the vapour phase's lower flow).
 ## Ignition, flame and knock
 
 A spark is scheduled per cylinder. Before the kernel is born, an ignition delay
-depends on pressure, temperature, equivalence ratio and residuals. The laminar
+depends on pressure, temperature, equivalence ratio and residuals
+(`FlamePhysicsModel::ignitionDelaySeconds`): 0.35 ms at 700 K and 1 atm, its
+temperature, pressure and residual terms unsourced. Lean of stoichiometric, a
+four-stroke's mixture term follows Quader (SAE 741055, fig. 19): 1.6 times its
+value at phi 1.0 by phi 0.8, 2.9 at the lean limit, 0.675. It is a time, so
+in crank degrees it grows with speed (Quader's fig. 20 has the lean-limit
+delay constant in degrees from 600 to 1,500 rpm: not followed, a second
+factor). Heywood (9.2.3) counts no physical delay: the flame-development angle,
+spark to 10 % burned, is the measured quantity; the model's reads 13-22 deg at
+full load (`DynoSweepHarness --energy-balance`, `spark_to_ca10_deg`). The laminar
 speed follows a Metghalchi-Keck type correlation; a closure based on mean
 piston speed adds turbulence, while dilution reduces speed and efficiency. The
 turbulence term grows with load up to a full cylinder and no further: the

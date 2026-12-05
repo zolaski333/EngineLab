@@ -973,6 +973,10 @@ private:
     std::array<double, 32> commandedSparkPhaseLastCycle_ {};
     std::array<double, 32> completedIgnitionPhaseThisCycle_ {};
     std::array<double, 32> completedIgnitionPhaseLastCycle_ {};
+    /** Where the flame's burned fraction crossed 10, 50 and 90 % this cycle
+     *  and the last (telemetry only: the burn angles from the spark). */
+    std::array<std::array<double, 32>, 3> burnFractionPhaseThisCycle_ {};
+    std::array<std::array<double, 32>, 3> burnFractionPhaseLastCycle_ {};
     FlamePhysicsModel flamePhysics_ {};
     /** Where each two-stroke cylinder stands in its scavenging window. The
      *  window is a state because the composition bias it produces must not be

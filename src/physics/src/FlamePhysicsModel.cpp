@@ -95,7 +95,21 @@ double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig
                                                 const FlameConditions& conditions) noexcept {
     const auto temperatureRatio = std::clamp(700.0 / std::max(250.0, conditions.temperatureK), 0.25, 3.0);
     const auto pressureRatio = std::clamp(101'325.0 / std::max(20'000.0, conditions.pressurePa), 0.05, 5.0);
-    const auto mixturePenalty = 1.0 + std::pow(std::abs(conditions.equivalenceRatio - 1.05), 1.35) * 1.8;
+    // The mixture term. Lean of stoichiometric a four-stroke's follows Quader,
+    // SAE 741055, fig. 19 (CFR, propane, 1,200 rpm, MBT spark; the delay is
+    // the ion gaps' T - 2t, the time a constant-speed flame does not
+    // explain): read off its curve, the delay over its value at phi 1.0 is
+    // 1.11, 1.64, 2.08 and 2.91 at phi 0.9, 0.8, 0.75 and the lean limit
+    // 0.675; 1 + 29 (1 - phi)^2.4 passes within 3 % of each. The older term,
+    // unsourced, gave 1.10, 1.24, 1.31 and 1.43. Rich of 1.0 (no data there),
+    // and for two-strokes and rotaries (outside the source), it stays.
+    const auto unsourcedMixturePenalty = [](double equivalenceRatio) {
+        return 1.0 + std::pow(std::abs(equivalenceRatio - 1.05), 1.35) * 1.8;
+    };
+    const auto mixturePenalty = conditions.fourStrokePiston && conditions.equivalenceRatio < 1.0
+        ? unsourcedMixturePenalty(1.0)
+            * (1.0 + 29.0 * std::pow(1.0 - std::max(0.0, conditions.equivalenceRatio), 2.4))
+        : unsourcedMixturePenalty(conditions.equivalenceRatio);
     const auto residualPenalty = 1.0 + std::clamp(conditions.burnedGasFraction, 0.0, 0.9)
         * calibration.residualDilutionSensitivity;
     return std::clamp(calibration.baseIgnitionDelaySeconds

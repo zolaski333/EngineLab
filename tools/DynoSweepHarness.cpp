@@ -103,13 +103,14 @@ std::optional<double> fixedLambda;
 // --map-kpa: the pedal its integral controller moves, carried from point to
 // point as the sweep's warm start is; each engine starts a third open.
 double heldThrottle = 0.35;
-constexpr std::array<std::string_view, 30> energyColumnNames {
+constexpr std::array<std::string_view, 34> energyColumnNames {
     "engine", "mode", "target_rpm", "actual_rpm", "throttle", "map_kpa", "lambda",
     "compression_ratio", "power_kw", "bsfc_g_kwh", "fuel_kw", "completeness",
     "flame_efficiency", "eta_gross_metered", "eta_gross_burnt", "eta_net_metered",
     "eta_brake", "fuel_air_ceiling", "fuel_air_ceiling_burnt", "share_brake", "share_friction", "share_pumping",
     "share_wall", "share_wall_sealed", "share_exhaust", "share_unburnt", "share_sum",
     "exhaust_fuel_share", "diluent_at_spark", "advance_deg",
+    "spark_to_ignition_deg", "spark_to_ca10_deg", "ca10_to_ca90_deg", "ca50_atdc_deg",
 };
 constexpr std::array<std::string_view, 40> dynoColumnNames {
     "engine", "cylinders", "target_rpm", "actual_rpm", "torque_nm",
@@ -192,7 +193,22 @@ struct EnergyWindow final {
     double diluentAtSpark {};
     double exhaustFuelMgPerSecond {};
     double throttle {};
+    /** The flame's angles from the commanded spark, last completed cycle,
+     *  over the cylinders and frames that had one (Heywood 9.2.3: spark to
+     *  10 % is the flame-development angle, 10 to 90 % the rapid burn). */
+    double sparkToIgnitionDeg {};
+    double sparkToBurn10Deg {};
+    double sparkToBurn50Deg {};
+    double burn10To90Deg {};
+    double burnAngleSamples {};
 };
+
+/** Forward crank angle from `from` to `to` within one cycle; NaN if either
+ *  phase is missing (-1). */
+[[nodiscard]] double forwardCycleDegrees(double from, double to, double cycleDegrees) noexcept {
+    if (from < 0.0 || to < 0.0) return std::numeric_limits<double>::quiet_NaN();
+    return std::fmod(to - from + 2.0 * cycleDegrees, cycleDegrees);
+}
 
 void captureLedger(EnergyWindow& window, const enginelab::EngineState& state, double sign) noexcept {
     window.seconds += sign * state.simulationTimeSeconds;
@@ -409,6 +425,24 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             const auto count = std::max<double>(1.0, static_cast<double>(frame.state.cylinderStateCount));
             energy.flameEfficiency += efficiency / count;
             energy.diluentAtSpark += diluent / count;
+            const auto cycleDegrees = config.cycle == enginelab::EngineCycle::twoStroke ? 360.0
+                : config.cycle == enginelab::EngineCycle::rotary ? 1'080.0 : 720.0;
+            for (std::size_t c = 0; c < frame.state.cylinderStateCount; ++c) {
+                const auto& cylinder = frame.state.cylinderStates[c];
+                const auto spark = cylinder.commandedSparkPhaseLastCycle;
+                const auto toIgnition = forwardCycleDegrees(spark, cylinder.completedIgnitionPhaseLastCycle, cycleDegrees);
+                const auto to10 = forwardCycleDegrees(spark, cylinder.burn10PhaseLastCycle, cycleDegrees);
+                const auto to50 = forwardCycleDegrees(spark, cylinder.burn50PhaseLastCycle, cycleDegrees);
+                const auto to90 = forwardCycleDegrees(spark, cylinder.burn90PhaseLastCycle, cycleDegrees);
+                if (!std::isfinite(toIgnition) || !std::isfinite(to10) || !std::isfinite(to50)
+                        || !std::isfinite(to90) || !(toIgnition <= to10 && to10 <= to50 && to50 <= to90))
+                    continue;
+                energy.sparkToIgnitionDeg += toIgnition;
+                energy.sparkToBurn10Deg += to10;
+                energy.sparkToBurn50Deg += to50;
+                energy.burn10To90Deg += to90 - to10;
+                energy.burnAngleSamples += 1.0;
+            }
             energy.exhaustFuelMgPerSecond += frame.state.exhaustFuelInMgPerSecond;
             energy.throttle += frame.state.throttle;
             for (std::size_t cycleIndex = 0; cycleIndex < frame.completedBrakeCycleSampleCount; ++cycleIndex) {
@@ -605,6 +639,12 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
         captureLedger(energy, simulator.state(), 1.0);
         energy.flameEfficiency /= d;
         energy.diluentAtSpark /= d;
+        const auto burnSamples = energy.burnAngleSamples > 0.0
+            ? energy.burnAngleSamples : std::numeric_limits<double>::quiet_NaN();
+        energy.sparkToIgnitionDeg /= burnSamples;
+        energy.sparkToBurn10Deg /= burnSamples;
+        energy.sparkToBurn50Deg /= burnSamples;
+        energy.burn10To90Deg /= burnSamples;
         energy.exhaustFuelMgPerSecond /= d;
         energy.throttle /= d;
         energy.brakePowerW = brakeDurationForEnergy > 0.0 ? brakeWorkJoules / brakeDurationForEnergy : 0.0;
@@ -720,7 +760,10 @@ void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
            << ',' << shareUnburnt
            << ',' << shareBrake + shareFriction + sharePumping + shareWall + shareExhaust + shareUnburnt
            << ',' << perFuel(window.exhaustFuelMgPerSecond * 1.0e-6 * lhvJPerKg)
-           << ',' << window.diluentAtSpark << ',' << sample.advanceDegrees << '\n' << std::flush;
+           << ',' << window.diluentAtSpark << ',' << sample.advanceDegrees
+           << ',' << window.sparkToIgnitionDeg << ',' << window.sparkToBurn10Deg
+           << ',' << window.burn10To90Deg << ',' << window.sparkToBurn50Deg - sample.advanceDegrees
+           << '\n' << std::flush;
 }
 
 struct SweepSummary final {

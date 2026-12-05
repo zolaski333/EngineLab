@@ -1939,6 +1939,13 @@ struct CylinderState final {
     std::uint32_t completedIgnitionEventsLastCycle { 0 };
     double commandedSparkPhaseLastCycle { -1.0 };
     double completedIgnitionPhaseLastCycle { -1.0 };
+    /** Where the flame's burned fraction crossed 10, 50 and 90 % in the
+     *  last completed cycle (cycle phase; -1 when it did not). With the
+     *  commanded spark phase above they give the flame-development angle
+     *  (spark to 10 %, Heywood 9.2.3) and the rapid-burning angle. */
+    double burn10PhaseLastCycle { -1.0 };
+    double burn50PhaseLastCycle { -1.0 };
+    double burn90PhaseLastCycle { -1.0 };
     /** True only after this cylinder has produced a fuelled charge observation
      * in the current observation epoch. Fuel cut and spark cut invalidate the
      * epoch; the numeric AFR is then retained only as last-known telemetry. */

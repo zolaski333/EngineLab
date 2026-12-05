@@ -853,6 +853,29 @@ int main() {
         const auto leanSpeed = enginelab::FlamePhysicsModel::laminarFlameSpeedMps(fuel, 0.55, 650.0, 101'325.0);
         require(hotSpeed > coldSpeed && leanSpeed < hotSpeed,
                 "Metghalchi-Keck flame speed must respond to temperature and mixture strength");
+        {
+            // Quader, SAE 741055, fig. 19: a four-stroke's delay at phi 0.75
+            // is ~2.08 times its value at 1.0 (the older term gave 1.31).
+            // Rich of 1.0, and for a two-stroke, the term is unchanged.
+            const enginelab::CombustionCalibrationConfig calibration;
+            const auto delayAt = [&](double phi, bool fourStroke) {
+                enginelab::FlameConditions conditions;
+                conditions.temperatureK = 700.0;
+                conditions.equivalenceRatio = phi;
+                conditions.fourStrokePiston = fourStroke;
+                return enginelab::FlamePhysicsModel::ignitionDelaySeconds(calibration, conditions);
+            };
+            const auto leanRatio = delayAt(0.75, true) / delayAt(1.0, true);
+            const auto unsourced = [](double phi) {
+                return 1.0 + std::pow(std::abs(phi - 1.05), 1.35) * 1.8;
+            };
+            require(leanRatio > 1.95 && leanRatio < 2.15
+                        && std::abs(delayAt(1.1, true) / delayAt(1.0, true)
+                            - unsourced(1.1) / unsourced(1.0)) < 1.0e-12
+                        && std::abs(delayAt(0.75, false) / delayAt(1.0, false)
+                            - unsourced(0.75) / unsourced(1.0)) < 1.0e-12,
+                    "a four-stroke's lean ignition delay must follow Quader's fig. 19");
+        }
         enginelab::FlameConditions cleanConditions { 0.086, 0.000055, 650.0, 500'000.0,
                                                       1.05, 0.0, 0.0, 0.5 };
         auto dilutedConditions = cleanConditions;

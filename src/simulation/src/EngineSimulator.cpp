@@ -3631,6 +3631,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 completedIgnitionEventsThisCycle_[cylinderIndex] = 0;
                 commandedSparkPhaseThisCycle_[cylinderIndex] = -1.0;
                 completedIgnitionPhaseThisCycle_[cylinderIndex] = -1.0;
+                for (std::size_t mark = 0; mark < 3; ++mark) {
+                    burnFractionPhaseLastCycle_[mark][cylinderIndex] =
+                        burnFractionPhaseThisCycle_[mark][cylinderIndex];
+                    burnFractionPhaseThisCycle_[mark][cylinderIndex] = -1.0;
+                }
                 // A schedule deliberately SURVIVES this boundary. It used to be
                 // discarded here so a prevented event could not leak into the
                 // next cycle, but the cycle boundary is not the end of a spark
@@ -4823,6 +4828,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     flameEvents_[cylinderIndex], config_.fuelProperties,
                     flameConditions, combustionDt);
                 const auto burnAdvance = flameStep.burnedFractionAdvance;
+                if (burnAdvance > 0.0) {
+                    constexpr std::array<double, 3> burnMarks { 0.10, 0.50, 0.90 };
+                    const auto burnedBefore = flameStep.burnedFraction - burnAdvance;
+                    for (std::size_t mark = 0; mark < burnMarks.size(); ++mark)
+                        if (burnedBefore < burnMarks[mark]
+                                && flameStep.burnedFraction >= burnMarks[mark])
+                            burnFractionPhaseThisCycle_[mark][cylinderIndex] = cyclePhase;
+                }
                 const auto pulse = phaseTravel > 1.0e-6
                     ? std::clamp(burnAdvance / phaseTravel * 90.0,
                                  0.0, 3.5)
@@ -7573,6 +7586,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 commandedSparkPhaseLastCycle_[index];
             cylinderState.completedIgnitionPhaseLastCycle =
                 completedIgnitionPhaseLastCycle_[index];
+            cylinderState.burn10PhaseLastCycle = burnFractionPhaseLastCycle_[0][index];
+            cylinderState.burn50PhaseLastCycle = burnFractionPhaseLastCycle_[1][index];
+            cylinderState.burn90PhaseLastCycle = burnFractionPhaseLastCycle_[2][index];
         };
         // Each index writes its own published state only, so any order gives
         // the same bits; the two-stroke pass's sub-steps publish there too.
@@ -8421,6 +8437,10 @@ void EngineSimulator::reset() noexcept {
     commandedSparkPhaseLastCycle_.fill(-1.0);
     completedIgnitionPhaseThisCycle_.fill(-1.0);
     completedIgnitionPhaseLastCycle_.fill(-1.0);
+    for (std::size_t mark = 0; mark < 3; ++mark) {
+        burnFractionPhaseThisCycle_[mark].fill(-1.0);
+        burnFractionPhaseLastCycle_[mark].fill(-1.0);
+    }
     eventEvaluationAngleDegrees_ = state_.crankAngleDegrees;
     eventEvaluationTimeSeconds_ = state_.simulationTimeSeconds;
     indicatedWorkThisCycleJoules_ = 0.0;
