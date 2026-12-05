@@ -59,6 +59,17 @@ trims what is left. The engine designer measures it for every spark-ignition
 design when it is built; `EngineLabKnockLimitCalibration --filter <engine>
 [--verify]` measures a catalogue engine and prints the curve.
 
+Nothing moves the spark with the mixture: a cell leaned out keeps its
+advance, and a lean flame needs more of it (best torque moves 5-15 deg
+earlier from lambda 1.0 to 1.4 here; Quader, SAE 760760, figs. 15-16). The
+knock-limit curve was measured at the map's own AFR and at the boost the
+design had then, and above that pressure it holds the whole map. A boosted
+engine run lean on such a map burns late: a saved 2.0 turbo at lambda 1.4
+and 3.5 bar, 10 deg BTDC, read 215-312 g/kWh, and 196-215 at 2,000-6,000
+rpm with the spark it could take (journal 2026-12-05). The curve is measured
+only when the designer builds the engine, so a boost or an AFR changed
+afterwards is not in it; the lean cells need their advance raised by hand.
+
 Launch control (`limits.launch_rpm`, off by default) moves the limiter's cut
 down to that speed while the vehicle stands in gear (under 5 km/h) with the
 throttle past half, so a launch takes up the clutch from there; it lets go

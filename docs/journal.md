@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-05 — The RC8's lean BSFC is its spark map and its turbine, not the combustion (S19)
+
+- Owner's RC8 (`DynoSweepHarness --saved-engine --saved-ecu --energy-balance`, main 7ddf8b9): its own map (lambda 0.905) 230-305 g/kWh, heavy knock on 100 % of cycles at 4,000-7,000 (knock control off). `--lambda 1.4`, 3.5 bar: 215-312 g/kWh, completeness 0.96-0.97 (no misfire, no partial burn), CA50 24-32 deg ATDC: every boosted cell sparks at 10 deg BTDC, where the knock-limit curve (measured at build at 196-198 kPa; the boost is now 354) holds it.
+- Spark sweeps on a scratch copy without the curve (`--advance-offset` 0-20): lambda 1.4 at its best knock-free spark (+5 to +15 deg, CA50 15-22 ATDC) 196 / 207 / 211 / 215 / 215 g/kWh at 2,000-6,000 rpm, the ~212 of 610 hp on the 95 kg/h fuel-flow limit. 8,000-9,000 stays 250-282: pumping 5-7 % of the fuel (exhaust 450-550 kPa against 352, the turbo at 1.30-1.33 x its design speed: the owner's turbine, full boost at 4,500) and friction 4-5 %; more spark knocks. An intercooler (0.7, scratch) moves the knock but not that: pumping 9-11 %, 253-282 g/kWh at +25 deg.
+- Against Quader SAE 760760 fig. 14 (CFR, CR 8.3, MBT): ISFC at phi 0.7 about 0.96 x phi 1.0's, rising a few % only at the lean limit. The model, indicated at the best spark, lambda 1.4 over 1.0: K20A WOT 0.950-0.957, K20A at 60 kPa 0.948-0.972, RC8 at 100 kPa 0.948-0.972. MBT moves +5 to +15 deg from 1.0 to 1.4 (Quader figs. 15-16: about +15-20 on the slower CFR). Heywood 9.4.3: lean, the MBT line needs more advance; partial burns come first from a retarded spark.
+- No term responsible: nothing changed. Automatic spark calibration is refused; the map, the knock-limit curve and the turbine are the owner's. The lean misfire knee (lambda 1.60, no CR term, where Quader 741055 moves the limit phi 0.82 -> 0.69 for CR 6 -> 10) is not reached at 1.4 and stays (EJ25 tip-in untouched).
+- Not measured: the real engine's map, turbo or BSFC point (212 g/kWh is a derived figure); sound, idles, real time, ctest (no code changed). Boosted sweeps with +10 deg or more do not start below 5,000-6,000 rpm (the harness's free-rev start): those rows are not results.
+
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
 - Instrument: `--energy-balance` gains spark-to-ignition, spark-to-10 %, 10-90 % and CA50 (main CSV md5-identical, K20A and RC8 saved-ECU). Delay itself 0.05-0.23 ms, 1-4 crank steps. Spark to 10 % at full load: K20A 14.5-20.4 deg (2,000-8,000), 2JZ 13.5-17.8, EJ25 8.3-12.2, CP4 13.6-21.5, RC8 12-18; part load near 0.54 atm 16-24 deg. Heywood fig. 9-17's engine (0.54 atm): 18-29 deg at 750-3,000 rpm, ~N^(1/3); the model's ~N^0.25, all of its speed rise from the delay (x0: K20A flat at 14.7 deg).

@@ -106,6 +106,15 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   -1.0..+3.4 % (K20A, 2JZ), part load to 5,000 rpm -4.8..+1.6 % /
   -0.7..+6.0 % (the 2JZ's CA50 sits 22-27 deg ATDC). Nor does Quader explain
   the RC8's lean BSFC: his lean delay is LONGER than the model's was.
+  The RC8's lean BSFC as a combustion gap at all (journal 2026-12-05,
+  S19): at lambda 1.4 and 3.5 bar its own map sparks at 10 deg BTDC
+  (215-312 g/kWh, CA50 24-32 ATDC); at the best knock-free spark it reads
+  196-215 g/kWh at 2,000-6,000 rpm, and what is left at 8,000-9,000 is
+  pumping through the owner's turbine (5-7 % of the fuel) and friction.
+  The model's lean ISFC gain at MBT, lambda 1.4 over 1.0 (0.95-0.97, K20A
+  and RC8), is Quader SAE 760760 fig. 14's (about 0.96 at phi 0.7); no
+  misfire or partial burn at 1.4 (completeness 0.96-0.97), so the lean
+  misfire knee is not involved either.
 - **Knock** (journal 2026-10-13, -22): end gas at the MEAN temperature, or at
   constant cv (1,000-1,200 K); proportional or integral control; Kalghatgi's
   octane index (boost gains 1-3 octane); an ECU boost cut on knock (I5 363
