@@ -642,6 +642,8 @@ void applySymmetricFade(Clip& clip, double seconds) {
  *  defaults are what the application plays. */
 struct RenderOptions final {
     bool valveTurbulenceNoise { false };
+    /** Each turbocharger jet in its own gas (owner's note N13). */
+    bool turboJetOwnMedia { false };
     /** Loaded on every exhaust path. Empty = free field: no catalogue engine
      *  authors an impulse response. */
     std::filesystem::path impulseResponse;
@@ -672,6 +674,7 @@ Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
         &audioConfiguration->exhaustAcousticSamples());
     auto& renderer = *rendererPtr;
     renderer.setValveTurbulenceNoiseEnabled(options.valveTurbulenceNoise);
+    renderer.setTurboJetOwnMediaEnabled(options.turboJetOwnMedia);
     if (!options.impulseResponse.empty()) {
         const auto paths = std::min<std::size_t>(
             std::max<std::size_t>(config.exhaustPaths.size(), 1U),
@@ -817,6 +820,7 @@ int main(int argc, char** argv) {
     // so the output stage is the only factor.
     std::string stageEngine;
     std::string valveNoiseEngine;
+    std::string turboJetMediaEngine;
     std::string irEngine;
     std::filesystem::path irFile;
     const auto splitList = [](const std::string& list) {
@@ -850,6 +854,7 @@ int main(int argc, char** argv) {
         }
         else if (a == "--output-stage" && i + 1 < argc) stageEngine = argv[++i];
         else if (a == "--valve-noise" && i + 1 < argc) valveNoiseEngine = argv[++i];
+        else if (a == "--turbo-jet-media" && i + 1 < argc) turboJetMediaEngine = argv[++i];
         else if (a == "--impulse-response" && i + 2 < argc) {
             irEngine = argv[++i];
             irFile = argv[++i];
@@ -872,6 +877,9 @@ int main(int argc, char** argv) {
                 << "  --valve-noise <substring>\n"
                 << "      blind A/B between one engine as played and the same engine\n"
                 << "      with the valve turbulence noise (two renders)\n"
+                << "  --turbo-jet-media <substring>\n"
+                << "      blind A/B between one turbo engine as played and the same\n"
+                << "      engine with each turbocharger jet in its own gas (two renders)\n"
                 << "  --impulse-response <substring> <file>\n"
                 << "      blind A/B between one engine in free field (as played) and\n"
                 << "      the same engine with <file> on every exhaust path\n"
@@ -902,16 +910,17 @@ int main(int argc, char** argv) {
     const auto variantMode = !comparedEngines.empty();
     const auto stageMode = !stageEngine.empty();
     const auto valveNoiseMode = !valveNoiseEngine.empty();
+    const auto turboJetMediaMode = !turboJetMediaEngine.empty();
     const auto irMode = !irEngine.empty();
     // One engine against itself with one factor switched.
-    const auto selfMode = stageMode || valveNoiseMode || irMode;
+    const auto selfMode = stageMode || valveNoiseMode || turboJetMediaMode || irMode;
     // Both sides come out of the simulator: no recording to pair.
     const auto pairedMode = variantMode || selfMode;
     if (selfMode && (static_cast<int>(stageMode) + static_cast<int>(valveNoiseMode)
-                         + static_cast<int>(irMode) > 1
+                         + static_cast<int>(turboJetMediaMode) + static_cast<int>(irMode) > 1
                      || variantMode || !requestedEngines.empty() || !manifestPath.empty()
                      || !refs.empty() || requireReferences)) {
-        std::cerr << "--output-stage, --valve-noise and --impulse-response pair one"
+        std::cerr << "--output-stage, --valve-noise, --turbo-jet-media and --impulse-response pair one"
                      " engine with itself; they take no other engine or reference"
                      " option, and only one of them at a time.\n";
         return 1;
@@ -997,7 +1006,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> wanted { "2JZ", "LS3", "Hayabusa" };
     if (variantMode) wanted = comparedEngines;
     else if (selfMode)
-        wanted = { stageMode ? stageEngine : valveNoiseMode ? valveNoiseEngine : irEngine };
+        wanted = { stageMode ? stageEngine : valveNoiseMode ? valveNoiseEngine
+                   : turboJetMediaMode ? turboJetMediaEngine : irEngine };
     else if (!requestedEngines.empty()) wanted = requestedEngines;
     struct Selected { std::string label; const EngineConfig* config; };
     std::vector<Selected> selected;
@@ -1189,6 +1199,7 @@ int main(int argc, char** argv) {
         { "mode", variantMode ? "variant"
                   : stageMode ? "output-stage"
                   : valveNoiseMode ? "valve-noise"
+                  : turboJetMediaMode ? "turbo-jet-media"
                   : irMode ? "impulse-response" : "reference" },
         { "target_lufs", targetLufs },
         { "peak_ceiling", peakCeiling },
@@ -1216,6 +1227,14 @@ int main(int argc, char** argv) {
         key["valve_turbulence_noise"] = {
             { "class", "ValveTurbulenceNoise" },
             { "applies_to", "subject side only; the control is a second render as played" },
+        };
+    }
+    if (turboJetMediaMode) {
+        key["engine"] = selected[0].config->name;
+        key["turbo_jet_media"] = {
+            { "switch", "RealtimeEngineAudio::setTurboJetOwnMediaEnabled" },
+            { "applies_to", "subject side only: each turbocharger jet in its own gas; the control"
+                            " is a second render as played (the intake runners' mean gas)" },
         };
     }
     if (irMode) {
@@ -1264,6 +1283,7 @@ int main(int argc, char** argv) {
         // run, or an idle and a rev clip could disagree about the engine's state.
         RenderOptions subjectOptions;
         subjectOptions.valveTurbulenceNoise = valveNoiseMode;
+        subjectOptions.turboJetOwnMedia = turboJetMediaMode;
         if (irMode) subjectOptions.impulseResponse = irFile;
         auto fullClip = renderTrajectory(*renderCase.subject, sampleRate, timing,
                                          subjectOptions);
@@ -1275,7 +1295,7 @@ int main(int argc, char** argv) {
         if (stageMode) {
             controlFullClip = fullClip;
             applyOutputStage(fullClip, outputStageDriveDb);
-        } else if (valveNoiseMode || irMode) {
+        } else if (valveNoiseMode || turboJetMediaMode || irMode) {
             // A second render of the same engine as the application plays it.
             controlFullClip = renderTrajectory(*renderCase.subject, sampleRate, timing);
         } else if (renderCase.controlEngine != nullptr) {

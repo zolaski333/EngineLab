@@ -369,6 +369,17 @@ public:
             forcedInductionAcoustics_
                 ->setBroadbandPowerNormalisationEnabled(enabled);
     }
+    /** Each turbocharger jet (inducer, turbine, wastegate, blow-off valve) in
+     *  its own gas instead of the intake runners' mean density and speed of
+     *  sound (owner's note N13; ForcedInductionAcoustics::jetMediaFor). Off
+     *  by default: a sound change that waits on the owner's A/B (journal
+     *  2026-12-05). Any thread; read once per block. */
+    void setTurboJetOwnMediaEnabled(bool enabled) noexcept {
+        turboJetOwnMedia_.store(enabled, std::memory_order_relaxed);
+    }
+    [[nodiscard]] bool turboJetOwnMediaEnabled() const noexcept {
+        return turboJetOwnMedia_.load(std::memory_order_relaxed);
+    }
     [[nodiscard]] bool forcedInductionBroadbandPowerNormalisationEnabled()
         const noexcept {
         return forcedInductionAcoustics_
@@ -630,6 +641,7 @@ private:
     ReactionCrackSynthesiser::Coefficients reactionCrackCoefficients_ {};
     std::uint32_t reactionCrackSeedCounter_ { 0 };
     std::atomic<bool> reactionCrackEnabled_ { true };
+    std::atomic<bool> turboJetOwnMedia_ { false };
     double reactionSourceCouplingHz_ { 0.0 };
     std::array<Voice, 96> voices_ {};
     std::array<PendingEvent, 512> pendingEvents_ {};

@@ -3156,6 +3156,46 @@ int main() {
                     && std::abs(open.turbineKgPerSecond
                         + open.wastegateKgPerSecond - 0.12) < 1.0e-12,
                 "open turbine/wastegate flow split must follow area and conserve mass");
+
+        // Owner's note N13: each jet in its own gas, off by default. Off, a
+        // jet medium handed in changes nothing; on, the turbine's jet takes
+        // the hot, thin gas at the turbine outlet and grows louder.
+        {
+            const auto media = enginelab::ForcedInductionAcoustics::jetMediaFor(broadbandConfig,
+                101.325, 20.0, 1.8, 850.0, 110.0, 12'000.0, 0.08, 0.0);
+            require(std::abs(media.compressorInlet.densityKgPerM3 - 1.204F) < 0.01F
+                        && std::abs(media.compressorInlet.soundSpeedMps - 343.2F) < 0.5F,
+                    "the inducer's jet forms in ambient air");
+            require(media.compressorOutlet.densityKgPerM3 > 1.5F
+                        && media.compressorOutlet.soundSpeedMps > 343.2F,
+                    "the blow-off valve's jet forms in the compressed, heated charge");
+            require(media.turbineOutlet.densityKgPerM3 < 0.45F
+                        && media.turbineOutlet.soundSpeedMps > 520.0F
+                        && media.wastegateOutlet.soundSpeedMps > media.turbineOutlet.soundSpeedMps,
+                    "the turbine's jet forms in hot exhaust, the wastegate's hotter still");
+            const auto render = [&](bool own, bool withMedia) {
+                auto turbineOnly = broadbandConfig;
+                turbineOnly.compressorInducerDiameterMm = 0.0;
+                enginelab::ForcedInductionAcoustics jets(turbineOnly);
+                require(jets.prepare(48'000.0), "the turbine-jet fixture must prepare");
+                require(!jets.ownJetMediaEnabled(), "a jet takes the runners' mean gas by default");
+                jets.setOwnJetMediaEnabled(own);
+                auto input = broadbandInput;
+                input.densityKgPerM3 = 1.9F;
+                input.soundSpeedMps = 360.0F;
+                if (withMedia) input.jetMedia = media;
+                double energy = 0.0;
+                for (int sample = 0; sample < 8'192; ++sample) {
+                    const auto output = jets.process(input);
+                    energy += static_cast<double>(output) * output;
+                }
+                return std::sqrt(energy / 8'192.0);
+            };
+            const auto mean = render(false, false);
+            require(render(false, true) == mean, "off, a jet medium handed in changes nothing");
+            require(render(true, true) > 10.0 * mean,
+                    "on, the turbine's jet in its own hot gas is more than 20 dB louder");
+        }
     }
 
     {

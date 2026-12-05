@@ -1124,6 +1124,18 @@ void RealtimeEngineAudio::renderSynthesis(
         .turbinePowerWatts.load(std::memory_order_relaxed));
     const auto blowOffMassFlow = std::max(0.0F, realtimeState_
         .blowOffMassFlowKgPerSecond.load(std::memory_order_relaxed));
+    // Owner's note N13: each turbocharger jet in its own gas, behind its
+    // switch (off: every jet takes the intake runners' mean, below).
+    const auto turboJetOwnMedia = forcedInductionAcoustics_ != nullptr
+        && turboJetOwnMedia_.load(std::memory_order_relaxed);
+    ForcedInductionAcoustics::JetMedia turboJetMedia {};
+    if (turboJetOwnMedia)
+        turboJetMedia = forcedInductionAcoustics_->jetMediaFor(ambientPressureKpa,
+            realtimeState_.ambientTemperatureC.load(std::memory_order_relaxed), boostRatio,
+            realtimeState_.turbineInletTemperatureC.load(std::memory_order_relaxed),
+            realtimeState_.turbineOutletPressureKpa.load(std::memory_order_relaxed),
+            turbinePowerWatts, std::max(0.0F, exhaustFlowGramsPerSecond * 0.001F), wastegateOpening);
+    if (forcedInductionAcoustics_) forcedInductionAcoustics_->setOwnJetMediaEnabled(turboJetOwnMedia);
     // Only paths that were allocated in prepare() have state to drive. The
     // runtime publishes the same count this was sized from, so clamping here is
     // a guard against a mismatched producer, not a routine narrowing.
@@ -2072,7 +2084,7 @@ void RealtimeEngineAudio::renderSynthesis(
             // frozen engine (audit A2-02). A paused shaft drives nothing, so
             // the source's own telemetry smoothing rings it down.
             const auto running = publishedTimeScale > 0.01F ? 1.0F : 0.0F;
-            const ForcedInductionAcoustics::Input input {
+            ForcedInductionAcoustics::Input input {
                 .shaftSpeedRpm = running * fiShaftRpm,
                 .correctedAirFlowKgPerSecond = running * correctedAirFlow,
                 .pressureRatio = boostRatio,
@@ -2086,6 +2098,7 @@ void RealtimeEngineAudio::renderSynthesis(
                 .soundSpeedMps = soundSpeed,
                 .acousticTimeScale = acousticTimeScale
             };
+            if (turboJetOwnMedia) input.jetMedia = turboJetMedia;
             const auto forcedInductionPressurePa =
                 forcedInductionAcoustics_->process(input);
             blockPeakObservedForcedInductionPressurePa = std::max(

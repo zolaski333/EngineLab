@@ -13,11 +13,13 @@
 //    compiled graph and reports the reverberation time of the physical chain.
 
 #include <enginelab/audio/AcousticMonitorCalibration.hpp>
+#include <enginelab/audio/ForcedInductionAcoustics.hpp>
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
+#include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/simulation/EngineSimulator.hpp>
 
@@ -40,6 +42,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -68,6 +71,10 @@ bool enableMufflerFlowNoise = false;
 bool enableStructuralBankTopologyParticipation = true;
 // Same-binary null for the broadband FI filter-power correction.
 bool enableForcedInductionBroadbandPowerNormalisation = true;
+// Owner's note N13: each turbocharger jet in its own gas (off in production).
+bool enableTurboJetOwnMedia = false;
+// Prints each jet's own gas against the runners' mean over 1.6-2.4 s.
+bool reportTurboJetMedia = false;
 bool retainRenderedAudioForComparison = false;
 // Offline oracle only. Large engines are not expected to meet realtime when the
 // complete nonlinear network is advanced on every mechanical substep.
@@ -584,8 +591,17 @@ Metrics renderEngine(const EngineConfig& baseConfig, const WavData& ir,
         enableStructuralBankTopologyParticipation);
     renderer.setForcedInductionBroadbandPowerNormalisationEnabled(
         enableForcedInductionBroadbandPowerNormalisation);
+    renderer.setTurboJetOwnMediaEnabled(enableTurboJetOwnMedia);
     if (!ir.samples.empty()) renderer.setImpulseResponse(ir.samples, ir.sampleRate, 0);
     renderer.prepare(audioRate, samplesPerStep);
+    // --turbo-jet-media: means over 1.6-2.4 s of the runners' gas (what every
+    // jet takes today) and of each jet's own, with the flows through them.
+    struct MediaSums final {
+        double frames {};
+        double runnerRho {}, runnerC {}, runnerSamples {};
+        std::array<double, 4> rho {}, c {}, flow {};
+        double boost {}, turbineInletC {}, turbineOutletKpa {}, wastegate {};
+    } media;
     // Let the convolver's background IR load settle before rendering.
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
@@ -685,8 +701,48 @@ Metrics renderEngine(const EngineConfig& baseConfig, const WavData& ir,
             frame.firingEvents[i].timeSeconds = realtimeSeconds + fraction * dt;
             if (!eventQueue.tryPush(frame.firingEvents[i])) ++droppedEvents;
         }
+        const auto mediaWindow = reportTurboJetMedia && t >= 1.6 && t < 2.4
+            && config.forcedInduction.enabled
+            && config.forcedInduction.type == ForcedInductionType::turbocharger;
+        if (mediaWindow) {
+            const auto& state = frame.state;
+            const auto own = ForcedInductionAcoustics::jetMediaFor(config.forcedInduction,
+                config.ambientPressureKpa, config.ambientTemperatureC, state.boostPressureRatio,
+                state.turbineInletTemperatureC, state.turbineOutletPressureKpa,
+                state.turbinePowerKw * 1'000.0, state.exhaustFlowGramsPerSecond * 0.001,
+                state.wastegateOpening);
+            const std::array<const ForcedInductionAcoustics::Medium*, 4> each {
+                &own.compressorInlet, &own.compressorOutlet, &own.turbineOutlet, &own.wastegateOutlet };
+            const auto split = partitionTurboExhaustFlow(config.forcedInduction,
+                std::max(0.0, state.exhaustFlowGramsPerSecond * 0.001), state.wastegateOpening);
+            const std::array<double, 4> flows {
+                std::max(0.0, state.airFlowGramsPerSecond * 0.001),
+                std::max(0.0, state.blowOffMassFlowKgPerSecond),
+                split.turbineKgPerSecond, split.wastegateKgPerSecond };
+            for (std::size_t jet = 0; jet < 4; ++jet) {
+                media.rho[jet] += each[jet]->densityKgPerM3;
+                media.c[jet] += each[jet]->soundSpeedMps;
+                media.flow[jet] += flows[jet];
+            }
+            media.boost += state.boostPressureRatio;
+            media.turbineInletC += state.turbineInletTemperatureC;
+            media.turbineOutletKpa += state.turbineOutletPressureKpa;
+            media.wastegate += state.wastegateOpening;
+            media.frames += 1.0;
+        }
         CylinderPressureSample ps;
         while (simulator.tryPopCylinderPressureSample(ps)) {
+            if (mediaWindow) {
+                for (std::size_t index = 0; index < std::min<std::size_t>(ps.cylinderCount,
+                         ps.intakeRunnerDensityKgPerM3.size()); ++index) {
+                    const auto rho = ps.intakeRunnerDensityKgPerM3[index];
+                    const auto c = ps.intakeRunnerSpeedOfSoundMps[index];
+                    if (!(std::isfinite(rho) && rho > 0.0F && std::isfinite(c) && c > 0.0F)) continue;
+                    media.runnerRho += rho;
+                    media.runnerC += c;
+                    media.runnerSamples += 1.0;
+                }
+            }
             const auto count = std::min(ps.cylinderCount,
                 ps.exhaustMassFlowKgPerSecond.size());
             for (std::size_t index = 0; index < count; ++index) {
@@ -757,6 +813,47 @@ Metrics renderEngine(const EngineConfig& baseConfig, const WavData& ir,
             }
         }
         realtimeSeconds += dt;
+    }
+    if (reportTurboJetMedia && media.frames > 0.0 && media.runnerSamples > 0.0) {
+        // Each jet's level with its own gas against the runners' mean, at the
+        // window's mean flow (ForcedInductionAcoustics's U^8 law with its Mach
+        // cap and spherical radiation; the coefficient cancels).
+        const auto& turbo = config.forcedInduction;
+        const auto circle = [](double diameterMm) {
+            return std::numbers::pi * 0.25 * diameterMm * diameterMm * 1.0e-6;
+        };
+        const auto exducer = circle(turbo.turbineExducerDiameterMm);
+        const std::array<double, 4> areas {
+            circle(turbo.compressorInducerDiameterMm),
+            std::max(0.0, turbo.blowOffValveFlowAreaMm2) * 1.0e-6,
+            exducer > 0.0 ? (turbo.turbineFlowAreaMm2 > 0.0 ? turbo.turbineFlowAreaMm2 * 1.0e-6 : exducer) : 0.0,
+            std::max(0.0, turbo.wastegateFlowAreaMm2) * 1.0e-6 };
+        const auto level = [](double flow, double area, double rho, double c) {
+            if (!(flow > 0.0) || !(area > 0.0)) return -std::numeric_limits<double>::infinity();
+            const auto u = std::min(flow / (rho * area), c);
+            return 10.0 * std::log10(rho * area * std::pow(u, 8.0) / std::pow(c, 5.0) * rho * c);
+        };
+        const auto rhoMean = media.runnerRho / media.runnerSamples;
+        const auto cMean = media.runnerC / media.runnerSamples;
+        constexpr std::array<const char*, 4> names { "inducer", "blow_off", "turbine", "wastegate" };
+        std::cout << std::fixed << std::setprecision(3) << "  turbo_jet_media " << config.name
+                  << ": runners rho=" << rhoMean << " c=" << cMean
+                  << " boost=" << media.boost / media.frames
+                  << " turbine_in_C=" << media.turbineInletC / media.frames
+                  << " turbine_out_kPa=" << media.turbineOutletKpa / media.frames
+                  << " wastegate=" << media.wastegate / media.frames << '\n';
+        for (std::size_t jet = 0; jet < 4; ++jet) {
+            const auto rho = media.rho[jet] / media.frames;
+            const auto c = media.c[jet] / media.frames;
+            const auto flow = media.flow[jet] / media.frames;
+            const auto own = level(flow, areas[jet], rho, c);
+            const auto mean = level(flow, areas[jet], rhoMean, cMean);
+            std::cout << "    " << std::left << std::setw(10) << names[jet] << std::right
+                      << " rho=" << rho << " (x" << rho / rhoMean << ") c=" << c
+                      << " (x" << c / cMean << ") flow=" << flow << " kg/s"
+                      << " level_change_dB=" << (std::isfinite(own) && std::isfinite(mean) ? own - mean : 0.0)
+                      << " strouhal_centre_x=" << (rho > 0.0 ? rhoMean / rho : 0.0) << '\n';
+        }
     }
 
     Metrics m;
@@ -1751,6 +1848,7 @@ int main(int argc, char** argv) {
     std::string exhaustJetComparisonFilter;
     std::string structuralBankComparisonFilter;
     std::string forcedInductionPowerComparisonFilter;
+    std::string turboJetMediaFilter;
     std::string couplingComparisonFilter;
     std::string junctionComparisonFilter;
     std::optional<std::size_t> intakeWorkers;
@@ -1774,6 +1872,8 @@ int main(int argc, char** argv) {
             exhaustJetComparisonFilter = argv[++i];
         else if (a == "--structural-bank-comparison" && i + 1 < argc)
             structuralBankComparisonFilter = argv[++i];
+        else if (a == "--turbo-jet-media" && i + 1 < argc)
+            turboJetMediaFilter = argv[++i];
         else if (a == "--forced-induction-power-comparison" && i + 1 < argc)
             forcedInductionPowerComparisonFilter = argv[++i];
         else if (a == "--coupling-comparison" && i + 1 < argc)
@@ -1808,6 +1908,51 @@ int main(int argc, char** argv) {
                   << " samples @ " << ir.sampleRate << " Hz)\n";
     else
         std::cout << "WARNING: could not load IR at " << irPath.string() << " (using renderer fallback)\n";
+
+    if (!turboJetMediaFilter.empty()) {
+        // Owner's note N13: every turbocharged catalogue engine the
+        // comma-separated substrings select, its jets in the runners' mean
+        // gas (off, production) then each in its own (on), on the boosted
+        // hold with a lift (blow-off) and on the full-throttle run into the
+        // limiter (wastegate open), stems written for octave bands.
+        const auto catalog = loadEngineCatalog(
+            std::filesystem::path(ENGINELAB_CATALOG_ROOT));
+        std::vector<std::string> keys;
+        for (std::size_t start = 0; start <= turboJetMediaFilter.size();) {
+            const auto end = std::min(turboJetMediaFilter.find(',', start), turboJetMediaFilter.size());
+            if (end > start) keys.push_back(turboJetMediaFilter.substr(start, end - start));
+            start = end + 1;
+        }
+        writeDiagnosticStems = true;
+        reportTurboJetMedia = true;
+        auto rendered = 0;
+        for (const auto& entry : catalog.entries) {
+            const auto& turbo = entry.config.forcedInduction;
+            if (!turbo.enabled || turbo.type != ForcedInductionType::turbocharger) continue;
+            if (std::none_of(keys.begin(), keys.end(), [&entry](const auto& key) {
+                    return entry.config.name.find(key) != std::string::npos; }))
+                continue;
+            for (const auto* scenario : { "hold-lift", "wot-limiter" }) {
+                const auto limiter = std::string_view(scenario) == "wot-limiter";
+                for (const auto own : { false, true }) {
+                    std::cout << "\n--- turbo jet media " << (own ? "own" : "mean") << ", "
+                              << scenario << " ---\n";
+                    enableTurboJetOwnMedia = own;
+                    const auto metrics = renderEngine(entry.config, ir,
+                        outDir / scenario / (own ? "own" : "mean"), 4.0, true,
+                        false, limiter, !limiter);
+                    if (!metrics.left.scan.finite || !metrics.right.scan.finite
+                        || !metrics.forcedInductionAcousticsActive) {
+                        std::cerr << "FAIL: " << entry.config.name << " did not render its turbo\n";
+                        return 1;
+                    }
+                }
+            }
+            ++rendered;
+        }
+        enableTurboJetOwnMedia = false;
+        return rendered > 0 ? 0 : 2;
+    }
 
     if (!stemFilter.empty()) {
         const auto catalog = loadEngineCatalog(
