@@ -92,6 +92,15 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **Turbochargers of different sizes on one engine.** With two or more
+  turbochargers, the turbo inspector sets each unit's size against the
+  others (`unit_sizes` in the engine file): a smaller unit has less flow
+  and smaller wheels, spins faster and spools sooner. All sizes 1 (the
+  default) run as before.
+- **A radial turbine's flow, as an option.** `turbine_nozzle_and_rotor`
+  (the turbo inspector's "Radial turbine flow") passes the turbine's gas
+  through a nozzle ring and a rotor in series (Watson & Janota): the same
+  flow once choked, up to 12 % less at low pressure ratios. Off by default.
 - **Boost creep is named.** A wastegate too small for its exhaust flow lets
   the boost run past its target while wide open (a 900 mm2 gate held 4.5
   for a 3.0 target on a heavily boosted six). The engine panel's limits
