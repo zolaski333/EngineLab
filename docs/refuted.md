@@ -91,6 +91,18 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   its maker; journal 2026-11-14). As S_L^(2/3) on the turbulent part (Hires
   et al., SAE 780232) it holds full load; kept with four idles given more
   air and the built-in engines 12 mm2 a litre (journal 2026-11-27).
+  The spark ignition delay's level (0.35 ms at 700 K, 1 atm) and its
+  temperature and pressure exponents as a petrol-efficiency lever, or to be
+  replaced from the literature (journal 2026-12-05): no source gives a dead
+  time to transplant (Heywood 9.2.3 counts none; his eq. 9.51 has no
+  constant; Keck's laminar-to-turbulent time, ~2 ms here, is a kernel
+  model, not a delay; Quader's level is a quiescent CFR's); the model's
+  spark-to-10 % (13-22 deg at full load) sits at or under fig. 9-17's
+  engine; and the delay acts as a spark offset on the authored maps (x0 is
+  ~2 deg of advance): x0 / x2 moves full-load BSFC -1.8..+1.3 % /
+  -1.0..+3.4 % (K20A, 2JZ), part load to 5,000 rpm -4.8..+1.6 % /
+  -0.7..+6.0 % (the 2JZ's CA50 sits 22-27 deg ATDC). Nor does Quader explain
+  the RC8's lean BSFC: his lean delay is LONGER than the model's was.
 - **Knock** (journal 2026-10-13, -22): end gas at the MEAN temperature, or at
   constant cv (1,000-1,200 K); proportional or integral control; Kalghatgi's
   octane index (boost gains 1-3 octane); an ECU boost cut on knock (I5 363
