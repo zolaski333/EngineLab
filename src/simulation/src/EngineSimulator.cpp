@@ -150,6 +150,29 @@ struct ScavengedPortState final {
     };
 }
 
+/** The window's mixed fraction: the front race (`scavengeMixedFraction`), or,
+ * when the engine carries a measured scavenging curve, the share that gives
+ * the exhaust port Blair's purity (`mixedFractionOnCurve`) at the cylinder's
+ * scavenging efficiency by volume. With one temperature and one pressure,
+ * volume is moles: SE_v = 1 - zone moles / cylinder moles. Without a curve
+ * this is `scavengeMixedFraction` itself. */
+[[nodiscard]] double windowMixedFraction(const TwoStrokeConfig& ports,
+    const TwoStrokeScavengeState& state, const ScavengeResidualZone* zone,
+    const GasCell& cell) noexcept {
+    if (!ports.scavengeCurve.enabled || zone == nullptr || !state.open)
+        return scavengeMixedFraction(state);
+    const auto zoneMoles = zone->oxygenKg / GasCell::oxygenMolarMassKg
+        + zone->inertKg / GasCell::inertMolarMassKg
+        + zone->fuelKg / cell.configuredFuelMolarMassKg()
+        + zone->burnedKg / cell.configuredBurnedGasMolarMassKg();
+    const auto cellMoles = cell.mixture().totalMoles();
+    if (!(zoneMoles > 0.0) || !(cellMoles > 0.0)) return 1.0;
+    const auto cellKg = residualZoneFromCell(cell).massKg();
+    return mixedFractionOnCurve(ports.scavengeCurve,
+        1.0 - std::min(1.0, zoneMoles / cellMoles),
+        zone->massKg() / zoneMoles, cellKg / cellMoles);
+}
+
 /** Hold the zone within what the cylinder holds (`holdResidualZoneWithin`). */
 void clampResidualZoneToCell(ScavengeResidualZone& zone, const GasCell& cell) noexcept {
     holdResidualZoneWithin(zone, residualZoneFromCell(cell));
@@ -6243,7 +6266,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 exhaustValveAreaM2[index] * exhaustValveDischargeCoefficient[index] * subDt;
             const auto scavengedPort = scavengedNetworkStateForGasCell(
                 cylinderGas_[index],
-                scavengeMixedFraction(scavengeStates_[index]),
+                windowMixedFraction(config_.twoStroke, scavengeStates_[index],
+                    scavengeResidualZoneTracked_[index]
+                        ? &scavengeResidualZones_[index] : nullptr,
+                    cylinderGas_[index]),
                 scavengeResidualZoneTracked_[index]
                     ? &scavengeResidualZones_[index] : nullptr,
                 maximumPortOutflowKg(cylinderGas_[index],
@@ -6751,7 +6777,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             instantaneousBoundaries[portIndex] = {
                 cylinderPorts[portIndex].cylinderId,
                 scavengedNetworkStateForGasCell(cylinderGas_[index],
-                    scavengeMixedFraction(scavengeStates_[index]),
+                    windowMixedFraction(config_.twoStroke, scavengeStates_[index],
+                        scavengeResidualZoneTracked_[index]
+                            ? &scavengeResidualZones_[index] : nullptr,
+                        cylinderGas_[index]),
                     scavengeResidualZoneTracked_[index]
                         ? &scavengeResidualZones_[index] : nullptr,
                     maximumPortOutflowKg(cylinderGas_[index],

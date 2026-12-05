@@ -951,6 +951,13 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
                 << YAML::Key << "diameter_mm" << YAML::Value << config.twoStroke.inletTractDiameterMm
                 << YAML::Key << "slide_from_reed_mm" << YAML::Value << config.twoStroke.inletTractSlideFromReedMm
                 << YAML::EndMap;
+        // Only a measured scavenging curve: a front-race file is unchanged.
+        if (config.twoStroke.scavengeCurve.enabled)
+            out << YAML::Key << "scavenge_curve" << YAML::Value << YAML::BeginMap
+                << YAML::Key << "k0" << YAML::Value << config.twoStroke.scavengeCurve.k0
+                << YAML::Key << "k1" << YAML::Value << config.twoStroke.scavengeCurve.k1
+                << YAML::Key << "k2" << YAML::Value << config.twoStroke.scavengeCurve.k2
+                << YAML::EndMap;
         // Only authored windows: a file with one rectangle per port is unchanged.
         const auto emitWindows = [&out](const char* key, const std::vector<TwoStrokePortWindow>& windows) {
             if (windows.empty()) return;
@@ -1153,6 +1160,13 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
                 config.twoStroke.inletTractLengthMm = node["length_mm"].as<double>(config.twoStroke.inletTractLengthMm);
                 config.twoStroke.inletTractDiameterMm = node["diameter_mm"].as<double>(config.twoStroke.inletTractDiameterMm);
                 config.twoStroke.inletTractSlideFromReedMm = node["slide_from_reed_mm"].as<double>(config.twoStroke.inletTractSlideFromReedMm);
+            }
+            if (const auto node = ports["scavenge_curve"]) {
+                auto& curve = config.twoStroke.scavengeCurve;
+                curve.enabled = true;
+                curve.k0 = node["k0"].as<double>(curve.k0);
+                curve.k1 = node["k1"].as<double>(curve.k1);
+                curve.k2 = node["k2"].as<double>(curve.k2);
             }
             const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
                 const auto list = ports[key];

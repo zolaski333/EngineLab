@@ -50,7 +50,10 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   first a frame-rate alias: `DynoSweepHarness --frame-hz` moves it. A
   multi-cylinder two-stroke below N x its single is not an aggregation error
   until its pipes are checked identical (a V3's -4 to -6 % was its three
-  different pipes, journal 2026-11-25).
+  different pipes, journal 2026-11-25). The X30's deficit as the scavenging
+  law, its port timing or its carburettor (Blair's racer reproduced within
+  3 % at high precision; the X30's modelled silencer halves it, journal
+  2026-12-05); Blair's YAM14 curve as a power gain at DR ~1 (<= 1.5 %).
 - **Intake**: four inertance formulations (unstable or out of phase); the charge
   bias as the MUSCL limiter, the finite plenum, wall heat or valve linearisation
   (it was the valve nozzle boundary, Courant-dependent); front-loaded or

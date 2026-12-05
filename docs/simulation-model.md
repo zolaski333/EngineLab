@@ -368,7 +368,20 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   cylinder (the zone has no temperature of its own); backflow into the
   transfers leaves at the mean composition; the share between displacement
   and mixing comes from the front race above, an approximation with no
-  measured coefficient (Blair's SE-SR curves are not used). A loop length of
+  measured coefficient. **Measured curve, off by default**:
+  `two_stroke.scavenge_curve: { k0, k1, k2 }` replaces the front race by a
+  cylinder's measured isothermal curve, `ln(1 - SE_v) = k0 + k1 SR_v + k2
+  SR_v^2` (Blair 1996, Sec. 3.3.1-3.3.3, Eqs. 3.3.3 and 3.3.12; his Fig. 3.16
+  gives the constants of the cylinders he tested). While the transfers are
+  open the port is offered the share of the residual zone that makes its
+  outflow carry the curve's exhaust purity, `1 + (k1 + 2 k2 SR_v) exp(...)`,
+  at the scavenge ratio the curve puts at the cylinder's own SE_v (volume is
+  moles at one temperature and pressure: `SE_v = 1 - zone / cylinder` in
+  moles); a purity above the cylinder's own is held at mixing
+  (`mixedFractionOnCurve`). On a constant-volume cylinder it traces YAM14 and
+  SCRE within 5e-3 above SR 1.5 (2e-2 below, where Blair's fits pass above
+  perfect displacement). Blair applies his two-zone, two-temperature version
+  (Sec. 3.3.2-3.3.3, `Ctemp`); the cylinder here has one temperature. A loop length of
   zero gives the perfectly mixed cylinder (the share is zero), and a
   four-stroke never opens a window, so its exhaust boundary is bit-for-bit
   unchanged (2JZ and LS3 sweeps, `IntakeDuctBench` checksums).

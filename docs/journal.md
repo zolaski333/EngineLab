@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-05 — Two-stroke against Blair (1996): his racer reproduced, the X30's deficit is its modelled silencer
+
+- New reference engine `tests/reference-data/blair-125-racer/` (Blair Sec. 5.5.2, pipe A2), unsourced values as the X30's. Production: 18.9 kW at 12,000 against 26.0 measured (-27 %), DR 0.93/1.14; `engineering` 23.7 (-9 %); `high-precision` 25.3 (-3 %), DR 0.99, TE 0.80/0.71, CE 0.79/0.81; 11,000 rpm -19 %, 9,000 +17 %.
+- Probe 100 mm from the port, 11,740, high-precision, pressure ratio sim/measured (Fig. 5.32): blowdown 1.31@107 / 1.97@112, suction 0.59@169 / 0.40@178, plugging 1.79@251 / 2.00@247. Phasing right, blowdown low.
+- X30, production, one racer factor each at 12,000 (5.0 kW, DR 0.32): pipe A2 13.1 kW (DR 0.75); A2's header-to-belly ahead of the X30's tail 5.8; exhaust port 81 deg/40 mm 4.2; 38 mm carburettor 5.3. The X30's silencer (0.84 L, restriction 0.10) replaced by 132 mm of 21 mm pipe: 10.0 kW (peak 5.6 -> 12.0); also outlet Cd 1.0: 10.2. The racer with the X30's pipe: 4.2 kW (-84 %).
+- Verdict: the X30 deficit is the Type 2 exit as modelled (a series silencer chamber; the real one is a perforated reverse cone inside a can, KA p. 32), not the scavenging model; with it open the rest is the production mesh (racer: -27 % vs -3 %).
+- Scavenging: Blair's measured curve added off by default (`two_stroke.scavenge_curve`); YAM14 on the racer moves power <= 1.5 %; on the X30 (DR 0.3) -30 %, where the front race sits near displacement. Catalogue sweeps byte-identical (RD350, 2JZ, X30 vs main's binary).
+- Exhaust window Cd (Blair A2.4-A2.7: outflow 0.6-0.97): racer 0.62 / 0.85 at production -28 / -25 % against -27 %; 0.85 at high precision 26.9 kW (+6 %), the blowdown peak 1.34 (from 1.31): the low peak is not the Cd. Blair's Cda is reduced with his own boundary theory (App. A2.3): not replayable as is.
+- Real time, `--free-run`, interleaved, round 0 dropped, min of 3: X30 front race 1.717, YAM14 1.729, control RD350 1.827. Not measured: the racer's 8,800 point (valve position unknown). VS build green; full ctest 131/131 (1,949 s, alone).
+
 ## 2026-12-04 — The message thread since the Test cell: two font costs in JUCE's text path
 
 - Measure: `scripts/ui-message-thread.ps1` (new) reads the message thread's cycles from outside the app (the bench's own column moves in 15.6 ms ticks); dyno scene at 1440 x 860, 20 s; builds interleaved, round 0 dropped, min of rounds 1-3; ~2 % between rounds of one build. Runs whose window did not paint (bench median 0) dropped: 4 of 88.

@@ -1100,6 +1100,13 @@ void applyCrankOffsets(EngineConfig& config) {
             assignIfPresent(node, "diameter_mm", config.twoStroke.inletTractDiameterMm);
             assignIfPresent(node, "slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm);
         }
+        if (const auto node = ports["scavenge_curve"]) {
+            auto& curve = config.twoStroke.scavengeCurve;
+            curve.enabled = true;
+            assignIfPresent(node, "k0", curve.k0);
+            assignIfPresent(node, "k1", curve.k1);
+            assignIfPresent(node, "k2", curve.k2);
+        }
         const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
             const auto list = ports[key];
             if (!list) return;

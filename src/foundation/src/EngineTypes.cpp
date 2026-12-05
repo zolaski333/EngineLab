@@ -942,6 +942,15 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
                    "the crankcase compression ratio 1.1-2.5, the scavenging loop 0.5-4 x bore "
                    "(0: a perfectly mixed cylinder)";
         if (const auto* windowError = twoStrokePortWindowsError(config)) return windowError;
+        // A curve must rise over the rig's range, SR_v 0-3: K1 < 0 and the
+        // slope K1 + 2 K2 SR_v still negative at 3 (GPBDEF, the one fitted
+        // curve with K2 > 0, turns at 3.05).
+        if (ports.scavengeCurve.enabled
+                && (!inRange(ports.scavengeCurve.k0, -0.5, 0.5) || !inRange(ports.scavengeCurve.k1, -4.0, -0.1)
+                    || !inRange(ports.scavengeCurve.k2, -2.0, 2.0)
+                    || !(ports.scavengeCurve.k1 + 6.0 * ports.scavengeCurve.k2 < 0.0)))
+            return "A two-stroke scavenging curve ln(1 - SE) = k0 + k1 SR + k2 SR^2 needs k0 -0.5 to 0.5, "
+                   "k1 -4 to -0.1, k2 -2 to 2, and must rise up to SR 3 (k1 + 6 k2 < 0)";
         if (ports.powerValveClosedExhaustPortOpenDegrees != 0.0
                 && (!inRange(ports.powerValveClosedExhaustPortOpenDegrees, ports.exhaustPortOpenDegrees + 1.0,
                         ports.transferPortOpenDegrees - 4.0)
