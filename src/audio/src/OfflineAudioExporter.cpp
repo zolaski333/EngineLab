@@ -3,6 +3,8 @@
 #include "ExportFiles.hpp"
 #include "OfflineRenderChain.hpp"
 
+#include <enginelab/ecu/SimpleEcuModel.hpp>
+
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <nlohmann/json.hpp>
 
@@ -438,8 +440,23 @@ const char* offlineWaveFormatName(
     return "unknown";
 }
 
+OfflineExportSpeeds offlineExportSpeeds(
+    const EngineConfig& engine,
+    const calibration::CalibrationSnapshot* calibration) noexcept {
+    const auto authoredLimit = std::clamp(engine.ignition.revLimitRpm,
+        calibration::ecuLimits::minimumRevLimitRpm,
+        calibration::ecuLimits::maximumRevLimitRpm);
+    if (calibration == nullptr)
+        return { std::max(calibration::ecuLimits::minimumIdleTargetRpm, engine.idleRpm),
+                 authoredLimit, false };
+    const auto limit = activeRevLimitRpm(engine, *calibration);
+    return { activeIdleTargetRpm(engine, *calibration), limit,
+             std::abs(limit - authoredLimit) >= 0.5 };
+}
+
 OfflineAudioScenario makeDefaultOfflineAudioScenario(
-    const EngineConfig& engine) {
+    const EngineConfig& engine,
+    const calibration::CalibrationSnapshot* calibration) {
     // Crank and idle are UNGOVERNED with a shut throttle, so the engine's own
     // ECU idle control starts it and holds it.
     //
@@ -457,9 +474,20 @@ OfflineAudioScenario makeDefaultOfflineAudioScenario(
     // is what the after-start flare needs to decay; at 3.5 s the same engines
     // still read 1.12-1.38x, and the residual is a real post-start flare rather
     // than an error.
-    const auto idleRpm = std::max(300.0, engine.idleRpm);
-    const auto limiterTarget = engine.redlineRpm * 1.03;
-    const auto overrunStart = engine.redlineRpm * 0.90;
+    //
+    // The idle and the limiter are the ECU's, as the running engine holds
+    // them: an idle target or a limiter moved in the ECU page is what the
+    // export runs to (owner's note N03: it used to take the configured idle
+    // and 3 % over the redline whatever the tune). An untuned limiter keeps
+    // 3 % over the redline: no catalogue engine authors its limiter there
+    // (2JZ 7,000 against 7,416; CP2 10,500 against 10,300), so following it
+    // changes every default export, a sound change left to the owner's A/B
+    // (journal 2026-12-05). The overrun never starts above the limiter.
+    const auto speeds = offlineExportSpeeds(engine, calibration);
+    const auto idleRpm = std::max(300.0, speeds.idleRpm);
+    const auto limiterTarget = speeds.revLimitTuned
+        ? speeds.revLimitRpm : engine.redlineRpm * 1.03;
+    const auto overrunStart = std::min(engine.redlineRpm * 0.90, limiterTarget);
     return {
         "showcase",
         {

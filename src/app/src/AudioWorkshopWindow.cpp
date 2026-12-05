@@ -1141,7 +1141,7 @@ private:
         const std::filesystem::path& parentDirectory) {
         auto runningCalibration = refreshRunningEngine();
         OfflineAudioScenario scenario =
-            makeDefaultOfflineAudioScenario(engine_);
+            makeDefaultOfflineAudioScenario(engine_, runningCalibration.get());
         if (!scenarioPath_.empty()) {
             std::string error;
             if (!loadOfflineAudioScenario(

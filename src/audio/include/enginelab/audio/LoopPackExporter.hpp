@@ -93,10 +93,14 @@ struct LoopPackResult final {
     bool oggWritten { false };
 };
 
-/** The speeds a pack holds for `engine` with these settings. */
+/** The speeds a pack holds for `engine` with these settings, from the ECU's
+ *  idle target in `calibration` (the configuration's idle when null) to
+ *  just under the redline and the rev limit, or under a limiter the user
+ *  moved in the ECU page, above or below the redline. */
 [[nodiscard]] std::vector<double> loopPackPoints(
     const EngineConfig& engine, double stepRpm,
-    double lowestRpm = 0.0, double highestRpm = 0.0);
+    double lowestRpm = 0.0, double highestRpm = 0.0,
+    const calibration::CalibrationSnapshot* calibration = nullptr);
 
 /** Firings per 720 crank degrees (see LoopPackResult). */
 [[nodiscard]] std::uint32_t equivalentFourStrokeCylinders(

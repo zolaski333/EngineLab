@@ -2,6 +2,8 @@
 // and off load, each loop spans whole engine cycles and runs seamlessly from
 // its last sample into its first, and one gain serves the whole pack.
 #include <enginelab/audio/LoopPackExporter.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -17,6 +19,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -101,6 +105,31 @@ int main() {
                                                     engine->ignition.revLimitRpm) + 1.0e-9
             && defaultPoints.back() > defaultPoints[defaultPoints.size() - 2],
         "the default top point stays under the redline and the rev limit");
+    {
+        // The pack runs from the ECU's idle target to under its limiter, as
+        // the running engine holds them (owner's note N03).
+        namespace calibration = enginelab::calibration;
+        calibration::CalibrationStore store;
+        require(store.publish(calibration::makeDefaultEcuCalibration(*engine)).published,
+            "the K20's default tables publish");
+        require(enginelab::loopPackPoints(*engine, 500.0, 0.0, 0.0, store.snapshot().get())
+                    == defaultPoints,
+            "the default tables give the untuned points");
+        for (const auto limit : { 7'000.0, 9'500.0 }) {
+            auto draft = calibration::makeDraft(*store.snapshot());
+            for (const auto& [key, rpm] : { std::pair { calibration::keys::revLimit, limit },
+                                            std::pair { calibration::keys::idleTarget, 1'150.0 } }) {
+                auto entry = *draft.find(key);
+                std::get<calibration::ScalarCalibration>(entry).value = rpm;
+                draft.set(std::move(entry));
+            }
+            require(store.publish(draft).published, "a tuned limiter and idle target publish");
+            const auto tuned = enginelab::loopPackPoints(*engine, 500.0, 0.0, 0.0, store.snapshot().get());
+            require(tuned.front() == 1'150.0, "the pack starts at the idle target tuned in the ECU");
+            require(std::abs(tuned.back() - 0.95 * limit) < 1.0e-9,
+                "the pack ends under the limiter tuned in the ECU, above or below the redline");
+        }
+    }
     require(enginelab::equivalentFourStrokeCylinders(*engine) == 4,
         "a four-cylinder four-stroke declares four cylinders");
     {

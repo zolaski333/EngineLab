@@ -1,4 +1,6 @@
 #include <enginelab/audio/OfflineAudioExporter.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 
 #include <nlohmann/json.hpp>
@@ -15,6 +17,8 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -180,6 +184,51 @@ int main() {
         }
     }
     require(engine != nullptr, "K20 fixture is present in catalog");
+
+    {
+        // The showcase runs to the ECU's idle target and rev limiter, the
+        // ones the running engine holds (owner's note N03): it took the
+        // configured idle and 3 % over the redline whatever the tune.
+        namespace calibration = enginelab::calibration;
+        const auto stage = [](const enginelab::OfflineAudioScenario& showcase,
+                              std::string_view name) {
+            for (const auto& candidate : showcase.stages)
+                if (candidate.name == name) return candidate;
+            require(false, "the showcase has every stage");
+            return enginelab::OfflineAudioStage {};
+        };
+        const auto untuned = enginelab::makeDefaultOfflineAudioScenario(*engine);
+        require(stage(untuned, "limiter").targetRpmStart == engine->redlineRpm * 1.03
+                    && stage(untuned, "rev_up").targetRpmStart == engine->idleRpm
+                    && stage(untuned, "overrun").targetRpmEnd == engine->idleRpm,
+            "untuned, the showcase keeps its historical idle and limiter");
+        calibration::CalibrationStore store;
+        require(store.publish(calibration::makeDefaultEcuCalibration(*engine)).published,
+            "the K20's default tables publish");
+        const auto defaults = enginelab::makeDefaultOfflineAudioScenario(*engine, store.snapshot().get());
+        for (std::size_t index = 0; index < untuned.stages.size(); ++index)
+            require(defaults.stages[index].targetRpmStart == untuned.stages[index].targetRpmStart
+                        && defaults.stages[index].targetRpmEnd == untuned.stages[index].targetRpmEnd,
+                "the default tables give the untuned showcase");
+        auto draft = calibration::makeDraft(*store.snapshot());
+        for (const auto& [key, rpm] : { std::pair { calibration::keys::revLimit, 7'900.0 },
+                                        std::pair { calibration::keys::idleTarget, 1'150.0 } }) {
+            auto entry = *draft.find(key);
+            std::get<calibration::ScalarCalibration>(entry).value = rpm;
+            draft.set(std::move(entry));
+        }
+        require(store.publish(draft).published, "a tuned limiter and idle target publish");
+        const auto tuned = enginelab::makeDefaultOfflineAudioScenario(*engine, store.snapshot().get());
+        require(stage(tuned, "rev_up").targetRpmEnd == 7'900.0
+                    && stage(tuned, "limiter").targetRpmStart == 7'900.0
+                    && stage(tuned, "limiter").targetRpmEnd == 7'900.0,
+            "the showcase runs to the limiter tuned in the ECU");
+        require(stage(tuned, "rev_up").targetRpmStart == 1'150.0
+                    && stage(tuned, "overrun").targetRpmEnd == 1'150.0,
+            "the showcase idles at the idle target tuned in the ECU");
+        require(stage(tuned, "overrun").targetRpmStart <= 7'900.0,
+            "the overrun never starts above the limiter");
+    }
 
     const auto scenarioFile = temporary.path() / "roundtrip.json";
     auto scenario = shortScenario();
