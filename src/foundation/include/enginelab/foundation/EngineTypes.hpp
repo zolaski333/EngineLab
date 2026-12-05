@@ -9,6 +9,7 @@
 #include <array>
 
 #include <enginelab/foundation/ReedValve.hpp>
+#include <enginelab/foundation/TwoStrokeScavenging.hpp>
 
 namespace enginelab {
 inline constexpr std::uint32_t minimumSupportedEngineSchemaVersion { 1 };
@@ -1489,6 +1490,12 @@ struct TwoStrokeConfig final {
      *  cylinder the simulator had before the model existed. See
      *  `TwoStrokeScavenging.hpp` for what the length buys. */
     double scavengeLoopLengthRatio { 1.8 };
+    /** A measured scavenging curve in place of the loop race above (Blair
+     *  1996, Eq. 3.3.3 and Fig. 3.16; `TwoStrokeScavenging.hpp`): the exhaust
+     *  port's purity follows the cylinder's own SE-SR curve from the
+     *  single-cycle rig. Off unless authored; the loop length then no longer
+     *  reaches the physics. */
+    ScavengeCurve scavengeCurve {};
     /** An exhaust power valve (Yamaha's YPVS and its kind): a blade or drum
      *  in the port's roof that lowers it at low speed, so the port opens later
      *  and the exhaust keeps more of the stroke, and lifts out of the way as

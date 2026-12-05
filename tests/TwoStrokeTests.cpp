@@ -192,6 +192,29 @@ void everyTwoStrokeFieldSurvivesAFile() {
                 && d.inletTractSlideFromReedMm == t.inletTractSlideFromReedMm,
             "every inlet tract field comes back as written");
     }
+    // A measured scavenging curve (Blair's YAM14, Fig. 3.16), on that tract;
+    // without one the file carries no key and the front race stays.
+    require(!t.scavengeCurve.enabled, "the front race is the default");
+    for (const auto* serializer : { static_cast<const IEngineSerializer*>(&json),
+                                    static_cast<const IEngineSerializer*>(&yaml) }) {
+        require(serializer->encode(config).find("scavenge_curve") == std::string::npos,
+            "a front-race file carries no scavenging curve");
+    }
+    t.scavengeCurve = { true, 2.9204e-2, -1.0508, -0.34226 };
+    require(!validateEngineConfig(config), "the two-stroke with a scavenging curve is valid");
+    for (const auto* serializer : { static_cast<const IEngineSerializer*>(&json),
+                                    static_cast<const IEngineSerializer*>(&yaml) }) {
+        const auto decoded = serializer->decode(serializer->encode(config));
+        require(static_cast<bool>(decoded), "the two-stroke with a scavenging curve decodes");
+        const auto& c = decoded.config->twoStroke.scavengeCurve;
+        require(c.enabled && c.k0 == t.scavengeCurve.k0 && c.k1 == t.scavengeCurve.k1
+                && c.k2 == t.scavengeCurve.k2,
+            "every scavenging curve field comes back as written");
+    }
+    t.scavengeCurve.k1 = 0.5;
+    require(static_cast<bool>(validateEngineConfig(config)),
+        "a curve that does not fall with the scavenge ratio is refused");
+    t.scavengeCurve = {};
 
     auto derived = catalogueTwoStroke();
     derived.twoStroke.exhaustPortWidthMm = 0.0;
@@ -453,6 +476,15 @@ void theScavengingLoopIsASwitch() {
         "the twin runs on either setting");
     require(loopedHeld.torqueNm < 1.15 * 40.2,
         "a loop-scavenged cylinder still does not beat the maker's figure");
+
+    // Blair's measured curve (YAM14, Fig. 3.16) in place of the front race.
+    auto curved = looped;
+    curved.twoStroke.scavengeCurve = { true, 2.9204e-2, -1.0508, -0.34226 };
+    const auto curvedHeld = heldFullLoad(curved, 8'000.0);
+    std::cout << "RD350LC-like at 8,000 rpm: YAM14 curve " << curvedHeld.torqueNm << " N.m\n";
+    require(std::abs(curvedHeld.torqueNm - loopedHeld.torqueNm) > 1.0e-6
+            && curvedHeld.torqueNm > 0.0,
+        "a measured scavenging curve actually reaches the cylinder, and the twin runs on it");
 }
 
 /** From bottom dead centre to the transfers' closing the cylinder's pressure
@@ -990,6 +1022,120 @@ void theResidualZoneGivesTheClassicalLaws() {
     return worst;
 }
 
+// Blair's measured curves (Design and Simulation of Two-Stroke Engines, 1996,
+// Fig. 3.16) replayed on his own rig: a constant-volume, isothermal, isobaric
+// cylinder full of residual through which air flows, so volume is moles and
+// SR_v is the air's moles over the cylinder's. Read the way his simulation
+// reads it (Sec. 3.3.4: SR_v from the present SE_v, Eq. 3.3.3 inverted, then
+// the exit purity of Eq. 3.3.12), the zone must trace the curve itself,
+// shifted by the SR_v at which the curve's SE_v is zero (K0 is not).
+[[nodiscard]] double scavengeConstantVolumeOnCurve(
+    const ScavengeCurve& curve, double finalScavengeRatio, int steps,
+    double* worstNitrogenError = nullptr) {
+    constexpr double mO2 = 0.032, mN2 = 0.028;
+    constexpr double mBurned = (8 * 0.044 + 9 * 0.018) / 17.0;
+    constexpr double inertPerOxygen = 0.79 / 0.21;
+    constexpr double oxygenPerBurned = 12.5 / 17.0;
+    double o2 = 0.0, n2 = inertPerOxygen * oxygenPerBurned, burned = 1.0;
+    const auto startMoles = o2 + n2 + burned;
+    ScavengeResidualZone zone { 0.0, n2 * mN2, 0.0, burned * mBurned };
+    const auto zoneMoles = [&] {
+        return zone.oxygenKg / mO2 + zone.inertKg / mN2 + zone.burnedKg / mBurned;
+    };
+    const auto airMolesPerStep = finalScavengeRatio * startMoles / steps;
+    auto worst = 0.0;
+    for (auto step = 0; step < steps; ++step) {
+        o2 += 0.21 * airMolesPerStep;
+        n2 += 0.79 * airMolesPerStep;
+        const auto moles = o2 + n2 + burned;
+        const auto massKg = o2 * mO2 + n2 * mN2 + burned * mBurned;
+        const auto se = 1.0 - zoneMoles() / moles;
+        const auto mixed = mixedFractionOnCurve(curve, se,
+            zone.massKg() / zoneMoles(), massKg / moles);
+        // The same moles out as came in (constant volume, pressure and
+        // temperature), at the composition the port is shown.
+        const ScavengeOutflowDensities mean {
+            o2 * mO2 / massKg, n2 * mN2 / massKg, 0.0, burned * mBurned / massKg };
+        const auto share = residualOutflowShare(mixed, zone.massKg(), massKg,
+            airMolesPerStep * massKg / moles);
+        const auto leaving = scavengedOutflowFractions(mean, zone, share);
+        const auto leavingMolarMass = 1.0
+            / (leaving.oxygen / mO2 + leaving.inert / mN2 + leaving.burned / mBurned);
+        const auto outKg = airMolesPerStep * leavingMolarMass;
+        o2 -= leaving.oxygen * outKg / mO2;
+        n2 -= leaving.inert * outKg / mN2;
+        burned -= leaving.burned * outKg / mBurned;
+        drawResidualZoneThroughExhaust(zone, outKg, share, massKg);
+        worst = std::max(worst,
+            std::abs(n2 / (inertPerOxygen * (o2 + oxygenPerBurned * burned)) - 1.0));
+    }
+    if (worstNitrogenError != nullptr) *worstNitrogenError = worst;
+    return 1.0 - zoneMoles() / (o2 + n2 + burned);
+}
+
+void blairsScavengingCurveIsTraced() {
+    const ScavengeCurve yam14 { true, 2.9204e-2, -1.0508, -0.34226 };
+    const ScavengeCurve scre { true, 1.6182e-2, -1.1682, -0.28773 };
+    const ScavengeCurve gpbdef { true, 8.0384e-2, -1.7861, 0.29291 };
+    const auto law = [](const ScavengeCurve& c, double sr) {
+        return 1.0 - std::exp(c.k0 + c.k1 * sr + c.k2 * sr * sr);
+    };
+    // The inverse is the curve's own: SE -> SR -> SE.
+    for (const auto& curve : { yam14, scre, gpbdef }) {
+        for (const auto sr : { 0.3, 0.8, 1.4, 2.2 }) {
+            const auto back = scavengeRatioOnCurve(curve, law(curve, sr));
+            require(std::abs(back - sr) < 1.0e-9, "SR_v from SE_v inverts Eq. 3.3.3");
+        }
+    }
+    // Eq. 3.3.12 is 1 - dSE/dSR: a finite difference of the curve agrees.
+    for (const auto sr : { 0.4, 1.0, 1.6 }) {
+        const auto h = 1.0e-6;
+        const auto slope = (law(yam14, sr + h) - law(yam14, sr - h)) / (2.0 * h);
+        require(std::abs(exhaustPortPurityOnCurve(yam14, sr) - (1.0 - slope)) < 1.0e-6,
+            "the exit purity is one less the curve's slope");
+    }
+    // At low SR_v the fitted curves rise faster than perfect displacement
+    // (YAM14's slope is 1.07 at its SE_v = 0, GPBDEF's 1.79), which no
+    // cylinder can: the purity there is below zero and is held at zero, the
+    // displacement bound, so the rig trails the fit a little and rejoins it
+    // as the slope falls under one (YAM14: 0.004 at SR_v 0.25-0.5, 0.002 at
+    // 1.0, 0.001 at 1.5; SCRE 0.014, 0.008, 0.004). GPBDEF's slope stays
+    // above one to SR_v 0.4: checked within the bounds only.
+    for (const auto& [name, curve] : { std::pair { "YAM14", yam14 }, std::pair { "SCRE", scre },
+             std::pair { "GPBDEF", gpbdef } }) {
+        const auto offset = scavengeRatioOnCurve(curve, 0.0);
+        const auto traced = std::string_view(name) != "GPBDEF";
+        for (const auto sr : { 0.25, 0.5, 1.0, 1.5, 2.0 }) {
+            auto nitrogen = 0.0;
+            const auto se = scavengeConstantVolumeOnCurve(curve, sr, 20'000, &nitrogen);
+            const auto expected = law(curve, sr + offset);
+            std::cout << "  " << name << " SR_v " << sr << ": rig SE_v " << se
+                      << " (curve " << expected << ", mixing " << perfectMixingEfficiency(sr)
+                      << "), N2 error " << nitrogen << '\n';
+            require(se <= perfectDisplacementEfficiency(sr) + 1.0e-9
+                    && se >= perfectMixingEfficiency(sr) - 1.0e-9,
+                "the rig stays between displacement and mixing");
+            if (traced && sr >= 1.5)
+                require(std::abs(se - expected) < 5.0e-3, "the rig traces Blair's measured curve");
+            else if (traced)
+                require(std::abs(se - expected) < 2.0e-2, "and trails it by little where the fit outruns displacement");
+            require(nitrogen < 1.0e-9, "and keeps its element balance");
+        }
+    }
+    // A short-circuiting cylinder (YAM12: log slope -0.84 at SR_v 0) would send
+    // fresh charge out first; the zone cannot, so it is held at mixing there,
+    // then rejoins its curve once the curve's purity falls under the
+    // cylinder's (SE_v 0.684 against 0.681 at SR_v 1; mixing 0.632).
+    const ScavengeCurve yam12 { true, -1.4568e-2, -0.84285, -0.28438 };
+    require(mixedFractionOnCurve(yam12, 0.1, 0.0287, 0.0288) == 1.0,
+        "a purity above the cylinder's is held at mixing");
+    const auto se12 = scavengeConstantVolumeOnCurve(yam12, 1.0, 20'000);
+    std::cout << "  YAM12 SR_v 1: rig SE_v " << se12 << " (curve " << law(yam12, 1.0)
+              << ", mixing " << perfectMixingEfficiency(1.0) << ")\n";
+    require(se12 > perfectMixingEfficiency(1.0) + 1.0e-2 && std::abs(se12 - law(yam12, 1.0)) < 5.0e-3,
+        "YAM12 leaves mixing and rejoins its curve");
+}
+
 void theScavengedCylinderKeepsItsNitrogenBalance() {
     auto mixing = catalogueTwoStroke();
     mixing.twoStroke.scavengeLoopLengthRatio = 0.0;
@@ -1391,6 +1537,7 @@ int main(int argc, char** argv) {
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--nitrogen") {
         theResidualZoneGivesTheClassicalLaws();
+        blairsScavengingCurveIsTraced();
         theScavengedCylinderKeepsItsNitrogenBalance();
         theExpelledResidualLeavesAtTheCylindersState();
         return EXIT_SUCCESS;
@@ -1409,6 +1556,7 @@ int main(int argc, char** argv) {
     portDurationIsNotTheOpeningAngle();
     scavengingLawBracketsTheClassicalBounds();
     theResidualZoneGivesTheClassicalLaws();
+    blairsScavengingCurveIsTraced();
     theScavengedCylinderKeepsItsNitrogenBalance();
     theExpelledResidualLeavesAtTheCylindersState();
     aJetPassesItsStampedNumber();

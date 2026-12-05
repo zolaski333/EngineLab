@@ -820,6 +820,10 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         // Only an authored inlet tract: an orifice carburettor's file is unchanged.
         if (config.twoStroke.inletTractLengthMm > 0.0)
             document["engine"]["two_stroke"]["inlet_tract"] = { {"length_mm", config.twoStroke.inletTractLengthMm}, {"diameter_mm", config.twoStroke.inletTractDiameterMm}, {"slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm} };
+        // Only a measured scavenging curve: a front-race file is unchanged.
+        if (config.twoStroke.scavengeCurve.enabled)
+            document["engine"]["two_stroke"]["scavenge_curve"] = { {"k0", config.twoStroke.scavengeCurve.k0},
+                {"k1", config.twoStroke.scavengeCurve.k1}, {"k2", config.twoStroke.scavengeCurve.k2} };
         // Only authored windows: a file with one rectangle per port is unchanged.
         const auto windowsJson = [](const std::vector<TwoStrokePortWindow>& windows) {
             Json list = Json::array();
@@ -1096,6 +1100,14 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 config.twoStroke.inletTractLengthMm = node.value("length_mm", config.twoStroke.inletTractLengthMm);
                 config.twoStroke.inletTractDiameterMm = node.value("diameter_mm", config.twoStroke.inletTractDiameterMm);
                 config.twoStroke.inletTractSlideFromReedMm = node.value("slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm);
+            }
+            if (ports.contains("scavenge_curve")) {
+                const auto& node = ports.at("scavenge_curve");
+                auto& curve = config.twoStroke.scavengeCurve;
+                curve.enabled = true;
+                curve.k0 = node.value("k0", curve.k0);
+                curve.k1 = node.value("k1", curve.k1);
+                curve.k2 = node.value("k2", curve.k2);
             }
             const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
                 if (!ports.contains(key)) return;
