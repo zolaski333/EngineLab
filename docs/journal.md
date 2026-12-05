@@ -5,6 +5,17 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
+
+- Instrument: `--energy-balance` gains spark-to-ignition, spark-to-10 %, 10-90 % and CA50 (main CSV md5-identical, K20A and RC8 saved-ECU). Delay itself 0.05-0.23 ms, 1-4 crank steps. Spark to 10 % at full load: K20A 14.5-20.4 deg (2,000-8,000), 2JZ 13.5-17.8, EJ25 8.3-12.2, CP4 13.6-21.5, RC8 12-18; part load near 0.54 atm 16-24 deg. Heywood fig. 9-17's engine (0.54 atm): 18-29 deg at 750-3,000 rpm, ~N^(1/3); the model's ~N^0.25, all of its speed rise from the delay (x0: K20A flat at 14.7 deg).
+- Level refuted as a lever or a sourced replacement (`refuted.md`): no source gives a dead time (Heywood 9.2.3 counts none); x0 / x2 acts as a ~2 deg spark offset, BSFC -1.8..+1.3 / -1.0..+3.4 % at full load (K20A, 2JZ).
+- Out of the sources: the lean term. Quader SAE 741055 fig. 19 (CFR, propane, 1,200 rpm), delay over phi 1.0: 1.11 / 1.64 / 2.08 / 2.91 at phi 0.9 / 0.8 / 0.75 / 0.675; the model's 1.10 / 1.24 / 1.31 / 1.43. Changed (one factor, four-stroke pistons, phi < 1): 1 + 29 (1 - phi)^2.4, within 3 % of each point. Not followed: fig. 20's lean-limit delay constant in degrees 600-1,500 rpm (the law is a time; a second factor).
+- `--lambda` sweeps, fixed spark map: lambda 1.1 unchanged, 1.2 under one crank step; 1.5: K20A spark-to-10 % 19.0 -> 25.5 deg at 4,000, BSFC 214 -> 217 (264 -> 292 at 8,000, power -9 %); 2JZ 1.5 at 6,000 power -6 %. Not measured: MBT spark lean, which a real ECU would use.
+- Catalogue `--step 1000`: 93 of 111 rows moved (rich rows: the sweep's memory of lean warm-up cycles), 12 over 0.1 %, 2 over 0.5 % (I5 3,000 -1.06 %, Hayabusa 6,000 +1.12 %); TDI, RD350, 13B identical. Idles within 2 rpm but 2JZ 743 -> 732, I5 646 -> 652. RC8 saved-ECU 2,000 rpm WOT -27 % (the boosted free-rev start, held_rpm_stddev 46: not a result).
+- `AudioRenderHarness`: 9 of 18 catalogue renders differ from 0.3-1.3 s (K20A, 2JZ, EJ25, I5 identical), RMS within 0.03 dB, octave bands within 0.27 dB, worst 0.5 s segment +0.43 dB (CP4); EL-R5 one band 1.12 dB. A/B clips in `EngineLab-essais/ab-delai-allumage`, not listened to.
+- Real time (`--free-run`, 0.8 x redline, interleaved, min of rounds 1-4): TDI control 2.139 -> 2.159, 13B 1.398 -> 1.406, CP4 1.351 -> 1.345, 2JZ 1.472 -> 1.476.
+- `EngineLab.Core`: the new delay test fails on the old term, passes on the new. VS build green; full ctest -j 4: 131/131 in 1,678 s, alone.
+
 ## 2026-12-04 — The message thread since the Test cell: two font costs in JUCE's text path
 
 - Measure: `scripts/ui-message-thread.ps1` (new) reads the message thread's cycles from outside the app (the bench's own column moves in 15.6 ms ticks); dyno scene at 1440 x 860, 20 s; builds interleaved, round 0 dropped, min of rounds 1-3; ~2 % between rounds of one build. Runs whose window did not paint (bench median 0) dropped: 4 of 88.
