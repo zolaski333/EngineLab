@@ -146,9 +146,35 @@ void checkTheme() {
             "a lambda in interface text is drawn by the embedded Inter");
     require(mono.getTypefacePtr() != nullptr && mono.getTypefacePtr()->getName().startsWith("JetBrains"),
             "a lambda in a figure is drawn by the embedded JetBrains Mono");
+    // JUCE's text cache compares two equal fonts field by field, the fallback
+    // names character by character, at each lookup of every drawText.
+    require(std::string_view(enginelab::ui::symbolsSans).size() <= 4
+                && std::string_view(enginelab::ui::symbolsMono).size() <= 4,
+            "the fallback typeface names stay short");
     const auto plain = enginelab::ui::uiFont(14.0F).findSuitableFontForText("Torque");
     require(plain.getTypefacePtr() != nullptr && plain.getTypefacePtr()->getName().startsWith("Barlow"),
             "Latin text stays in Barlow Semi Condensed");
+
+    // The thin space grouping a figure's thousands is in neither mono font:
+    // the system's fallback draws it, from one typeface asked once (a new one
+    // at each shaping cost the message thread 3-10 ms/s), and as JUCE's own
+    // fallback to the system draws it: the same font, the same width.
+    const auto thinSpace = juce::String::charToString(static_cast<juce::juce_wchar>(0x2009));
+    const auto first = enginelab::ui::monoFont(34.0F).findSuitableFontForText(thinSpace);
+    const auto second = enginelab::ui::monoFont(34.0F).findSuitableFontForText(thinSpace);
+    require(first.getTypefacePtr() != nullptr && first.getTypefacePtr() == second.getTypefacePtr(),
+            "a figure's thin space is drawn from one system typeface, not a new one each time");
+    auto systemOnly = enginelab::ui::monoFont(34.0F);
+    systemOnly.setPreferredFallbackFamilies({ enginelab::ui::symbolsMono });
+    const auto system = systemOnly.findSuitableFontForText(thinSpace);
+    require(system.getTypefacePtr() != nullptr
+                && system.getTypefacePtr()->getName() == first.getTypefacePtr()->getName()
+                && system.getTypefacePtr()->getStyle() == first.getTypefacePtr()->getStyle(),
+            "the thin space comes from the typeface the system's fallback gives");
+    const auto speed = enginelab::ui::groupedInteger(10'500.0);
+    require(juce::GlyphArrangement::getStringWidth(enginelab::ui::monoFont(34.0F), speed)
+                == juce::GlyphArrangement::getStringWidth(systemOnly, speed),
+            "a grouped figure is as wide as with the system's own fallback");
 }
 
 // Every command the top bar of 0.13.0 offered (tests/data/ui/commands.txt,

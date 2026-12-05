@@ -1,15 +1,27 @@
 // Sampling profiler for Windows, without administrator rights.
 //
 //   EngineLabSamplingProfiler [--warmup s] [--seconds s] [--interval-ms ms]
-//                             [--top n] -- <program> [arguments...]
+//                             [--top n] [--main-thread] [--running]
+//                             -- <program> [arguments...]
 //
 // Starts the program, waits `--warmup`, then every `--interval-ms` suspends
 // each of its threads, walks its stack and resumes it. A sample counts only
 // for a thread that used CPU since the previous one, weighted by that CPU
 // time, so a parked thread costs nothing and a spinning one costs what it
 // burns. Prints the self and the inclusive share of CPU per function, and per
-// thread. The program must carry a PDB: build it in a tree whose Release flags
-// add /Zi and whose linker adds /DEBUG (docs/tests-and-validation.md).
+// thread.
+//
+// A light thread that runs in short bursts (the message thread) is misread by
+// that weighting: its CPU is charged in 15.6 ms ticks, and whatever it ran
+// after the last sample of a burst is charged to the wait it sits in at the
+// next. `--running` samples it in time instead: each sample weighs the wall
+// time since the thread's previous one, and a sample whose innermost frame is
+// a wait (GetMessage, Wait..., DelayExecution) counts for nothing, so the
+// shares are of the time the thread ran or was ready to. `--main-thread`
+// samples only the program's first thread (a JUCE application's message
+// thread), so the interval stays near `--interval-ms`. The program must carry
+// a PDB: build it in a tree whose Release flags add /Zi and whose linker adds
+// /DEBUG (docs/tests-and-validation.md).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -34,7 +46,7 @@ namespace {
 
 struct ThreadSampler final {
     HANDLE handle { nullptr };
-    std::uint64_t lastCpu100ns { 0 };
+    double lastCpuSeconds { 0.0 };
     double cpuSeconds { 0.0 };
 };
 
@@ -89,10 +101,14 @@ int main(int argc, char** argv) {
     double sampleSeconds = 10.0;
     int intervalMs = 2;
     std::size_t top = 40;
+    auto mainThreadOnly = false;
+    auto running = false;
     int programIndex = -1;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
         if (argument == "--") { programIndex = index + 1; break; }
+        if (argument == "--main-thread") { mainThreadOnly = true; continue; }
+        if (argument == "--running") { running = true; continue; }
         if (index + 1 >= argc) break;
         if (argument == "--warmup") warmupSeconds = std::stod(argv[++index]);
         else if (argument == "--seconds") sampleSeconds = std::stod(argv[++index]);
@@ -101,9 +117,16 @@ int main(int argc, char** argv) {
     }
     if (programIndex < 0 || programIndex >= argc) {
         std::cerr << "usage: EngineLabSamplingProfiler [--warmup s] [--seconds s] [--interval-ms ms]"
-                     " [--top n] -- <program> [arguments...]\n";
+                     " [--top n] [--main-thread] [--running] -- <program> [arguments...]\n";
         return EXIT_FAILURE;
     }
+    // What a sample weighs: the thread's CPU time, or with --running the wall
+    // time since its previous sample.
+    const auto cpuSeconds = [running](HANDLE thread) {
+        if (running)
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return static_cast<double>(threadCpu100ns(thread)) * 1.0e-7;
+    };
     std::string commandLine;
     for (int index = programIndex; index < argc; ++index)
         commandLine += (commandLine.empty() ? "" : " ") + quoteArgument(argv[index]);
@@ -174,16 +197,17 @@ int main(int argc, char** argv) {
             entry.dwSize = sizeof(entry);
             for (auto more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry)) {
                 if (entry.th32OwnerProcessID != child.dwProcessId || threads.contains(entry.th32ThreadID)) continue;
+                if (mainThreadOnly && entry.th32ThreadID != child.dwThreadId) continue;
                 const auto handle = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
                     FALSE, entry.th32ThreadID);
-                if (handle) threads[entry.th32ThreadID] = { handle, threadCpu100ns(handle), 0.0 };
+                if (handle) threads[entry.th32ThreadID] = { handle, cpuSeconds(handle), 0.0 };
             }
             CloseHandle(snapshot);
         }
         for (auto& [id, thread] : threads) {
-            const auto cpu = threadCpu100ns(thread.handle);
-            const auto used = static_cast<double>(cpu - std::min(cpu, thread.lastCpu100ns)) * 1.0e-7;
-            thread.lastCpu100ns = cpu;
+            const auto cpu = cpuSeconds(thread.handle);
+            const auto used = std::max(0.0, cpu - thread.lastCpuSeconds);
+            thread.lastCpuSeconds = cpu;
             if (used <= 0.0) continue;
             if (SuspendThread(thread.handle) == static_cast<DWORD>(-1)) continue;
             CONTEXT context {};
@@ -205,8 +229,6 @@ int main(int argc, char** argv) {
             }
             ResumeThread(thread.handle);
             if (frames.empty()) continue;
-            thread.cpuSeconds += used;
-            totalSeconds += used;
             // Functions, not addresses: an address maps to its symbol's start.
             std::vector<DWORD64> functions;
             for (const auto address : frames) {
@@ -218,6 +240,14 @@ int main(int argc, char** argv) {
                 functions.push_back(SymFromAddr(child.hProcess, address, &displacement, symbol)
                     ? symbol->Address : address);
             }
+            if (running) {
+                const auto& innermost = nameOf(functions.front());
+                if (innermost.find("Wait") != std::string::npos || innermost.find("GetMessage") != std::string::npos
+                    || innermost.find("DelayExecution") != std::string::npos)
+                    continue;
+            }
+            thread.cpuSeconds += used;
+            totalSeconds += used;
             selfSeconds[functions.front()] += used;
             threadTopFrames[id][functions.front()] += used;
             const auto caller = std::find_if(functions.begin(), functions.end(),

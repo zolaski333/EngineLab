@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-04 — The message thread since the Test cell: two font costs in JUCE's text path
+
+- Measure: `scripts/ui-message-thread.ps1` (new) reads the message thread's cycles from outside the app (the bench's own column moves in 15.6 ms ticks); dyno scene at 1440 x 860, 20 s; builds interleaved, round 0 dropped, min of rounds 1-3; ~2 % between rounds of one build. Runs whose window did not paint (bench median 0) dropped: 4 of 88.
+- Before the Test cell (1db92b5) -> 0.14.1 -> main, ms/s: 2JZ 79 -> 105 -> 106, Hayabusa 83 -> 110 -> 110, 13B 81 -> 111 -> 110, Merlin 69 -> 97 -> 96. The whole rise is the Test cell; nothing since.
+- Cause (`SamplingProfiler --main-thread --running`, new: CPU-weighted, 72-77 % of the thread read as `GetMessage`), running ms/s pre-cell -> main on 2JZ: tachometer 11 -> 31; the grouping thin space (U+2009, in neither Plex Mono nor JetBrains Mono) sent every shaping to DirectWrite's fallback, which builds a new typeface and re-parses its GSUB each time (~8 -> ~19); font compares in the drawText cache 6 -> 16 (the new fallback names, compared character by character); Direct2D's flush 20 -> 31; uncached `getStringWidth` 15 -> 30.
+- Fix 1 (d9a8a2d): that system typeface asked once, named as the mono fonts' last fallback (same glyph, same width: `AppLayoutTests`). Fix 2 (8d53374): fallback names 3-4 characters. Each measured alone, interleaved.
+- main -> branch: 2JZ 108 -> 91, Hayabusa 112 -> 93, 13B 112 -> 94 (median), Merlin 99 -> 85 ms/s, about -16 %; process CPU and the bench's real-time factor unchanged within the rounds' spread.
+- Left, ~+10-15 ms/s over the build before: Direct2D's flush (40 tape segments, six sparklines), uncached text widths in the cluster. Not fixed: any change there risks a visible pixel, and the thread is ~9 % of one core.
+- VS build green, `ctest` 131/131 (28 min, alone). Physics and sound: `IntakeDuctBench` checksums identical, `AudioRenderHarness` 24 WAVs identical bit for bit, report identical from line 13. Not measured: another machine, other scenes or tabs, 125 % scale; captures not compared pixel by pixel (the change is a typeface object and internal names).
+
 ## 2026-12-04 — Local time stepping of the exhaust network (S15 prototype): conserves, does not pay
 
 - Built off by default (code kept in the tag `archive/exp-local-timestep`, not merged): Berger-Oliger subcycling of ducts and junctions on a divisor chain, Berger-Colella refluxing (written from memory, the paper is paywalled), cross-level faces first order, restriction and valve faces on one level. Default runs byte-identical to d153fbe (dyno K20A, RD350, 2JZ, Merlin; WAVs K20A, RD350, LS3).

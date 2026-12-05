@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 namespace enginelab::ui {
 namespace {
@@ -25,20 +26,40 @@ struct EmbeddedTypefaces final {
     juce::Typeface::Ptr symbolsSans = load(EngineLabFonts::InterRegular_ttf, EngineLabFonts::InterRegular_ttfSize);
     juce::Typeface::Ptr symbolsMono = load(EngineLabFonts::JetBrainsMonoMedium_ttf,
                                            EngineLabFonts::JetBrainsMonoMedium_ttfSize);
+    // Neither Plex Mono nor JetBrains Mono has the thin space that groups a
+    // figure's thousands (groupedInteger): the system's font fallback draws
+    // it. JUCE asks the system for that typeface again at every shaping and
+    // gets a new one each time, so its tables are parsed again (3-10 ms/s of
+    // the message thread with the tachometer's speed, journal 2026-12-04).
+    // The same typeface, asked once here, is named as the mono fonts' last
+    // fallback: the same glyph, from the same font.
+    juce::Typeface::Ptr monoRegularSystem = systemFallback(monoRegular);
+    juce::Typeface::Ptr monoMediumSystem = systemFallback(monoMedium);
 
     static juce::Typeface::Ptr load(const char* data, int size) {
         return juce::Typeface::createSystemTypefaceFor(data, static_cast<std::size_t>(size));
     }
+    static juce::Typeface::Ptr systemFallback(const juce::Typeface::Ptr& typeface) {
+        if (typeface == nullptr) return nullptr;
+        return typeface->createSystemFallback(juce::String::charToString(static_cast<juce::juce_wchar>(0x2009)), {});
+    }
 };
+
+// The names the mono fonts' system fallbacks answer to (getTypefaceForFont);
+// short, as symbolsSans and symbolsMono.
+constexpr const char* monoSystemRegular = "ELmr";
+constexpr const char* monoSystemMedium = "ELmm";
 
 [[nodiscard]] const EmbeddedTypefaces& typefaces() {
     static const EmbeddedTypefaces instance;
     return instance;
 }
 
-[[nodiscard]] juce::Font fontFor(const juce::Typeface::Ptr& typeface, float height, const char* fallback) {
-    return juce::Font(juce::FontOptions(typeface).withHeight(height)
-        .withFallbacks({ juce::String(fallback) }).withFallbackEnabled(true));
+[[nodiscard]] juce::Font fontFor(const juce::Typeface::Ptr& typeface, float height, const char* fallback,
+                                 const char* lastFallback = nullptr) {
+    std::vector<juce::String> fallbacks { juce::String(fallback) };
+    if (lastFallback != nullptr) fallbacks.emplace_back(lastFallback);
+    return juce::Font(juce::FontOptions(typeface).withHeight(height).withFallbacks(fallbacks).withFallbackEnabled(true));
 }
 // A native title bar and the frame around a window, beyond its bounds.
 constexpr int frameWidth = 16;
@@ -98,7 +119,10 @@ juce::Font uiMediumFont(float height) {
 }
 
 juce::Font monoFont(float height, bool bold) {
-    return fontFor(bold ? typefaces().monoMedium : typefaces().monoRegular, height, symbolsMono);
+    const auto& faces = typefaces();
+    const auto& system = bold ? faces.monoMediumSystem : faces.monoRegularSystem;
+    return fontFor(bold ? faces.monoMedium : faces.monoRegular, height, symbolsMono,
+                   system == nullptr ? nullptr : (bold ? monoSystemMedium : monoSystemRegular));
 }
 
 juce::Font sectionFont() {
@@ -472,6 +496,8 @@ juce::Typeface::Ptr LookAndFeel::getTypefaceForFont(const juce::Font& font) {
         return font.isBold() ? typefaces().monoMedium : typefaces().monoRegular;
     if (name == symbolsSans) return typefaces().symbolsSans;
     if (name == symbolsMono) return typefaces().symbolsMono;
+    if (name == monoSystemRegular) return typefaces().monoRegularSystem;
+    if (name == monoSystemMedium) return typefaces().monoMediumSystem;
     return juce::LookAndFeel_V4::getTypefaceForFont(font);
 }
 
