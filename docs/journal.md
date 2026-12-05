@@ -12,6 +12,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Radial flow on (2JZ / EJ25 / I5 / TDI): held torque -0.0 to -0.8 % (gate holding), back pressure +2-3 kPa; EJ25 at 2,000 rpm reaches 2.05 instead of 1.80 (+8 % torque). Spool t90 (`TurboDownstreamAuthority --spool`) at 2,000 rpm 6.25 -> 5.14 / (higher final) / 3.13 -> 2.45 / 4.05 -> 2.96 s; at 3,000 rpm 1.16 -> 0.97, 1.48 -> 1.28, 0.88 -> 0.79, 0.79 -> 0.73 s.
 - Real time (`--free-run`, 5 interleaved rounds, first dropped, control K20A 1.55-1.69): off vs 5bdaed2 within the rounds' spread (2JZ 1.58 / 1.57, EJ25 1.755 / 1.75 median); radial flow on 2JZ 1.50, EJ25 1.63 (-5 to -7 %).
 - Unequal sizes, V8 2 + 6 cylinders: identical units 97 / 147 krpm (0.66 x), 22 % of the air to the small one; sized 0.5 / 1.5, the small one 1.31 x its design speed (past its top line) against 0.94, 39 % of the air. Sizing by gas share overshoots: two cylinders' blowdowns on a quarter of the area.
+- VS build green; full ctest -j 4 131/131 in 1,680 s, alone. The new unequal-units test fails without the feature (identical units: 0.66 x, 22 %).
 - Not done: radial flow not proposed on (the catalogue's turbine areas were fitted with one nozzle; no measured spool to refit against), so no A/B clips; sound and 3-D view not per unit; a sequential system (2JZ-GTE) needs its document (the Supra PDF has no text layer).
 
 ## 2026-12-04 — The message thread since the Test cell: two font costs in JUCE's text path
