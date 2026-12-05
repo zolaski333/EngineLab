@@ -12,8 +12,8 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - X30, production, one racer factor each at 12,000 (5.0 kW, DR 0.32): pipe A2 13.1 kW (DR 0.75); A2's header-to-belly ahead of the X30's tail 5.8; exhaust port 81 deg/40 mm 4.2; 38 mm carburettor 5.3. The X30's silencer (0.84 L, restriction 0.10) replaced by 132 mm of 21 mm pipe: 10.0 kW (peak 5.6 -> 12.0); also outlet Cd 1.0: 10.2. The racer with the X30's pipe: 4.2 kW (-84 %).
 - Verdict: the X30 deficit is the Type 2 exit as modelled (a series silencer chamber; the real one is a perforated reverse cone inside a can, KA p. 32), not the scavenging model; with it open the rest is the production mesh (racer: -27 % vs -3 %).
 - Scavenging: Blair's measured curve added off by default (`two_stroke.scavenge_curve`); YAM14 on the racer moves power <= 1.5 %; on the X30 (DR 0.3) -30 %, where the front race sits near displacement. Catalogue sweeps byte-identical (RD350, 2JZ, X30 vs main's binary).
-- Exhaust window Cd (Blair A2.4-A2.7 range 0.6-0.97 for outflow): racer 0.62 / 0.85 at production -28 / -25 % against -27 %. Blair's Cda is reduced with his own boundary theory (App. A2.3): not replayable as is.
-- Not measured: real time with the curve on (the harness runs wrote nothing); the racer's 8,800 point (valve position unknown); `racer-excd085` probe and high-precision sweep were run but not read. VS build green; `EngineLab.TwoStroke` green; full ctest NOT run.
+- Exhaust window Cd (Blair A2.4-A2.7: outflow 0.6-0.97): racer 0.62 / 0.85 at production -28 / -25 % against -27 %; 0.85 at high precision 26.9 kW (+6 %), the blowdown peak 1.34 (from 1.31): the low peak is not the Cd. Blair's Cda is reduced with his own boundary theory (App. A2.3): not replayable as is.
+- Real time, `--free-run`, interleaved, round 0 dropped, min of 3: X30 front race 1.717, YAM14 1.729, control RD350 1.827. Not measured: the racer's 8,800 point (valve position unknown). VS build green; full ctest 131/131 (1,949 s, alone).
 
 ## 2026-12-04 — The message thread since the Test cell: two font costs in JUCE's text path
 
