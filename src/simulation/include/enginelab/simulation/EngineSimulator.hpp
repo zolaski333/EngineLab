@@ -519,11 +519,11 @@ private:
             && state_.boostPressureRatio > wastegateTargetRatio_ + creepMarginRatio)
             bits |= static_cast<std::uint32_t>(ActiveLimit::boostCreep);
         if (config_.forcedInduction.enabled && config_.forcedInduction.type == ForcedInductionType::turbocharger) {
-            const auto topRpm = turboMaximumShaftSpeedRpm(config_.forcedInduction);
             const auto units = std::min<std::size_t>(state_.turbochargerCount, state_.turbochargers.size());
             for (std::size_t index = 0; index < units; ++index) {
                 const auto& unit = state_.turbochargers[index];
-                if (unit.shaftSpeedRpm > topRpm)
+                // Each unit's own top line: a smaller one spins faster.
+                if (unit.shaftSpeedRpm > turboMaximumShaftSpeedRpm(turbochargerUnit(config_.forcedInduction, index)))
                     bits |= static_cast<std::uint32_t>(ActiveLimit::turboOverspeed);
             }
         }

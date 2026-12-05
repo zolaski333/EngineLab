@@ -680,6 +680,10 @@ template <typename T>
     assignIfPresent(node, "turbocharger_count", value.turbochargerCount);
     assignIfPresent(node, "compressor_design_mass_flow_kg_s", value.compressorDesignMassFlowKgPerSecond);
     assignIfPresent(node, "intercooler_effectiveness", value.intercoolerEffectiveness);
+    assignIfPresent(node, "turbine_nozzle_and_rotor", value.turbineNozzleAndRotor);
+    if (const auto sizes = node["unit_sizes"]; sizes && sizes.IsSequence())
+        for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), value.unitSizes.size()); ++unit)
+            value.unitSizes[unit] = sizes[unit].as<double>();
     return value;
 }
 

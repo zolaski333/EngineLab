@@ -443,10 +443,11 @@ bool PartitionedExhaustNetwork::setRestrictionOpeningAreaM2(std::size_t interfac
 
 bool PartitionedExhaustNetwork::setRestrictionTurbine(std::size_t interfaceIndex,
                                                       double wheelShare,
-                                                      double efficiency) noexcept {
+                                                      double efficiency,
+                                                      bool nozzleAndRotor) noexcept {
     if (interfaceIndex >= interfaceAt_.size()) return false;
     const auto place = interfaceAt_[interfaceIndex];
-    return parts_[place.part]->setRestrictionTurbine(place.local, wheelShare, efficiency);
+    return parts_[place.part]->setRestrictionTurbine(place.local, wheelShare, efficiency, nozzleAndRotor);
 }
 
 double PartitionedExhaustNetwork::restrictionWorkJ(std::size_t interfaceIndex) const noexcept {

@@ -2765,7 +2765,8 @@ void EngineViewport::updateInspector() {
             const auto topRpm = turboMaximumShaftSpeedRpm(forced);
             auto overspeed = false;
             for (std::size_t index = 0; index < units; ++index)
-                overspeed = overspeed || state.turbochargers[index].shaftSpeedRpm > topRpm;
+                overspeed = overspeed || state.turbochargers[index].shaftSpeedRpm
+                    > turboMaximumShaftSpeedRpm(turbochargerUnit(forced, index));
             add("Top speed line", krpm(topRpm) + (overspeed ? ", past it: efficiency falling" : ""));
         }
         add("Turbine flow area", area(forced.turbineFlowAreaMm2));
@@ -2800,17 +2801,29 @@ void EngineViewport::updateInspector() {
             edit->value(forced.turbochargerCount > 1U ? "Rotor inertia, each" : "Rotor inertia", shownInertia,
                         utf8(" g\xc2\xb7" "cm\xc2\xb2"), 0, 100.0, 10.0, 1.0, 3.0e9);
             edit->value("Design shaft speed", shownDesignKrpm, " krpm", 0, 5.0, 1.0, 1.0, 2'000.0);
+            // Watson & Janota's radial turbine (two nozzles in series)
+            // instead of one nozzle: off by default.
+            edit->value("Radial turbine flow: 1 on", forced.turbineNozzleAndRotor ? 1.0 : 0.0, "", 0, 1.0, 1.0,
+                        0.0, 1.0);
             // Which turbocharger this path's turbine drives, when there is a choice.
             const auto pathId = clicked.pathId;
             const auto path = std::find_if(config.exhaustPaths.begin(), config.exhaustPaths.end(),
                 [pathId](const ExhaustPathConfig& candidate) { return candidate.id == pathId; });
             const auto pathIndex = static_cast<std::size_t>(std::distance(config.exhaustPaths.begin(), path));
             const auto choosesUnit = forced.turbochargerCount > 1U && path != config.exhaustPaths.end();
+            auto shownUnit = std::size_t { 0 };
+            auto shownSize = 1.0;
             if (choosesUnit) {
-                const auto unit = path->turbocharger >= 0
-                    ? static_cast<std::size_t>(path->turbocharger) : pathIndex % forced.turbochargerCount;
-                edit->value("Path " + juce::String(pathId) + " drives turbo", static_cast<double>(unit + 1U), "", 0,
-                            1.0, 1.0, 1.0, static_cast<double>(forced.turbochargerCount));
+                shownUnit = std::min<std::size_t>(path->turbocharger >= 0
+                    ? static_cast<std::size_t>(path->turbocharger) : pathIndex % forced.turbochargerCount,
+                    maximumTurbochargers - 1U);
+                edit->value("Path " + juce::String(pathId) + " drives turbo", static_cast<double>(shownUnit + 1U),
+                            "", 0, 1.0, 1.0, 1.0, static_cast<double>(forced.turbochargerCount));
+                // That unit's size against the others: its air, turbine and
+                // gate areas as the size, its wheels as the root (`unitSizes`).
+                shownSize = std::round(forced.unitSizes[shownUnit] * 100.0) / 100.0;
+                edit->value("Turbo " + juce::String(static_cast<int>(shownUnit + 1U)) + " size", shownSize,
+                            utf8(" \xc3\x97"), 2, 0.1, 0.05, 0.1, 10.0);
             }
             edit->note = utf8("The wastegate pressure ratio limits the boost; the rated ratio keeps its distance to "
                               "it (the ECU's boost table moves with it). The intercooler removes that share of the "
@@ -2822,8 +2835,14 @@ void EngineViewport::updateInspector() {
                               "the wheel loses its efficiency fast; the ECU's overboost cut (ECU tuner) cuts the "
                               "fuel first unless it is off. Rotor "
                               "inertia: a lighter rotor spools sooner (lag); design shaft speed: the speed its "
-                              "efficiency map peaks at, which also sets the default top speed line.");
-            partEditor_ = [choosesUnit, pathIndex, shownInertia, shownDesignKrpm](
+                              "efficiency map peaks at, which also sets the default top speed line. Radial "
+                              "turbine flow: the turbine passes gas as a nozzle and a rotor in series (Watson & "
+                              "Janota), up to 12 % less than one nozzle at small pressure ratios and the same once "
+                              "choked (off by default). With several turbochargers, a turbo's size scales that "
+                              "unit from the values above (each one's at size 1): its air, turbine and gate areas "
+                              "as the size, its wheels as the root, so a smaller one spins faster and spools "
+                              "sooner. Its sound and its drawing stay the shared unit's.");
+            partEditor_ = [choosesUnit, pathIndex, shownInertia, shownDesignKrpm, shownUnit, shownSize](
                               EngineConfig& edited, const std::vector<double>& values) {
                 const auto wastegate = values[0];
                 const auto turbineAreaMm2 = values[1];
@@ -2844,15 +2863,19 @@ void EngineViewport::updateInspector() {
                     if (std::abs(values[6] - shownInertia) >= 0.5) turbo.shaftInertiaKgM2 = values[6] * 1.0e-7;
                     if (std::abs(values[7] - shownDesignKrpm) >= 0.5) turbo.designShaftSpeedRpm = values[7] * 1'000.0;
                 }
-                if (choosesUnit && values.size() > 8U && pathIndex < edited.exhaustPaths.size()
+                if (values.size() > 8U) turbo.turbineNozzleAndRotor = values[8] >= 0.5;
+                if (choosesUnit && values.size() > 10U && pathIndex < edited.exhaustPaths.size()
                     && count == turbo.turbochargerCount) {
                     // Written only when it changes: an authored index equal to
                     // the default is still another config, and a restart.
                     auto& editedPath = edited.exhaustPaths[pathIndex];
                     const auto now = editedPath.turbocharger >= 0
                         ? editedPath.turbocharger : static_cast<std::int32_t>(pathIndex % turbo.turbochargerCount);
-                    const auto wanted = static_cast<std::int32_t>(std::lround(values[8])) - 1;
+                    const auto wanted = static_cast<std::int32_t>(std::lround(values[9])) - 1;
                     if (wanted != now) editedPath.turbocharger = wanted;
+                    // Shown rounded: written only when moved.
+                    if (std::abs(values[10] - shownSize) >= 0.005)
+                        turbo.unitSizes[shownUnit] = std::clamp(values[10], 0.1, 10.0);
                 }
                 if (count != turbo.turbochargerCount) edited = withTurbochargerCount(std::move(edited), count);
                 return std::string();

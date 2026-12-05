@@ -3,6 +3,7 @@
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/serialization/EngineFileVersion.hpp>
 #include <yaml-cpp/yaml.h>
+#include <algorithm>
 #include <set>
 #include <stdexcept>
 
@@ -392,8 +393,17 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "turbulent_jet_noise_coefficient" << YAML::Value << config.forcedInduction.turbulentJetNoiseCoefficient
         << YAML::Key << "turbocharger_count" << YAML::Value << config.forcedInduction.turbochargerCount
         << YAML::Key << "compressor_design_mass_flow_kg_s" << YAML::Value << config.forcedInduction.compressorDesignMassFlowKgPerSecond
-        << YAML::Key << "intercooler_effectiveness" << YAML::Value << config.forcedInduction.intercoolerEffectiveness
-        << YAML::EndMap
+        << YAML::Key << "intercooler_effectiveness" << YAML::Value << config.forcedInduction.intercoolerEffectiveness;
+    // Written only when set, so a file without them writes back as it was.
+    if (config.forcedInduction.turbineNozzleAndRotor)
+        out << YAML::Key << "turbine_nozzle_and_rotor" << YAML::Value << true;
+    if (std::any_of(config.forcedInduction.unitSizes.begin(), config.forcedInduction.unitSizes.end(),
+            [](double size) { return size != 1.0; })) {
+        out << YAML::Key << "unit_sizes" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+        for (const auto size : config.forcedInduction.unitSizes) out << size;
+        out << YAML::EndSeq;
+    }
+    out << YAML::EndMap
         << YAML::Key << "thermal" << YAML::Value << YAML::BeginMap
         << YAML::Key << "regulated" << YAML::Value << config.thermal.regulated
         << YAML::Key << "regulated_coolant_c" << YAML::Value << config.thermal.regulatedCoolantTemperatureC
@@ -1093,6 +1103,10 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.forcedInduction.turbochargerCount = forced["turbocharger_count"].as<std::uint32_t>(config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced["compressor_design_mass_flow_kg_s"].as<double>(config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced["intercooler_effectiveness"].as<double>(config.forcedInduction.intercoolerEffectiveness);
+            config.forcedInduction.turbineNozzleAndRotor = forced["turbine_nozzle_and_rotor"].as<bool>(config.forcedInduction.turbineNozzleAndRotor);
+            if (const auto sizes = forced["unit_sizes"]; sizes && sizes.IsSequence())
+                for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
+                    config.forcedInduction.unitSizes[unit] = sizes[unit].as<double>();
         }
         if (const auto thermal = engine["thermal"]) {
             config.thermal.regulated = thermal["regulated"].as<bool>(config.thermal.regulated);

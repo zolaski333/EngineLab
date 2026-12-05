@@ -161,7 +161,7 @@ struct TurbineRun final {
 // The junction rig, its plate a turbine. Means over the last quarter.
 [[nodiscard]] TurbineRun runTurbine(double openingAreaM2, double tankPressurePa,
                                     double wheelShare, double efficiency,
-                                    double seconds) {
+                                    double seconds, bool nozzleAndRotor = false) {
     ExhaustGasNetwork network;
     ExhaustGasNetworkConfig config;
     config.initialPressurePa = ambientPressurePa;
@@ -178,7 +178,7 @@ struct TurbineRun final {
         "the feed face is no restriction");
     require(network.setRestrictionOpeningAreaM2(1, openingAreaM2),
         "a junction-side restriction takes an opening");
-    require(network.setRestrictionTurbine(1, wheelShare, efficiency),
+    require(network.setRestrictionTurbine(1, wheelShare, efficiency, nozzleAndRotor),
         "a restriction takes a turbine");
     require(!network.setRestrictionTurbine(0, wheelShare, efficiency),
         "a plain face refuses a turbine");
@@ -328,5 +328,38 @@ int main() {
         "the gas leaving the wheel is cooler by its work");
     require(half.meanWorkW > 0.4 * wheel.meanWorkW && half.meanWorkW < 0.6 * wheel.meanWorkW,
         "half the flow through the wheel does about half the work");
+
+    // A radial turbine as a nozzle and a rotor in series (Watson & Janota
+    // 1982, 4.7 and 15.10.1): its flow over one nozzle's is 1 once both
+    // throats choke, 1/sqrt(1 + r*^2) with no pressure drop, and falls
+    // monotonically between.
+    const auto critical = std::pow(2.0 / 2.4, 1.4 / 0.4);
+    require(turbineNozzleRotorFlowRatio(0.2, 1.4) == 1.0, "both throats choked pass one nozzle's flow");
+    require(std::abs(turbineNozzleRotorFlowRatio(0.999999, 1.4)
+                - 1.0 / std::sqrt(1.0 + critical * critical)) < 1.0e-4,
+        "with no pressure drop the series passes 1/sqrt(1 + r*^2) of one nozzle");
+    auto previousRatio = 1.0;
+    for (auto ratio = 0.25; ratio < 1.0; ratio += 0.05) {
+        const auto flow = turbineNozzleRotorFlowRatio(ratio, 1.4);
+        require(flow <= previousRatio + 1.0e-12 && flow > 0.85, "the series' flow ratio falls monotonically");
+        previousRatio = flow;
+    }
+    // In the rig: the same choked flow as one nozzle at 3:1, about a tenth
+    // less at 1.2:1, and still exactly conservative.
+    const auto nozzleChoked = runTurbine(smallAreaM2, 300'000.0, 1.0, 0.7, 0.4);
+    const auto seriesChoked = runTurbine(smallAreaM2, 300'000.0, 1.0, 0.7, 0.4, true);
+    const auto nozzleLow = runTurbine(smallAreaM2, 120'000.0, 1.0, 0.7, 0.4);
+    const auto seriesLow = runTurbine(smallAreaM2, 120'000.0, 1.0, 0.7, 0.4, true);
+    const auto chokedRatio = seriesChoked.meanMassFlowKgPerS / nozzleChoked.meanMassFlowKgPerS;
+    const auto lowRatio = seriesLow.meanMassFlowKgPerS / nozzleLow.meanMassFlowKgPerS;
+    std::cout << "nozzle_and_rotor choked_ratio=" << chokedRatio << " low_ratio=" << lowRatio
+              << " mass_error=" << seriesLow.maximumRelativeMassError
+              << " energy_error=" << seriesLow.maximumRelativeEnergyError << '\n';
+    require(std::abs(chokedRatio - 1.0) < 0.005, "choked, the series passes one nozzle's flow");
+    require(lowRatio > 0.86 && lowRatio < 0.95, "at 1.2:1 the series passes about a tenth less");
+    require(seriesLow.maximumRelativeMassError < 1.0e-10 && seriesChoked.maximumRelativeMassError < 1.0e-10,
+        "the series turbine conserves mass");
+    require(seriesLow.maximumRelativeEnergyError < 1.0e-9 && seriesChoked.maximumRelativeEnergyError < 1.0e-9,
+        "the series turbine's work is the energy the gas lost");
     return EXIT_SUCCESS;
 }

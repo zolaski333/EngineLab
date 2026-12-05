@@ -2743,6 +2743,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             auto rootsPowerW = -1.0;
             auto chargeResolved = false;
             auto turbinePowerW = 0.0;
+            // Set only by turbochargers of unequal sizes (`unitSizes`).
+            auto turbochargerOverspeedScale = -1.0;
             state_.turboBearingPowerKw = 0.0;
             state_.turboShaftNetPowerKw = 0.0;
             state_.forcedInductionShaftSpeedRatio = 0.0;
@@ -2784,6 +2786,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto& turbo = config_.forcedInduction;
                 const auto turbochargerCount = std::clamp<std::size_t>(
                     turbo.turbochargerCount, 1, maximumTurbochargers);
+                // Each unit's own configuration: the shared one itself while
+                // every size is 1 (the default, today's arithmetic), else
+                // that unit scaled (`unitSizes`).
+                const auto identicalUnits = turbochargerUnitsIdentical(turbo);
+                std::array<ForcedInductionConfig, maximumTurbochargers> scaledUnits;
+                std::array<const ForcedInductionConfig*, maximumTurbochargers> unit {};
+                for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                    if (!identicalUnits) scaledUnits[index] = turbochargerUnit(turbo, index);
+                    unit[index] = identicalUnits ? &turbo : &scaledUnits[index];
+                }
+                auto unitSizeSum = 0.0;
+                for (std::size_t index = 0; index < turbochargerCount; ++index)
+                    unitSizeSum += turbo.unitSizes[index];
                 // Without turbine faces, the exhaust is shared equally.
                 const auto exhaustFlowSplit = partitionTurboExhaustFlow(
                     config_.forcedInduction, exhaustMassFlowKgPerSecond
@@ -2838,6 +2853,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     * config_.forcedInduction.turbineEfficiency;
                 std::array<double, maximumTurbochargers> turbochargerTurbinePowerW {};
                 turbochargerTurbinePowerW.fill(turbinePowerW);
+                if (!identicalUnits) {
+                    // Units of different sizes share the exhaust as their
+                    // turbines' areas.
+                    for (std::size_t index = 0; index < turbochargerCount; ++index)
+                        turbochargerTurbinePowerW[index] = partitionTurboExhaustFlow(*unit[index],
+                            exhaustMassFlowKgPerSecond * turbo.unitSizes[index] / unitSizeSum,
+                            state_.wastegateOpening).turbineKgPerSecond
+                            * exhaustCpJPerKgK * exhaustTemperatureK
+                            * (1.0 - std::pow(turbineExpansionRatio, -turboIsentropicExponent))
+                            * config_.forcedInduction.turbineEfficiency;
+                }
                 if (!exhaustTurbineFaces_.empty()) {
                     // The network's turbine faces expand the gas itself, pulse
                     // by pulse, into the pressure their downpipe actually holds.
@@ -2892,6 +2918,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // together every 0.25 ms (the charge itself settles over tens
                 // of milliseconds).
                 const auto designFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(config_);
+                std::array<double, maximumTurbochargers> unitDesignFlowKgPerSecond {};
+                for (std::size_t index = 0; index < turbochargerCount; ++index)
+                    unitDesignFlowKgPerSecond[index] = identicalUnits ? designFlowKgPerSecond
+                        : designFlowKgPerSecond * turbo.unitSizes[index];
                 std::array<double, maximumTurbochargers> shaftOmega {};
                 for (std::size_t index = 0; index < turbochargerCount; ++index)
                     shaftOmega[index] = state_.turbochargers[index].shaftSpeedRpm * 2.0 * std::numbers::pi / 60.0;
@@ -2901,8 +2931,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                             || parallelCompressorFlowShare_[0] + parallelCompressorFlowShare_[1] <= 0.0) {
                         parallelCompressorSolveAgeSeconds_ = 0.0;
                         std::array<double, maximumTurbochargers> flows {};
-                        parallelCompressorPressureRatio_ = parallelCompressorPressureRatio(turbo,
-                            designFlowKgPerSecond, shaftOmega, turbochargerCount,
+                        parallelCompressorPressureRatio_ = parallelCompressorPressureRatio(unit,
+                            unitDesignFlowKgPerSecond, shaftOmega, turbochargerCount,
                             compressorMassFlowKgPerSecond, ambientTemperatureK,
                             config_.ambientPressureKpa, flows);
                         for (std::size_t index = 0; index < turbochargerCount; ++index)
@@ -2926,12 +2956,25 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         compressorDuctFlowKgPerSecond_ = compressorMassFlowKgPerSecond;
                     }
                     auto head = 0.0;
-                    for (std::size_t index = 0; index < turbochargerCount; ++index)
-                        head += compressorSurgeHeadPressureRatio(turbo, designFlowKgPerSecond, shaftOmega[index],
-                            compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount),
-                            ambientTemperatureK, config_.ambientPressureKpa);
-                    head /= static_cast<double>(turbochargerCount);
-                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * static_cast<double>(turbochargerCount);
+                    if (identicalUnits) {
+                        for (std::size_t index = 0; index < turbochargerCount; ++index)
+                            head += compressorSurgeHeadPressureRatio(turbo, designFlowKgPerSecond, shaftOmega[index],
+                                compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount),
+                                ambientTemperatureK, config_.ambientPressureKpa);
+                        head /= static_cast<double>(turbochargerCount);
+                    } else {
+                        // Each duct carries its wheel's share of the design
+                        // flow; the heads average as those shares.
+                        for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                            const auto share = turbo.unitSizes[index] / unitSizeSum;
+                            head += share * compressorSurgeHeadPressureRatio(*unit[index],
+                                unitDesignFlowKgPerSecond[index], shaftOmega[index],
+                                compressorDuctFlowKgPerSecond_ * share, ambientTemperatureK,
+                                config_.ambientPressureKpa);
+                        }
+                    }
+                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * (identicalUnits
+                        ? static_cast<double>(turbochargerCount) : unitSizeSum);
                     compressorDuctFlowKgPerSecond_ += ductAreaM2 / compressorDuctLengthM
                         * (head * config_.ambientPressureKpa - chargePressureKpa_) * 1'000.0 * subDt;
                     const auto chargeRatio = std::max(1.0, chargePressureKpa_ / config_.ambientPressureKpa);
@@ -2946,12 +2989,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 auto shaftSpeedSumRpm = 0.0;
                 turbinePowerW = 0.0;
                 for (std::size_t index = 0; index < turbochargerCount; ++index) {
-                    auto& unit = state_.turbochargers[index];
+                    auto& unitState = state_.turbochargers[index];
                     const auto unitFlowKgPerSecond = chargeResolved
-                        ? compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount)
+                        ? (identicalUnits
+                            ? compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount)
+                            : compressorDuctFlowKgPerSecond_ * turbo.unitSizes[index] / unitSizeSum)
                         : turbochargerCount == 1U ? compressorMassFlowKgPerSecond
                         : compressorMassFlowKgPerSecond * parallelCompressorFlowShare_[index];
-                    const auto shaftAdvance = advanceTurboShaft(turbo, shaftOmega[index],
+                    const auto shaftAdvance = advanceTurboShaft(*unit[index], shaftOmega[index],
                         turbochargerTurbinePowerW[index], unitFlowKgPerSecond, ambientTemperatureK,
                         state_.boostPressureRatio, subDt);
                     shaftOmega[index] = shaftAdvance.angularSpeedRadPerSecond;
@@ -2959,16 +3004,31 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     turbinePowerW += turbochargerTurbinePowerW[index];
                     state_.turboBearingPowerKw += shaftAdvance.bearingPowerWatts * 0.001;
                     state_.turboShaftNetPowerKw += shaftAdvance.netPowerWatts * 0.001;
-                    unit.shaftSpeedRpm = shaftOmega[index] * 60.0 / (2.0 * std::numbers::pi);
-                    unit.turbinePowerKw = turbochargerTurbinePowerW[index] * 0.001;
-                    unit.compressorPowerKw = shaftAdvance.compressorPowerWatts * 0.001;
-                    unit.compressorMassFlowKgPerSecond = unitFlowKgPerSecond;
-                    shaftSpeedSumRpm += unit.shaftSpeedRpm;
+                    unitState.shaftSpeedRpm = shaftOmega[index] * 60.0 / (2.0 * std::numbers::pi);
+                    unitState.turbinePowerKw = turbochargerTurbinePowerW[index] * 0.001;
+                    unitState.compressorPowerKw = shaftAdvance.compressorPowerWatts * 0.001;
+                    unitState.compressorMassFlowKgPerSecond = unitFlowKgPerSecond;
+                    shaftSpeedSumRpm += unitState.shaftSpeedRpm;
                 }
                 state_.turbochargerCount = static_cast<std::uint32_t>(turbochargerCount);
                 state_.forcedInductionShaftSpeedRpm = shaftSpeedSumRpm / static_cast<double>(turbochargerCount);
-                state_.forcedInductionShaftSpeedRatio = state_.forcedInductionShaftSpeedRpm
-                    * 2.0 * std::numbers::pi / 60.0 / std::max(1.0, designOmega);
+                if (identicalUnits) {
+                    state_.forcedInductionShaftSpeedRatio = state_.forcedInductionShaftSpeedRpm
+                        * 2.0 * std::numbers::pi / 60.0 / std::max(1.0, designOmega);
+                } else {
+                    // Unequal units each have their own design speed: the
+                    // ratio is the mean of theirs, and the overspeed scale
+                    // the charge sees is weighted by each unit's flow share.
+                    auto ratioSum = 0.0;
+                    turbochargerOverspeedScale = 0.0;
+                    for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                        ratioSum += shaftOmega[index] / std::max(1.0,
+                            unit[index]->designShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
+                        turbochargerOverspeedScale += turbo.unitSizes[index] / unitSizeSum
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                    }
+                    state_.forcedInductionShaftSpeedRatio = ratioSum / static_cast<double>(turbochargerCount);
+                }
                 // The pressure head is read from the compressor map at the
                 // flow the engine draws. The throttle is not a gain here: its
                 // measured flow changes the compressor work and head, and a
@@ -2984,12 +3044,12 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 } else {
                     pressureRatioTarget = parallelCompressorPressureRatio_;
                     for (std::size_t index = 0; index < turbochargerCount; ++index) {
-                        const auto point = compressorOperatingPoint(turbo, designFlowKgPerSecond, shaftOmega[index],
-                            state_.turbochargers[index].compressorMassFlowKgPerSecond, ambientTemperatureK,
-                            config_.ambientPressureKpa);
+                        const auto point = compressorOperatingPoint(*unit[index], unitDesignFlowKgPerSecond[index],
+                            shaftOmega[index], state_.turbochargers[index].compressorMassFlowKgPerSecond,
+                            ambientTemperatureK, config_.ambientPressureKpa);
                         state_.turbochargers[index].compressorFlowCoefficientRatio = point.flowCoefficientRatio;
-                        state_.turbochargers[index].compressorEfficiency = turbo.compressorEfficiency
-                            * compressorOverspeedEfficiencyScale(turbo, shaftOmega[index]);
+                        state_.turbochargers[index].compressorEfficiency = unit[index]->compressorEfficiency
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
                     }
                 }
                 if (chargeResolved) pressureRatioTarget = chargePressureKpa_ / config_.ambientPressureKpa;
@@ -3010,8 +3070,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // as much as the work it loses (exactly 1 up to the line).
             if (config_.forcedInduction.enabled
                     && config_.forcedInduction.type == ForcedInductionType::turbocharger)
-                chargeCompressionEfficiency *= compressorOverspeedEfficiencyScale(config_.forcedInduction,
-                    state_.forcedInductionShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
+                chargeCompressionEfficiency *= turbochargerOverspeedScale >= 0.0 ? turbochargerOverspeedScale
+                    : compressorOverspeedEfficiencyScale(config_.forcedInduction,
+                        state_.forcedInductionShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
             if (rootsPowerW >= 0.0) {
                 chargeCompressionEfficiency = rootsPowerW > 0.0
                     ? std::clamp(compressorPowerW * config_.forcedInduction.compressorEfficiency
@@ -6213,11 +6274,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         if (config_.forcedInduction.enabled
             && config_.forcedInduction.type == ForcedInductionType::turbocharger
             && exhaustTurbineFaces_.empty()) {
+            // The units' sizes add up to their count while all are 1.
+            auto unitSizeSum = 0.0;
+            for (std::size_t unit = 0; unit < std::clamp<std::size_t>(
+                    config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers); ++unit)
+                unitSizeSum += config_.forcedInduction.unitSizes[unit];
             const auto turbineAreaM2 = (config_.forcedInduction.turbineFlowAreaMm2
                 + state_.wastegateOpening
                     * config_.forcedInduction.wastegateFlowAreaMm2) * 1.0e-6
-                * static_cast<double>(std::clamp<std::size_t>(
-                    config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers));
+                * unitSizeSum;
             // Turbine throat and downstream system are two restrictions IN
             // SERIES, so their losses add and the effective area is the
             // reciprocal-square-sum, not the smaller of the two. The old `min`
@@ -6331,12 +6396,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             if (state_.exhaustValveCount != 0)
                 static_cast<void>(physicalExhaustNetwork.setExhaustValveOpening(
                     state_.exhaustValveOpening));
+            // A unit of another size scales its turbine and gate alike
+            // (`turbochargerUnit`), so only the face's area changes; x 1.0
+            // is exact for the default sizes.
             for (const auto& face : exhaustTurbineFaces_) {
                 static_cast<void>(physicalExhaustNetwork.setRestrictionOpeningAreaM2(
-                    face.interfaceIndex, (turbineAreaM2 + gateAreaM2) * face.turbochargerShare));
+                    face.interfaceIndex, (turbineAreaM2 + gateAreaM2) * face.turbochargerShare
+                        * config_.forcedInduction.unitSizes[face.turbocharger]));
                 static_cast<void>(physicalExhaustNetwork.setRestrictionTurbine(
                     face.interfaceIndex, wheelShare,
-                    config_.forcedInduction.turbineEfficiency));
+                    config_.forcedInduction.turbineEfficiency,
+                    config_.forcedInduction.turbineNozzleAndRotor));
             }
             const auto keepMassLedger = options_.exhaustMassLedger.value_or(false);
             const auto networkMassKg = [&physicalExhaustNetwork]() noexcept {
