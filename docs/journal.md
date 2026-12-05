@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-05 — main after merging the Blair, S29 and S18 branches
+
+- Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
+- The owner listened to S18's A/B (`ab-delai-allumage`) and accepted all three.
+- VS build green; full ctest -j 4: 131/131 in 1,697 s, no rerun.
+- Not pushed, not released; not seen in the app.
+
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
 - Instrument: `--energy-balance` gains spark-to-ignition, spark-to-10 %, 10-90 % and CA50 (main CSV md5-identical, K20A and RC8 saved-ECU). Delay itself 0.05-0.23 ms, 1-4 crank steps. Spark to 10 % at full load: K20A 14.5-20.4 deg (2,000-8,000), 2JZ 13.5-17.8, EJ25 8.3-12.2, CP4 13.6-21.5, RC8 12-18; part load near 0.54 atm 16-24 deg. Heywood fig. 9-17's engine (0.54 atm): 18-29 deg at 750-3,000 rpm, ~N^(1/3); the model's ~N^0.25, all of its speed rise from the delay (x0: K20A flat at 14.7 deg).
