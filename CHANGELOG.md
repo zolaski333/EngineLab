@@ -126,6 +126,12 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **An audio export and a loop pack follow the ECU's idle target and rev
+  limiter.** They idled at the engine's configured idle and ran the limiter
+  stage to 3 % over the redline whatever was tuned in the ECU page. A tuned
+  idle target or limiter is now what they run to. An engine left untuned
+  exports exactly as before.
+
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
   They now take 12 mm2 a litre, as the engine designer sizes it.

@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-06 — Exports follow the ECU (N03); each turbo jet in its own gas (N13)
+
+- N03: the offline export and the loop pack now take the ECU's idle target and, once tuned (|active - authored| >= 0.5 rpm), its rev limit. Untuned keeps redline x 1.03: all 18 catalogue default exports byte-identical to 7ddf8b9 (master.wav), K20A and 2JZ loop packs 0 files differ. No catalogue engine authors its limiter at 1.03 x redline (2JZ 7,000 vs 7,416, Merlin 3,200 vs 3,914, CP2 10,500 vs 10,300...).
+- Following the authored limiter by default is a sound change: limiter-stage speed barely moves (soft cut 220 rpm under the limit) except Merlin (mean 3,053 -> 2,969) and TDI (4,798 -> 4,718); totals Merlin rev_up -3.2 / overrun -7.4 dB, 2JZ overrun -2.6, EJ25 -1.7, others < 1 dB. Pairs in `EngineLab-essais/ab-export-limiteur` (whole exports, not loudness-matched), waiting on the owner. `AbClipRenderer`'s own trajectory still uses 1.03 x redline.
+- N13 measured (hold-lift, 1.6-2.4 s): runners rho / c 1.7-2.7 kg/m3 / 358-384 m/s; turbine outlet 0.36-0.52 / 511-646 m/s. Own gas raises the analytic turbine jet +24-33 dB, wastegate +35 (2JZ), inducer +11-22; BOV within 2 %.
+- Rendered (`AudioRenderHarness --turbo-jet-media`): forced-induction stem +7.0-11.1 dB hold-lift, +2.8-8.6 WOT, up to +26 dB at 8 kHz; master >= 0.1 dB only from 2-4 kHz up: 8 kHz +2.3 (I5) to +23.2 dB (TDI) hold-lift, +1-3 dB WOT; master total +0.01 dB. Not refuted; behind `setTurboJetOwnMediaEnabled`, off (off = byte-identical masters and stems, 2JZ, EJ25, I5, TDI). A/B clips (level per segment) in `EngineLab-essais/ab-jets-turbo`, not listened to.
+- Not measured: real time (off adds ~8 clamps/smooths a sample; on, one `jetMediaFor` a block); the new tests were not run against the unfixed code (D04's do not compile against the old API).
+
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
 - Instrument: `--energy-balance` gains spark-to-ignition, spark-to-10 %, 10-90 % and CA50 (main CSV md5-identical, K20A and RC8 saved-ECU). Delay itself 0.05-0.23 ms, 1-4 crank steps. Spark to 10 % at full load: K20A 14.5-20.4 deg (2,000-8,000), 2JZ 13.5-17.8, EJ25 8.3-12.2, CP4 13.6-21.5, RC8 12-18; part load near 0.54 atm 16-24 deg. Heywood fig. 9-17's engine (0.54 atm): 18-29 deg at 750-3,000 rpm, ~N^(1/3); the model's ~N^0.25, all of its speed rise from the delay (x0: K20A flat at 14.7 deg).

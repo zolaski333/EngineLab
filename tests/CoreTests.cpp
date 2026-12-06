@@ -3174,13 +3174,12 @@ int main() {
                         && media.wastegateOutlet.soundSpeedMps > media.turbineOutlet.soundSpeedMps,
                     "the turbine's jet forms in hot exhaust, the wastegate's hotter still");
             const auto render = [&](bool own, bool withMedia) {
-                auto turbineOnly = broadbandConfig;
-                turbineOnly.compressorInducerDiameterMm = 0.0;
-                enginelab::ForcedInductionAcoustics jets(turbineOnly);
+                enginelab::ForcedInductionAcoustics jets(broadbandConfig);
                 require(jets.prepare(48'000.0), "the turbine-jet fixture must prepare");
                 require(!jets.ownJetMediaEnabled(), "a jet takes the runners' mean gas by default");
                 jets.setOwnJetMediaEnabled(own);
                 auto input = broadbandInput;
+                input.correctedAirFlowKgPerSecond = 0.0F;  // the turbine's jet alone
                 input.densityKgPerM3 = 1.9F;
                 input.soundSpeedMps = 360.0F;
                 if (withMedia) input.jetMedia = media;
