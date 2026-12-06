@@ -11,7 +11,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Following the authored limiter by default is a sound change: limiter-stage speed barely moves (soft cut 220 rpm under the limit) except Merlin (mean 3,053 -> 2,969) and TDI (4,798 -> 4,718); totals Merlin rev_up -3.2 / overrun -7.4 dB, 2JZ overrun -2.6, EJ25 -1.7, others < 1 dB. Pairs in `EngineLab-essais/ab-export-limiteur` (whole exports, not loudness-matched), waiting on the owner. `AbClipRenderer`'s own trajectory still uses 1.03 x redline.
 - N13 measured (hold-lift, 1.6-2.4 s): runners rho / c 1.7-2.7 kg/m3 / 358-384 m/s; turbine outlet 0.36-0.52 / 511-646 m/s. Own gas raises the analytic turbine jet +24-33 dB, wastegate +35 (2JZ), inducer +11-22; BOV within 2 %.
 - Rendered (`AudioRenderHarness --turbo-jet-media`): forced-induction stem +7.0-11.1 dB hold-lift, +2.8-8.6 WOT, up to +26 dB at 8 kHz; master >= 0.1 dB only from 2-4 kHz up: 8 kHz +2.3 (I5) to +23.2 dB (TDI) hold-lift, +1-3 dB WOT; master total +0.01 dB. Not refuted; behind `setTurboJetOwnMediaEnabled`, off (off = byte-identical masters and stems, 2JZ, EJ25, I5, TDI). A/B clips (level per segment) in `EngineLab-essais/ab-jets-turbo`, not listened to.
-- Not measured: real time (off adds ~8 clamps/smooths a sample; on, one `jetMediaFor` a block); the new tests were not run against the unfixed code (D04's do not compile against the old API).
+- Not measured: real time (off adds ~8 clamps/smooths a sample; on, one `jetMediaFor` a block); the new tests were not run against the unfixed code (D04's do not compile against the old API). VS build green; full ctest -j 4: 131/131 in 1,682 s, alone.
 
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
