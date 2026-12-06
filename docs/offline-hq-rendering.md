@@ -63,7 +63,7 @@ engine holds: a limiter or an idle target moved in the ECU page is what the
 export follows (the Audio workshop hands it the running calibration). An
 untuned limiter keeps the profile's target of 3 % over the redline: no
 catalogue engine authors its limiter there, and following it changes the
-default export, which waits on the owner's A/B (journal 2026-12-05).
+default export, which waits on the owner's A/B (journal 2026-12-06).
 
 Every export writes its canonical copy to `scenario.json`. It can be edited and
 replayed:
