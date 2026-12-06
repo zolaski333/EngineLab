@@ -92,6 +92,12 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **Limits on the pops and bangs, in the ECU tuner.** With backfires on
+  (Audio workshop), the *Pops and bangs* page sets how long the overrun
+  pops last on one lift, how long they take to thin out after that, the
+  speed above which and the coolant temperature under which they do not
+  run (`afterfire.*` in the ECU tables). All 0, the default: the pops run
+  as before. Without backfires they do nothing.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow

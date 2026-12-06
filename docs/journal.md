@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-06 — Limits on the pops-and-bangs map (S25)
+
+- Built, off by default: four ECU table settings on the existing late-spark overrun map, `afterfire.max_time_s`, `decay_s`, `max_rpm`, `min_coolant_c` (petrol four-strokes and rotaries; none on a two-stroke or a diesel). They decide only when the ECU keeps the fuel and the late spark; the decay uses the upshift's injection cut. No new physics.
+- Lab Twin, backfires on, lift at 3,771 rpm, 3 s overrun (`AfterfireHarness --pops-*`): free, the map runs +0.26..+3.0 s and 3.59 kJ react from 1 s after the lift; 0.5 s: 0.496 s, 0.000 kJ; 0.3 s + 1 s decay: 1.30 s, 0.36 kJ; 3,500 rpm: from 3,499 rpm at +1.87 s, nothing before; 130 C: never, 0.000 kJ; 60 C, and all four at 0: identical to free.
+- The lift's own last charges react 0.87 kJ in the first 0.5 s whatever the limits: the reaction gate is the strategy plus the latched fuel cut, not the map.
+- Off (keys absent) = main 7ddf8b9: `AfterfireHarness --backfires --trace` on 8 engines (wall-clock lines aside), dyno sweeps of K20A, 2JZ, LS3, Lab Twin, CP2 MT-07, 13B, AudioRender's 24 files and its report from line 12 (lines 4-11: the real-time wiring check, wall clock).
+- `EngineLab.AfterfireStrategy` fails (7 checks) with the ECU reading every limit as zero; `EngineLab.AfterfirePopsLimits` fails on main's harness.
+- Clips (`EngineLab-essais/s25-strategie-detonations/clips`, 4 settings against the Lab Twin without them): not listened to.
+- Not measured: real time with backfires on (4 table lookups a step, only then; the timing runs shared the machine), any engine but the Lab Twin with limits, a real tuner's values.
+
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
 - Instrument: `--energy-balance` gains spark-to-ignition, spark-to-10 %, 10-90 % and CA50 (main CSV md5-identical, K20A and RC8 saved-ECU). Delay itself 0.05-0.23 ms, 1-4 crank steps. Spark to 10 % at full load: K20A 14.5-20.4 deg (2,000-8,000), 2JZ 13.5-17.8, EJ25 8.3-12.2, CP4 13.6-21.5, RC8 12-18; part load near 0.54 atm 16-24 deg. Heywood fig. 9-17's engine (0.54 atm): 18-29 deg at 750-3,000 rpm, ~N^(1/3); the model's ~N^0.25, all of its speed rise from the delay (x0: K20A flat at 14.7 deg).

@@ -11,6 +11,8 @@
 #
 # -DHARNESS=<EngineLabAfterfireHarness>
 set(common --engines "Audio Physics Lab" --backfires --liftoff-rpm 3400)
+# Under the map's free start (~3,850 rpm), over the speed at the tip-in (~3,300).
+set(MAXIMUM_RPM 3500)
 
 function(run_pops prefix)
     execute_process(COMMAND "${HARNESS}" ${common} ${ARGN}
