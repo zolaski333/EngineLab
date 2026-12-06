@@ -247,10 +247,13 @@ struct Metrics final {
     double popsHeatWhileMapKj { 0.0 };
     double popsHeatAfterMapKj { 0.0 };
     double popsRpmAtFirstMap { 0.0 };
+    // From 1 s after lift-off until the map's first firing (or the tip-in).
     double popsHeatBeforeMapKj { 0.0 };
-    // From 0.75 s after the map's first firing to the tip-in, kJ: past a
-    // 0.5 s pops duration and its pockets, this is zero.
+    // From 1 s after lift-off to the tip-in, kJ: past the lift's own last
+    // charges (they react once the fuel cut latches, map or not) and a
+    // 0.5 s pops duration with its pockets, this is zero.
     double popsHeatLateKj { 0.0 };
+    double popsRpmAtTipIn { 0.0 };
     // The exhaust's reaction energy in 0.25 s bins from lift-off, kJ.
     std::vector<double> popsHeatBinsKj;
 };
@@ -953,6 +956,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         std::move(overrunSimulationDurationsSeconds), stepSeconds);
     metrics.tipInTime = t;
     metrics.popsLimitsSet = popsLimitsSet;
+    metrics.popsRpmAtTipIn = simulator.state().rpm;
     for (auto index = liftOffIndex; index < samples.size(); ++index) {
         if (!samples[index].overrunActive) continue;
         const auto since = samples[index].t - metrics.liftOffTime;
@@ -965,17 +969,16 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     for (auto index = liftOffIndex; index < samples.size(); ++index) {
         const auto since = samples[index].t - metrics.liftOffTime;
         const auto kj = samples[index].heatKw * stepSeconds;
-        if (metrics.popsFirstMapSeconds < 0.0 || since < metrics.popsFirstMapSeconds)
-            metrics.popsHeatBeforeMapKj += kj;
-        else if (since > metrics.popsLastMapSeconds + 0.2)
+        if (metrics.popsFirstMapSeconds < 0.0 || since < metrics.popsFirstMapSeconds) {
+            if (since >= 1.0) metrics.popsHeatBeforeMapKj += kj;
+        } else if (since > metrics.popsLastMapSeconds + 0.2)
             metrics.popsHeatAfterMapKj += kj;
         else
             metrics.popsHeatWhileMapKj += kj;
         const auto bin = static_cast<std::size_t>(std::max(0.0, since) / 0.25);
         if (metrics.popsHeatBinsKj.size() <= bin) metrics.popsHeatBinsKj.resize(bin + 1, 0.0);
         metrics.popsHeatBinsKj[bin] += kj;
-        if (metrics.popsFirstMapSeconds >= 0.0 && since >= metrics.popsFirstMapSeconds + 0.75)
-            metrics.popsHeatLateKj += kj;
+        if (since >= 1.0) metrics.popsHeatLateKj += kj;
     }
     {
         const auto atTipIn = simulator.exhaustUnburnedPocketCounters();
@@ -1304,11 +1307,18 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     return metrics.reactionWindowSimulationTiming.overBudgetBlockCount > 0;
 }
 
+/** A late-spark map is expected to burn in the exhaust, unless the ECU's
+ *  pops limits held it off for the whole overrun (a speed or a coolant
+ *  temperature): then the overrun is a clean fuel cut, as asked. */
+[[nodiscard]] bool afterfireExpected(const Metrics& metrics) noexcept {
+    return enginelab::afterfireRetainsFuel(metrics.effectiveCalibration.strategy)
+        && !(metrics.popsLimitsSet && metrics.overrunActiveSteps == 0);
+}
+
 [[nodiscard]] bool violatesPhysicalAfterfireContract(
     const Metrics& metrics) noexcept {
     if (!metrics.ran) return true;
-    const auto expectsAfterfire = enginelab::afterfireRetainsFuel(
-        metrics.effectiveCalibration.strategy);
+    const auto expectsAfterfire = afterfireExpected(metrics);
     if (!expectsAfterfire) return false;
     return metrics.overrunActiveSteps == 0
         || !(metrics.meteredFuelMg > 0.0)
@@ -1391,10 +1401,10 @@ void report(const Metrics& metrics) {
         metrics.popsLimitsSet ? "SET" : "off",
         metrics.popsFirstMapSeconds, metrics.popsLastMapSeconds, metrics.popsRpmAtFirstMap,
         metrics.popsHeatWhileMapKj, metrics.popsHeatAfterMapKj);
-    std::printf("    pops  map ran for %.3f s; reaction %.3f kJ before the map, %.3f kJ from its"
-                " start +0.75 s\n",
+    std::printf("    pops  map ran for %.3f s; reaction %.3f kJ from 1 s after lift-off to the map, %.3f kJ from"
+                " 1 s after lift-off (%.0f rpm at the tip-in)\n",
         metrics.popsFirstMapSeconds >= 0.0 ? metrics.popsLastMapSeconds - metrics.popsFirstMapSeconds : 0.0,
-        metrics.popsHeatBeforeMapKj, metrics.popsHeatLateKj);
+        metrics.popsHeatBeforeMapKj, metrics.popsHeatLateKj, metrics.popsRpmAtTipIn);
     std::printf("    pops  reaction by 0.25 s from lift-off, kJ:");
     for (const auto kj : metrics.popsHeatBinsKj) std::printf(" %.3f", kj);
     std::printf("\n");
@@ -1476,8 +1486,7 @@ void report(const Metrics& metrics) {
         static_cast<unsigned long long>(
             metrics.reactionWindowSimulationTiming.overBudgetBlockCount),
         violatesSimulationBudget(metrics) ? "INVALID" : "valid");
-    const auto expectsAfterfire = enginelab::afterfireRetainsFuel(
-        calibration.strategy);
+    const auto expectsAfterfire = afterfireExpected(metrics);
     std::printf("    physical afterfire expected=%s induction=%s"
                 " heat_events=%d source_events=%llu  %s\n",
         expectsAfterfire ? "yes" : "no",
