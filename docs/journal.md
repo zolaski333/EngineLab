@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-06 — Full-load filling (S20): no generic air deficit; the K20A's gap is its cam phaser map
+
+- Claim tested: journal 2026-10-30's VE 1.07-1.13 implied for the K20 at 7,000 rpm. It came from the constant-gamma gas's BSFC (209-233 g/kWh); today the model burns 248-289 g/kWh at the makers' points (lambda 0.88-0.90). Heywood's figs. 6-8/6-10/6-11 read 0.80-0.95 for older two-valve engines; no public WOT airflow exists for any catalogue engine.
+- `DynoSweepHarness --energy-balance --step 500`, NA engines with makers' figures: sim/maker torque at their torque / power points K20A 0.92/0.92, LS3 1.02/1.04, Hayabusa 1.01/1.03, CP2 0.98/0.98, CP3 1.01/1.02, CP4 1.00; Big Twin, Aircooled 1.09-1.13 (their flame anchors). All 110 rows `ve/delivered_ve` 0.984-1.002.
+- New flags `--ambient-kpa/--ambient-c` (absent: md5-identical). At the makers' rating air (99 kPa dry, 25 C) the reference gate reads K20A -10/-11 %, LS3 -1/+1, Hayabusa -2/+1, CP2 -5/-5, CP3 -2/-1, CP4 -4/+1. Holding the model's efficiency, pumping and friction, the makers' torque needs a delivered VE 0-5 % above the model's, the K20A 10 %.
+- One factor at a time: intake port plateau 0.58 -> 0.65 (new `--intake-port-plateau`): K20A +3.9 %, others 0 to +2 %. WOT burnt-gas fraction at spark 1.5-4.9 % (Heywood fig. 6-19: ~7 %): no room. The intake wall is at ambient (no charge heating): the model is optimistic there.
+- The K20A: `sport_na`'s phaser map (28/12 deg advance at 6,000; unsourced, 2026-07-13). Advances at 0, lift multipliers kept: 7,000 rpm 190 -> 210 N.m, 8,000 177 -> 195 N.m (163 kW; Honda 206 N.m, 162 kW), 2,000 rpm 202 -> 199; idle 945 -> 971 rpm, `held_rpm_stddev` 100 -> 106. Catalogue unchanged: owner's call.
+- A/B clips (AbClipRenderer, -20 LUFS a segment) in `EngineLab-essais/s20-remplissage/ab-phaseur-k20a`, not listened to: rev-up +0.6 dB before normalisation, octave bands -0.7..-1.3 dB at 63-250 Hz, +0.8..+1.3 dB at 4-16 kHz; idle within 0.2 dB.
+- Refuted (`refuted.md`, Intake). Not measured: turbo engines at rating air, AudioRenderHarness, real time (no physics change by default).
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
