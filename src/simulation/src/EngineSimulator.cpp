@@ -1,5 +1,7 @@
 #include <enginelab/simulation/EngineSimulator.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/simulation/EngineThermalModel.hpp>
@@ -619,21 +621,14 @@ struct ParallelSubstepState final {
  * The returned area already carries Cd, so callers pass a discharge coefficient
  * of 1.0 alongside it.
  */
-[[nodiscard]] double effectiveValveAreaMm2(double boreMm, double liftMm,
+[[nodiscard]] double effectiveValveAreaMm2(double liftMm,
                                            std::uint32_t valveCount,
-                                           double configuredDiameterMm,
+                                           double diameterMm,
                                            double dischargeCoefficient,
-                                           double multiValveBoreRatio,
-                                           double singleValveBoreRatio,
                                            double maximumHeadAreaFraction) noexcept {
     const auto count = static_cast<double>(std::clamp<std::uint32_t>(valveCount, 1, 4));
-    // A multi-valve head packs smaller valves: literature per-valve D/B is
-    // 0.44-0.48 intake and 0.38-0.42 exhaust for a two-valve head, against
-    // 0.37-0.40 and 0.30-0.34 for a four-valve one. The ordering is what buys
-    // a four-valve head its extra total area despite the smaller valves.
-    const auto derivedRatio = valveCount == 1 ? singleValveBoreRatio : multiValveBoreRatio;
-    const auto diameterMm = configuredDiameterMm > 0.0
-        ? configuredDiameterMm : std::clamp(boreMm * derivedRatio, 12.0, 80.0);
+    // `diameterMm` is the cylinder's own, else the bore's share for its
+    // count (ValveSizing.hpp: a multi-valve head packs smaller valves).
     const auto coefficient = std::max(0.0, dischargeCoefficient);
     const auto curtainAreaMm2 = count * std::numbers::pi * diameterMm
         * std::max(0.0, liftMm);
@@ -4867,15 +4862,13 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 ? portFlow(chamberKpa, exhaustRunnerPressureKpa_[cylinderIndex]) : PortFlowCondition {};
             const auto intakeArea = twoStroke
                 ? transferPortsAreaMm2(config_.twoStroke, cylinder, cyclePhase, transferFlow)
-                : effectiveValveAreaMm2(cylinder.boreMm, intakeLift,
-                    cylinder.intakeValveCount, cylinder.intakeValveDiameterMm,
-                    valveTrain.intakeDischargeCoefficient, 0.40, 0.50, 0.58);
+                : effectiveValveAreaMm2(intakeLift, cylinder.intakeValveCount,
+                    intakeValveDiameterMm(cylinder), valveTrain.intakeDischargeCoefficient, 0.58);
             const auto exhaustArea = twoStroke
                 ? exhaustPortsAreaMm2(config_.twoStroke, cylinder, exhaustPortOpenDegrees, cyclePhase,
                     exhaustFlow)
-                : effectiveValveAreaMm2(cylinder.boreMm, exhaustLift,
-                    cylinder.exhaustValveCount, cylinder.exhaustValveDiameterMm,
-                    valveTrain.exhaustDischargeCoefficient, 0.34, 0.41,
+                : effectiveValveAreaMm2(exhaustLift, cylinder.exhaustValveCount,
+                    exhaustValveDiameterMm(cylinder), valveTrain.exhaustDischargeCoefficient,
                     std::clamp(options_.exhaustMaximumHeadAreaFraction.value_or(
                         cams.config->exhaustPortHeadAreaFraction > 0.0
                             ? cams.config->exhaustPortHeadAreaFraction : 0.51),
@@ -5112,10 +5105,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 intakeValveAreaAheadM2[cylinderIndex] = (twoStroke
                     ? transferPortsAreaMm2(config_.twoStroke, cylinder,
                         std::fmod(cyclePhase + aheadDegrees, cycleDegrees), transferFlow)
-                    : effectiveValveAreaMm2(
-                        cylinder.boreMm, ahead.intakeLiftMm, cylinder.intakeValveCount,
-                        cylinder.intakeValveDiameterMm, ahead.intakeDischargeCoefficient,
-                        0.40, 0.50, 0.58)) * valveAreaScale
+                    : effectiveValveAreaMm2(ahead.intakeLiftMm, cylinder.intakeValveCount,
+                        intakeValveDiameterMm(cylinder), ahead.intakeDischargeCoefficient,
+                        0.58)) * valveAreaScale
                     * std::clamp(options_.intakeValveAreaMultiplier.value_or(1.0),
                         0.05, 8.0);
                 if (twoStroke && transferDuctCount_[cylinderIndex] > 1) {

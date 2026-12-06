@@ -69,8 +69,8 @@ struct CylinderSize final {
 inline constexpr double defaultExhaustPortHeadAreaFraction = 0.51;
 
 /** The exhaust valve diameter a cylinder runs: its own, else the bore's share
- *  (0.41 for one valve, 0.34 for more, 12 to 80 mm), as EngineSimulator
- *  derives it. */
+ *  for its count (ValveSizing.hpp's `defaultValveDiameterMm`), as
+ *  EngineSimulator runs it. */
 [[nodiscard]] double exhaustValveDiameterMm(const CylinderConfig& cylinder) noexcept;
 
 /**

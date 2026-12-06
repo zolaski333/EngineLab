@@ -1,4 +1,5 @@
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -99,7 +100,7 @@ std::string resizeConnectingRods(EngineConfig& config, double rodMm) {
 
 double exhaustValveDiameterMm(const CylinderConfig& cylinder) noexcept {
     if (cylinder.exhaustValveDiameterMm > 0.0) return cylinder.exhaustValveDiameterMm;
-    return std::clamp(cylinder.boreMm * (cylinder.exhaustValveCount == 1U ? 0.41 : 0.34), 12.0, 80.0);
+    return defaultValveDiameterMm(cylinder.boreMm, cylinder.exhaustValveCount, false);
 }
 
 namespace {

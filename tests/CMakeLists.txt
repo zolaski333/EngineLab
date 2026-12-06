@@ -841,6 +841,19 @@ target_compile_definitions(EngineLabEngineModel3DTests PRIVATE ENGINELAB_CATALOG
 enginelab_set_warnings(EngineLabEngineModel3DTests)
 add_test(NAME EngineLab.EngineModel3D COMMAND EngineLabEngineModel3DTests)
 
+# The valve diameter an engine runs when its file writes none, for one to four
+# valves a side (review D06): the rule, the simulator and the designer's lift.
+add_executable(EngineLabValveSizingTests ValveSizingTests.cpp)
+target_link_libraries(EngineLabValveSizingTests PRIVATE EngineLab::Catalog EngineLab::Exhaust
+    EngineLab::Ecu EngineLab::Events EngineLab::Physics EngineLab::Simulation)
+target_compile_definitions(EngineLabValveSizingTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabValveSizingTests)
+add_test(NAME EngineLab.ValveSizing COMMAND EngineLabValveSizingTests)
+set_tests_properties(EngineLab.ValveSizing PROPERTIES TIMEOUT 600)
+if(MSVC)
+    target_link_options(EngineLabValveSizingTests PRIVATE /STACK:8388608)
+endif()
+
 # UTF-8 text decoded as Windows-1252 and saved again ("â€¦" for an ellipsis)
 # has reached the menus twice; no source file may hold it.
 add_test(NAME EngineLab.SourceEncoding

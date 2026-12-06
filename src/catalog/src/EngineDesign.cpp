@@ -5,6 +5,7 @@
 #include <enginelab/foundation/IntakeResize.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -1345,7 +1346,9 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
         config.firingOrder = order;
 
         // Head and cams.
-        const auto intakeValveDiameter = bore * (valvesPerSide > 1 ? 0.40 : 0.50);
+        // The valve the simulator runs (no diameter is written): the lift
+        // goes with it, so a third or fourth valve a side lifts less.
+        const auto intakeValveDiameter = bore * defaultValveBoreRatio(valvesPerSide, true);
         CamshaftConfig cams;
         // A rotary's ports as valves of its face's 1,080 deg cycle: a
         // side-port Renesis-class face's (the catalogue 13B's estimate, no
