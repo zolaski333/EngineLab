@@ -111,8 +111,21 @@ void runAndHear(const enginelab::EngineConfig& engine, double rpm,
                 const std::filesystem::path& outputDirectory) {
     enginelab::OfflineAudioExportRequest request;
     request.engine = engine;
+    // Cranked, then governed from idle to the target and held there.
+    const auto idle = std::max(300.0, engine.idleRpm);
     request.scenario = { "large-engine", {
-        { "held", 2.5, true, false, true, 0.7, 0.7, 0.0, 0.0, rpm, rpm },
+        { .name = "crank", .durationSeconds = 1.5,
+          .ignitionEnabled = true, .starterEngaged = true, .governed = false,
+          .throttleStart = 0.0, .throttleEnd = 0.0, .loadStart = 0.0, .loadEnd = 0.0,
+          .targetRpmStart = 0.0, .targetRpmEnd = 0.0 },
+        { .name = "rise", .durationSeconds = 2.0,
+          .ignitionEnabled = true, .starterEngaged = false, .governed = true,
+          .throttleStart = 0.7, .throttleEnd = 0.7, .loadStart = 0.0, .loadEnd = 0.0,
+          .targetRpmStart = idle, .targetRpmEnd = rpm },
+        { .name = "held", .durationSeconds = 2.0,
+          .ignitionEnabled = true, .starterEngaged = false, .governed = true,
+          .throttleStart = 0.7, .throttleEnd = 0.7, .loadStart = 0.0, .loadEnd = 0.0,
+          .targetRpmStart = rpm, .targetRpmEnd = rpm },
     } };
     request.outputDirectory = outputDirectory;
     request.assetRoot = ENGINELAB_CATALOG_ROOT;
@@ -126,14 +139,19 @@ void runAndHear(const enginelab::EngineConfig& engine, double rpm,
     require(result.compiledExhaustTopologyActive,
         engine.name + ": the physical exhaust network carries every path");
     require(std::isfinite(result.masterPeak) && std::isfinite(result.masterRms)
-            && result.masterPeak > 0.0 && result.masterRms > 0.0,
-        engine.name + ": the master is finite and not silent");
+            && result.masterPeak > 1.0e-3 && result.masterRms > 1.0e-4,
+        engine.name + ": the master is finite and audible");
+    require(result.stageSpeeds.size() == 3U, engine.name + ": every stage is reported");
+    const auto settled = result.stageSpeeds.back().settledRpm;
+    require(std::abs(settled - rpm) < 0.10 * rpm,
+        engine.name + ": the engine runs and holds its target, settled at "
+            + std::to_string(settled) + " rpm");
     require(result.droppedPressureSamples == 0 && result.droppedFiringEvents == 0,
         engine.name + ": no telemetry was dropped");
     std::cout << engine.name << ": paths=" << engine.exhaustPaths.size()
               << " intake_paths=" << engine.intakePaths.size()
               << " cylinders=" << engine.cylinders.size()
-              << " peak=" << result.masterPeak << " rms=" << result.masterRms
+              << " settled_rpm=" << settled << " peak=" << result.masterPeak << " rms=" << result.masterRms
               << " delay_truncations=" << result.delayTruncationCount << '\n';
 }
 
