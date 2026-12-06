@@ -11,7 +11,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Lab Twin, backfires on, lift at 3,771 rpm, 3 s overrun (`AfterfireHarness --pops-*`): free, the map runs +0.26..+3.0 s and 3.59 kJ react from 1 s after the lift; 0.5 s: 0.496 s, 0.000 kJ; 0.3 s + 1 s decay: 1.30 s, 0.36 kJ; 3,500 rpm: from 3,499 rpm at +1.87 s, nothing before; 130 C: never, 0.000 kJ; 60 C, and all four at 0: identical to free.
 - The lift's own last charges react 0.87 kJ in the first 0.5 s whatever the limits: the reaction gate is the strategy plus the latched fuel cut, not the map.
 - Off (keys absent) = main 7ddf8b9: `AfterfireHarness --backfires --trace` on 8 engines (wall-clock lines aside), dyno sweeps of K20A, 2JZ, LS3, Lab Twin, CP2 MT-07, 13B, AudioRender's 24 files and its report from line 12 (lines 4-11: the real-time wiring check, wall clock).
-- `EngineLab.AfterfireStrategy` fails (7 checks) with the ECU reading every limit as zero; `EngineLab.AfterfirePopsLimits` fails on main's harness.
+- `EngineLab.AfterfireStrategy` fails (7 checks) with the ECU reading every limit as zero; `EngineLab.AfterfirePopsLimits` fails on main's harness. VS build green; full ctest -j 4: 133/133 in 1,693 s, alone.
 - Clips (`EngineLab-essais/s25-strategie-detonations/clips`, 4 settings against the Lab Twin without them): not listened to.
 - Not measured: real time with backfires on (4 table lookups a step, only then; the timing runs shared the machine), any engine but the Lab Twin with limits, a real tuner's values.
 
