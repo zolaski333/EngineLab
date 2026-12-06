@@ -13,7 +13,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - One factor at a time: intake port plateau 0.58 -> 0.65 (new `--intake-port-plateau`): K20A +3.9 %, others 0 to +2 %. WOT burnt-gas fraction at spark 1.5-4.9 % (Heywood fig. 6-19: ~7 %): no room. The intake wall is at ambient (no charge heating): the model is optimistic there.
 - The K20A: `sport_na`'s phaser map (28/12 deg advance at 6,000; unsourced, 2026-07-13). Advances at 0, lift multipliers kept: 7,000 rpm 190 -> 210 N.m, 8,000 177 -> 195 N.m (163 kW; Honda 206 N.m, 162 kW), 2,000 rpm 202 -> 199; idle 945 -> 971 rpm, `held_rpm_stddev` 100 -> 106. Catalogue unchanged: owner's call.
 - A/B clips (AbClipRenderer, -20 LUFS a segment) in `EngineLab-essais/s20-remplissage/ab-phaseur-k20a`, not listened to: rev-up +0.6 dB before normalisation, octave bands -0.7..-1.3 dB at 63-250 Hz, +0.8..+1.3 dB at 4-16 kHz; idle within 0.2 dB.
-- Refuted (`refuted.md`, Intake). Not measured: turbo engines at rating air, AudioRenderHarness, real time (no physics change by default).
+- Refuted (`refuted.md`, Intake). Not measured: turbo engines at rating air, AudioRenderHarness, real time (no physics change by default). No new test (no fix). VS build green; full ctest -j 4: 131/131 in 1,681 s, alone.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
