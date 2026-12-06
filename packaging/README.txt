@@ -1,7 +1,7 @@
 EngineLab
 =========
 
-An engine simulator (four-stroke and two-stroke) whose sound comes from the
+An engine simulator (four-stroke, two-stroke and rotary) whose sound comes from the
 simulated gas dynamics, not from samples.
 
 Project page, documentation and issue tracker:
@@ -17,11 +17,14 @@ Getting started
    "More info" > "Run anyway".
    Linux: run ./EngineLab from the extracted folder.
 3. Pick an engine in the selector at the top of the window.
-4. Hold A to switch the ignition on, then hold S to crank the starter.
+4. Press A to switch the ignition on (A toggles it), then hold S to crank
+   the starter.
 5. Throttle: Q (1 %), W (10 %), E (20 %), R (100 %).
-   Press D to run the automatic dyno, Tab to change screen, P to pause.
+   Press D to run the automatic dyno, Tab for the next side-panel tab
+   (Dyno, Telemetry, Audio, Diagnostics), P to pause.
 
-All key bindings can be changed from the KEYS button.
+All key bindings can be changed from the top bar: the ... menu, Key bindings.
+The user guide (docs/user-guide.md on the project page) covers every window.
 
 
 What is in this folder

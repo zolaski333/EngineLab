@@ -361,7 +361,7 @@ void AudioPanel::paint(juce::Graphics& g) {
     g.setColour(colours::label);
     g.setFont(uiFont(13.5F));
     g.drawFittedText(utf8("Hold a key and turn the mouse wheel to adjust a level. "
-                          "Audio, in the top bar, opens the full workshop."),
+                          "Listen > Audio workshop has the full mix."),
                      area.removeFromTop(40.0F).toNearestInt(), juce::Justification::topLeft, 2, 0.9F);
 }
 
