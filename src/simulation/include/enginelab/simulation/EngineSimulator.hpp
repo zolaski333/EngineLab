@@ -159,6 +159,9 @@ struct EngineSimulatorOptions final {
     std::optional<double> exhaustValveAreaMultiplier;
     /** Diagnostic port plateau, expressed as effective area / valve-head area. */
     std::optional<double> exhaustMaximumHeadAreaFraction;
+    /** Diagnostic intake port plateau, effective area / valve-head area
+     * (absent: the production 0.58). */
+    std::optional<double> intakeMaximumHeadAreaFraction;
     /** A/B override for directed exhaust-collector momentum. Production uses it. */
     std::optional<bool> evolveExhaustJunctionAxialMomentum;
     /** A/B override: advance the exhaust's unconnected parts as networks of

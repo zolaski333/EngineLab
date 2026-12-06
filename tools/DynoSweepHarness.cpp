@@ -86,6 +86,17 @@ std::optional<double> intakeCellMillimetres;
 // --exhaust-port-plateau: the exhaust port's effective area as a fraction of
 // the valve head area (production 0.51), to read a measured flow bench against.
 std::optional<double> exhaustPortPlateauOverride;
+// --intake-port-plateau: the same for the intake port (production 0.58).
+std::optional<double> intakePortPlateauOverride;
+// --ambient-kpa, --ambient-c: the ambient (dry air) pressure and temperature
+// the engine breathes, instead of its file's (default 101.325 kPa, 22 C).
+// Makers rate at 99 kPa dry and 25 C (SAE J1349, ISO 1585), ~3 % thinner air.
+std::optional<double> ambientPressureOverrideKpa;
+std::optional<double> ambientTemperatureOverrideC;
+void applyAmbientOverride(enginelab::EngineConfig& config) {
+    if (ambientPressureOverrideKpa) config.ambientPressureKpa = *ambientPressureOverrideKpa;
+    if (ambientTemperatureOverrideC) config.ambientTemperatureC = *ambientTemperatureOverrideC;
+}
 // --energy-balance file.csv: where the fuel's energy went at each point (the
 // cylinders' ledger in EngineState, differenced over the sample window), one
 // row a point in that file. The main CSV is not touched.
@@ -784,6 +795,7 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
                          double couplingMicroseconds) {
     auto config = baseConfig;
     enginelab::normaliseEngineConfig(config);
+    applyAmbientOverride(config);
     auto calibrations = std::make_shared<enginelab::calibration::CalibrationStore>();
     if (fixedLambda) {
         namespace calibration = enginelab::calibration;
@@ -813,6 +825,7 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
         !useWellMixedExhaustJunctions;
     simulatorOptions.partitionExhaustNetwork = partitionExhaustNetworkOverride;
     simulatorOptions.exhaustMaximumHeadAreaFraction = exhaustPortPlateauOverride;
+    simulatorOptions.intakeMaximumHeadAreaFraction = intakePortPlateauOverride;
     const auto resolution =
         enginelab::applyAccuracyProfile(accuracyProfile, config, simulatorOptions);
     if (massLedgerReport) simulatorOptions.exhaustMassLedger = true;
@@ -979,6 +992,7 @@ bool validateReferencePoints(const std::filesystem::path& catalogRoot,
 
         auto config = entry.config;
         enginelab::normaliseEngineConfig(config);
+        applyAmbientOverride(config);
         enginelab::SimpleEcuModel ecu;
         enginelab::SimplifiedGasolinePhysics physics;
         enginelab::FourStrokeEventGenerator events;
@@ -987,6 +1001,7 @@ bool validateReferencePoints(const std::filesystem::path& catalogRoot,
         simulatorOptions.evolveExhaustJunctionAxialMomentum =
             !useWellMixedExhaustJunctions;
         simulatorOptions.exhaustMaximumHeadAreaFraction = exhaustPortPlateauOverride;
+        simulatorOptions.intakeMaximumHeadAreaFraction = intakePortPlateauOverride;
         enginelab::EngineSimulator simulator(
             config, ecu, physics, events, exhaust, simulatorOptions);
         const double dt = frameSeconds;
@@ -1166,6 +1181,12 @@ int main(int argc, char** argv) {
             pipeTemperatureReport = true;
         else if (argument == "--exhaust-port-plateau" && index + 1 < argc)
             exhaustPortPlateauOverride = std::stod(argv[++index]);
+        else if (argument == "--intake-port-plateau" && index + 1 < argc)
+            intakePortPlateauOverride = std::stod(argv[++index]);
+        else if (argument == "--ambient-kpa" && index + 1 < argc)
+            ambientPressureOverrideKpa = std::stod(argv[++index]);
+        else if (argument == "--ambient-c" && index + 1 < argc)
+            ambientTemperatureOverrideC = std::stod(argv[++index]);
         else if (argument == "--energy-balance" && index + 1 < argc) {
             energyBalanceOutput.open(argv[++index]);
             if (!energyBalanceOutput) {
@@ -1195,7 +1216,8 @@ int main(int argc, char** argv) {
                          " [--taper-refine k] [--min-duct-cells n] [--intake-cell-mm mm]"
                          " [--crank-degrees deg] [--coupling-us us] [--frame-hz hz]"
                          " [--exhaust-whole] [--pipe-temperature] [--scavenging]"
-                         " [--exhaust-port-plateau fraction] [--energy-balance file.csv]"
+                         " [--exhaust-port-plateau fraction] [--intake-port-plateau fraction]"
+                         " [--ambient-kpa kPa] [--ambient-c C] [--energy-balance file.csv]"
                          " [--throttle 0-1 | --map-kpa kpa | --idle] [--lambda l]\n";
             return EXIT_FAILURE;
         }

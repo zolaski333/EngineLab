@@ -4966,7 +4966,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 ? transferPortsAreaMm2(config_.twoStroke, cylinder, cyclePhase, transferFlow)
                 : effectiveValveAreaMm2(cylinder.boreMm, intakeLift,
                     cylinder.intakeValveCount, cylinder.intakeValveDiameterMm,
-                    valveTrain.intakeDischargeCoefficient, 0.40, 0.50, 0.58);
+                    valveTrain.intakeDischargeCoefficient, 0.40, 0.50,
+                    std::clamp(options_.intakeMaximumHeadAreaFraction.value_or(0.58),
+                        0.05, 1.5));
             const auto exhaustArea = twoStroke
                 ? exhaustPortsAreaMm2(config_.twoStroke, cylinder, exhaustPortOpenDegrees, cyclePhase,
                     exhaustFlow)
@@ -5217,7 +5219,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     : effectiveValveAreaMm2(
                         cylinder.boreMm, ahead.intakeLiftMm, cylinder.intakeValveCount,
                         cylinder.intakeValveDiameterMm, ahead.intakeDischargeCoefficient,
-                        0.40, 0.50, 0.58)) * valveAreaScale
+                        0.40, 0.50,
+                        std::clamp(options_.intakeMaximumHeadAreaFraction.value_or(0.58),
+                            0.05, 1.5))) * valveAreaScale
                     * std::clamp(options_.intakeValveAreaMultiplier.value_or(1.0),
                         0.05, 8.0);
                 if (twoStroke && transferDuctCount_[cylinderIndex] > 1) {
