@@ -797,6 +797,13 @@ enum class AfterfireBlocker : std::uint32_t {
     /** The overboost cut holds the fuel: the overrun map must not refuel it
      *  (audit PG-06). */
     overboostCut = 1U << 9,
+    /** Above the pops' maximum speed (calibration `afterfire.max_rpm`). */
+    aboveMaximumRpm = 1U << 10,
+    /** Coolant under the pops' minimum (`afterfire.min_coolant_c`). */
+    coolantTooCold = 1U << 11,
+    /** The pops' time on this lift has run out (`afterfire.max_time_s`
+     *  and `afterfire.decay_s`), until the throttle opens again. */
+    timeUp = 1U << 12,
 };
 
 [[nodiscard]] constexpr bool afterfireBlocked(std::uint32_t mask,

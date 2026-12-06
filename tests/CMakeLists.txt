@@ -460,6 +460,21 @@ if(MSVC)
     target_link_options(EngineLabAntiLagTests PRIVATE /STACK:8388608)
 endif()
 
+add_executable(EngineLabAfterfireStrategyTests AfterfireStrategyTests.cpp)
+target_link_libraries(EngineLabAfterfireStrategyTests PRIVATE
+    EngineLab::Calibration EngineLab::Ecu)
+enginelab_set_warnings(EngineLabAfterfireStrategyTests)
+add_test(NAME EngineLab.AfterfireStrategy COMMAND EngineLabAfterfireStrategyTests)
+set_tests_properties(EngineLab.AfterfireStrategy PROPERTIES TIMEOUT 120)
+# The same limits on a running engine (the Lab Twin's overrun, four runs of
+# EngineLabAfterfireHarness): the exhaust's reaction stops with the map.
+if(TARGET EngineLabAfterfireHarness)
+    add_test(NAME EngineLab.AfterfirePopsLimits
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabAfterfireHarness>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/AfterfirePopsLimitsCheck.cmake)
+    set_tests_properties(EngineLab.AfterfirePopsLimits PROPERTIES TIMEOUT 900)
+endif()
+
 add_executable(EngineLabNitrousTests NitrousTests.cpp)
 target_link_libraries(EngineLabNitrousTests PRIVATE
     EngineLab::Catalog EngineLab::Serialization EngineLab::Simulation EngineLab::Ecu

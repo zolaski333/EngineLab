@@ -269,6 +269,7 @@ std::vector<EcuTunerComponent::Page> EcuTunerComponent::pagesOf(const calibratio
             ++scalarsPerPrefix[prefixOf(id)];
     const auto groupTitle = [](const std::string& prefix) -> std::string {
         if (prefix == "antilag") return "Anti-lag";
+        if (prefix == "afterfire") return "Pops and bangs";
         if (prefix == "vtec") return "VTEC";
         if (prefix == "limits") return "Limits";
         auto title = prefix;

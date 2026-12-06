@@ -2080,6 +2080,9 @@ const char* afterfireBlockerName(std::uint32_t mask) noexcept {
     if (afterfireBlocked(mask, AfterfireBlocker::cranking)) return "cranking";
     if (afterfireBlocked(mask, AfterfireBlocker::notArmed)) return "never armed (rev it up at full throttle)";
     if (afterfireBlocked(mask, AfterfireBlocker::belowMinimumRpm)) return "engine speed too low";
+    if (afterfireBlocked(mask, AfterfireBlocker::coolantTooCold)) return "coolant under the pops' minimum";
+    if (afterfireBlocked(mask, AfterfireBlocker::aboveMaximumRpm)) return "engine speed above the pops' maximum";
+    if (afterfireBlocked(mask, AfterfireBlocker::timeUp)) return "pops time up (open the throttle again)";
     if (afterfireBlocked(mask, AfterfireBlocker::throttleOpen)) return "throttle open";
     if (afterfireBlocked(mask, AfterfireBlocker::revLimiterActive)) return "rev limiter active";
     if (afterfireBlocked(mask, AfterfireBlocker::overboostCut)) return "overboost cut";
