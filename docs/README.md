@@ -34,6 +34,9 @@ date when the code changes; measurement results go into the
 
 ## Guides
 
+- [User guide](user-guide.md) — the application end to end, for a first-time
+  user: install, dyno, driving, the designers, the ECU, files, sound export,
+  performance and troubleshooting.
 - [Custom exhaust systems](custom-exhaust.md) — the exhaust graph and the
   exhaust designer.
 - [`.els` engine scripts](engine-scripting.md)

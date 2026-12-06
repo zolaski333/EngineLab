@@ -56,6 +56,9 @@ Then:
 Large engines (V8, V12) can fall below real time on a modest CPU; the realtime
 factor is shown in the diagnostics.
 
+New to EngineLab? The [user guide](docs/user-guide.md) walks through every
+window, from the first start to the designer, the ECU tables and sound export.
+
 ---
 
 ## What EngineLab does
@@ -351,6 +354,7 @@ never from the simulator's own output.
 The [documentation index](docs/README.md) lists every guide. The main entry
 points:
 
+- [User guide](docs/user-guide.md) — using the application, end to end;
 - [VISION.md](VISION.md) — what EngineLab is for and how success is judged;
 - [Architecture](docs/architecture.md) and
   [simulation model](docs/simulation-model.md);
