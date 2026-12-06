@@ -68,7 +68,7 @@ Every window and file command is in the top-bar menus:
 
 | Menu | Entries |
 |---|---|
-| Design | New engine…, Exhaust designer…, Equipment…, Vehicle…, Save engine (Ctrl+S), Save engine as… (Ctrl+Shift+S), Delete saved engine…, Import engine…, Export engine…, Edit engine JSON…, Reload engine (Return) |
+| Design | New engine…, Exhaust designer…, Equipment…, Vehicle…, Save engine (Ctrl+S), Save engine as… (Ctrl+Shift+S), Delete saved engine…, Import engine…, Export engine…, Edit engine JSON…, Reload engine (Enter) |
 | Tune | ECU tuner…, Fuel…, Switch to version B / Back to version A (7) |
 | Test | Start dyno run / Cancel dyno run (D), Export dyno CSV…, Start / Stop the datalog (9) |
 | Listen | Audio workshop…, Pass-by… |
@@ -109,8 +109,8 @@ changed and left shows *• edited*: your edits wait for it until you quit.
 Choosing an engine replaces the running one (speed, temperatures and dyno
 run start over). It is refused during a dyno run.
 
-![The RD350LC-like two-stroke](guide/two-stroke.png)
-![The 13B-like rotary](guide/rotary.png)
+![The RD350LC-like two-stroke, ignition on](guide/two-stroke.png)
+![The 13B-like rotary, ignition on](guide/rotary.png)
 
 ## The dyno
 
@@ -321,9 +321,10 @@ default) are ECU tables (next sections).
 ## Equipment (optional parts)
 
 **Design > Equipment…** fits each optional part in one click, with its
-settings and a line saying what it is doing or waiting for. **Nothing here is
-fitted on a catalogue engine**, and an engine without these parts runs and
-sounds as before.
+settings and a line saying what it is doing or waiting for. **Every part is off on a catalogue
+engine**: none is fitted, except anti-lag, which a turbocharged petrol engine
+carries switched off (the *Anti-lag off* button in Drive). An engine without
+these parts runs and sounds as before.
 
 ![The Equipment window](guide/window-equipment.png)
 
@@ -342,7 +343,7 @@ sounds as before.
 **Tune > ECU tuner…** edits the engine's calibration while it runs: the
 engine keeps its speed and temperatures.
 
-![The ECU tuner](guide/window-ecu.png)
+![The ECU tuner on its anti-lag page](guide/window-ecu.png)
 
 - The selector lists the tables: target AFR (by speed and load), spark
   advance (on a diesel, start of injection), the boost target (turbo), and
@@ -377,7 +378,7 @@ These tables are for the simulation only: never flash them into a real car.
   dropped `.ecu.json` loads ECU tables only. Files over 2 MiB are refused.
   An imported engine named like one in the menu runs as *… (imported)*.
 - **Unsaved edits**: the plate shows an amber lamp. Switching engines keeps
-  each engine's edits for the session; **Reload engine** (`Return`) drops
+  each engine's edits for the session; **Reload engine** (`Enter`) drops
   them and reads the file again; importing over them, or quitting (`Escape`
   or the window's close), asks first.
 - **Versions.** Every file carries its schema (`schema_version`, 10 in this
@@ -427,9 +428,9 @@ of the engine and keep working during a dyno run.
 ## Settings
 
 - **⋯ > Key bindings…**: a JSON list of actions and keys (JUCE key
-  descriptions). **Apply** (or `Ctrl+Return`) refuses unknown actions,
+  descriptions). **Apply** (or `Ctrl+Enter`) refuses unknown actions,
   duplicates (a key without Shift also answers with Shift held) and reserved
-  keys (Escape, Return, F1-F12, Ctrl+S, Ctrl+Shift+S).
+  keys (Escape, Enter, F1-F12, Ctrl+S, Ctrl+Shift+S).
 - **⋯ > Units**: a preset (*Metric*, *Metric (bar, PS)*, *US*, *UK*) or one
   unit per quantity, pressures gauge or absolute.
 - **⋯ > Full screen** (`F`).
@@ -478,7 +479,7 @@ to look at on a slow PC:
 | Load protection | *ACTIVE* when the physics falls behind: it then updates the intake wall heat less often to catch up (never during a dyno run or a pause) |
 | Dropped firings, pressure samples, exhaust acoustic | real-time transport losses, each counted apart |
 
-![The Diagnostics tab](guide/tab-diagnostics.png)
+![The Diagnostics tab (the rows above are further down the list)](guide/tab-diagnostics.png)
 
 On a slow computer, in order:
 
@@ -505,7 +506,7 @@ it does not refuse.
 | No sound at all, real-time factor 1.00 | Is the engine running (RUN lamp)? Volume (`Z` + wheel, Audio tab) at zero? *Audio device / synthesis* reads 0 when no audio device opened: check Windows' default output device, then restart EngineLab. |
 | The starter turns but the engine does not catch | The ignition is off (IGN lamp): press `A` once, then hold `S` longer. |
 | Keys do nothing | The keyboard is in a tool window or a text field: click the 3-D view. When the main window loses the keyboard, the throttle, brake and starter are released. |
-| An engine is missing from the menu | It is under **Not loaded**: pick it for the reason, fix the file, then **Reload engine** (`Return`). |
+| An engine is missing from the menu | It is under **Not loaded**: pick it for the reason, fix the file, then **Reload engine** (`Enter`). |
 | A command is greyed out or *Change rejected* | A dyno run is going: `D` cancels it. |
 | *<file>: loaded, not as written* | The file holds settings this version does not read; see [Files](#save-load-and-share-engines). |
 | *Unsupported engine file schema* | The file comes from a newer EngineLab: update. |
