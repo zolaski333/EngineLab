@@ -146,6 +146,19 @@ applies it on a base circle, and the event generator, the physics' cam
 metrics and the 3-D view follow the cam each cylinder actually runs
 (`EngineState::vtecHighCylinderMask`).
 
+A cylinder has one to four valves a side. Without `intake_valve_diameter_mm`
+or `exhaust_valve_diameter_mm`, a valve's diameter is the bore's share for
+its count (`ValveSizing.hpp`, shared by the simulator, the designer, the
+app's inspector and the 3-D view): 0.50 / 0.41 of the bore for one a side,
+0.40 / 0.34 for two (the top of Heywood's Table 6.1), and beyond two the
+two-valve side's head area shared out, 0.40 x sqrt(2/n) and 0.34 x sqrt(2/n)
+(0.327 of the bore for three intakes, against 0.311 and 0.332 on the
+production five-valve heads of the 1998 YZF-R1 and the 1.8T 20V). The
+designer lifts a valve as its diameter, so a third or fourth valve a side
+lifts less. Above L/D 0.2 a side's effective area is a share of its total
+head area (`effectiveValveAreaMm2`), so from two valves a side on the full-lift
+area stays the same and the curtain at a given lift grows as sqrt(n/2).
+
 The filling comes from those 1-D runners. `HelmholtzRunnerModel` still
 attaches a damped mode to each runner, its frequency set by the area, the
 length, the volume and the port's speed of sound from the runner network; it

@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-06 — Three or four valves a side (review D06, D07; owner's notes N15, N16)
+
+- No catalogue or reference piston engine has three or four valves a side (the 13B's three "intakes" are ports, written). Heywood Table 6.1 stops at two a side; the rule beyond (`ValveSizing.hpp`) shares a two-valve side's head area, d = d2 x sqrt(2/n): 0.327 B for three intakes, against 0.311 (YZF-R1 1998, 23.0/74) and 0.332 (VW/Audi 1.8T 20V, 26.9/81). Four a side has no round-bore engine to check: extrapolated.
+- Catalogue K20A at 2/3/4 a side, cams unchanged, no diameter (DynoSweep `--step 500`): peak power before 145.5 / 167.0 / 169.1 kW (the side's head area x1.5, x2), after 145.5 / 149.8 / 151.9 (curtain x sqrt(n/2), full-lift area unchanged); held_rpm_stddev <= 1.3 rpm.
+- Designer (lift follows the valve): D-K20A 3v/4v 171.6/173.6 -> 153.4 kW, D-R1 (74 x 58) 3v/4v 117.8/118.3 -> 107.5/107.4, the 2v's figures: n.d^2 and n.d.L stay those of two valves.
+- Catalogue: DynoSweep CSV and AudioRender WAVs byte-identical. AudioRender's runtime lines differ, but as much between two runs of the old binary (K20A observer 52.2 / 56.2 Pa): not deterministic.
+- 3-D: up to four a side at the simulator's diameters; three or four on an arc inside the bore. SceneExport: only the valve parts of engines without written diameters change. Two a side keep their row: at 0.40 B the intakes reach 0.504 B (not moved); one a side, intake and exhaust overlap by 1.5 % of the bore (as the catalogue LS3's written valves already did).
+- Not measured: sound of a 3- or 4-valve engine, any engine at real time, a 5-valve recording. Images: `EngineLab-essais/s04-soupapes/`.
+
 ## 2026-11-27 — Issues #8 (the pool's lost wake-up) and #10 (the interface cut off on scaled screens)
 
 - #8 (alxndrustinov): the pool's master stores the generation then loads the parked count; a parking worker stores the count then loads the generation. Under release/acquire both may read the old values: the worker sleeps, the master skips the notify and spins forever (seen on arm64). Now seq_cst, as reported. On x86-64 both are locked read-modify-writes already, so no test can show it here: `DynoSweepHarness --step 1000` K20A and RD350 byte-identical before/after.
