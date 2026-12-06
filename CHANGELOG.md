@@ -9,6 +9,14 @@ file formats, always with an in-memory migration).
 
 ### Changed
 
+- **A rotary is counted in rotors.** The engine plate read the 13B as
+  "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders; it
+  now reads "Rotary, 2 rotors · 1 309 cm³", the displacement the New engine
+  window gives. The cycle strip under the 3-D view names a rotary's rows
+  R1 F1 to R2 F3, rotor and face, as the exhaust designer does, instead of
+  C1 to C6. A user guide (`docs/user-guide.md`) covers the application end
+  to end.
+
 - **An engine file from another version loads as written, says what it did
   not read, or says why it cannot load.** Engine files are now schema 10
   and name the EngineLab version that wrote them. A file holding settings
