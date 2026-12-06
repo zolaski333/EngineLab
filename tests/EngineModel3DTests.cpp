@@ -6,7 +6,9 @@
 #include <enginelab/exhaust/ExhaustGraph.hpp>
 #include <enginelab/exhaust/ExhaustPathTopologyEditor.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/render/CrankClock.hpp>
 #include <enginelab/render/EngineModel3D.hpp>
@@ -27,6 +29,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace {
 using namespace enginelab;
@@ -1832,6 +1835,92 @@ void checkEngineBrakeValves() {
 }
 
 /**
+ * The valves drawn are the valves the simulator runs (review D07, owner's
+ * note N16): as many as a side has, up to the four an engine file allows (a
+ * fourth was not drawn), at the simulator's diameter, written or derived (the
+ * view had its own smaller defaults). Three or four a side stand inside the
+ * bore without touching each other or the other side's.
+ */
+void checkValveHeads() {
+    const auto catalogue = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
+    const auto selected = selectSingleEngineCatalogEntry(catalogue.entries, "K20A");
+    require(static_cast<bool>(selected), "the catalogue's K20A");
+    struct Head final {
+        Vec3 centre;
+        float diameter {};
+        std::uint32_t sideCount {};
+    };
+    // Each valve is the same three solids: the vertices of one.
+    std::size_t perValve = 0;
+    for (const auto& [intakeCount, exhaustCount] : std::array<std::pair<std::uint32_t, std::uint32_t>, 7> {
+             { { 1U, 1U }, { 2U, 2U }, { 3U, 3U }, { 4U, 4U }, { 3U, 2U }, { 4U, 1U }, { 2U, 4U } } }) {
+        auto config = selected.entry->config;
+        for (auto& cylinder : config.cylinders) {
+            cylinder.intakeValveCount = intakeCount;
+            cylinder.exhaustValveCount = exhaustCount;
+        }
+        // A written diameter is drawn as written.
+        if (intakeCount == 4U && exhaustCount == 1U) config.cylinders.front().exhaustValveDiameterMm = 26.0;
+        const EngineModel3D model(config);
+        const auto probe = model.probe(0, 0.0);
+        const auto bore = static_cast<float>(config.cylinders.front().boreMm);
+        std::vector<Head> heads;
+        for (const auto intake : { true, false }) {
+            const auto& cylinder = config.cylinders.front();
+            const auto count = intake ? intakeCount : exhaustCount;
+            const auto expected = static_cast<float>(intake ? intakeValveDiameterMm(cylinder)
+                                                            : exhaustValveDiameterMm(cylinder));
+            const auto& mesh = model.parts()[intake ? model.intakeValvePart(0) : model.exhaustValvePart(0)].mesh;
+            if (perValve == 0) perValve = mesh.vertices.size();
+            require(mesh.vertices.size() == count * perValve,
+                    std::to_string(count) + " valves a side are drawn as " + std::to_string(count));
+            for (std::size_t valve = 0; valve < count; ++valve) {
+                // The head: its seat ring is the widest of the valve's solids
+                // near the deck (the spring retainer stands 0.62 bore up).
+                float widest = 0.0F;
+                Head head;
+                for (std::size_t i = valve * perValve; i < (valve + 1U) * perValve; ++i)
+                    for (std::size_t j = i + 1U; j < (valve + 1U) * perValve; ++j) {
+                        const auto a = mesh.vertices[i].position;
+                        const auto c = mesh.vertices[j].position;
+                        if (dot(a - probe.deckCentre, probe.axis) > 0.6F + 0.12F * bore
+                            || dot(c - probe.deckCentre, probe.axis) > 0.6F + 0.12F * bore)
+                            continue;
+                        if (length(a - c) > widest) {
+                            widest = length(a - c);
+                            head = { (a + c) * 0.5F, widest };
+                        }
+                    }
+                require(std::abs(head.diameter - expected) < 0.01F * expected,
+                        "a drawn valve is the simulator's diameter: " + std::to_string(head.diameter) + " mm for "
+                            + std::to_string(expected));
+                head.sideCount = count;
+                heads.push_back(head);
+            }
+        }
+        std::cout << "  valves " << intakeCount << "/" << exhaustCount << " a side: heads "
+                  << heads.front().diameter << " / " << heads.back().diameter << " mm on an " << bore << " mm bore\n";
+        if (intakeCount <= 2U && exhaustCount <= 2U) continue;
+        // On the deck, seen down the bore.
+        const auto flat = [&probe](Vec3 point) {
+            const auto offset = point - probe.deckCentre;
+            return offset - probe.axis * dot(offset, probe.axis);
+        };
+        // One or two a side keep the row they always had (0.304 bore out at
+        // two, so the simulator's 0.40-bore intakes reach 0.504 bore).
+        for (std::size_t i = 0; i < heads.size(); ++i) {
+            require(heads[i].sideCount <= 2U
+                        || length(flat(heads[i].centre)) + 0.5F * heads[i].diameter < 0.5F * bore,
+                    "three or four valves a side stand inside the bore");
+            for (std::size_t j = i + 1U; j < heads.size(); ++j)
+                require(length(flat(heads[i].centre) - flat(heads[j].centre))
+                            > 0.5F * (heads[i].diameter + heads[j].diameter),
+                        "two valve heads do not overlap");
+        }
+    }
+}
+
+/**
  * No pipe, collector, turbo or intake box is drawn through the engine or its
  * gearbox, whatever the layout and the exhaust: an X12's 12-into-1 ran its
  * primaries through the block and its collector into the gearbox (owner
@@ -2109,6 +2198,7 @@ void checkOddVCentred() {
 }
 
 int main() {
+    checkValveHeads();
     checkOddVCentred();
     checkValleyCarburettors();
     checkCollectorFollowsPrimaries();
