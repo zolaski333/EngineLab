@@ -381,7 +381,8 @@ holds the working rules, build notes and verified traps of this repository.
 - 0-D cylinder chambers and low-band quasi-1-D networks — this is not 3-D CFD;
 - audible propagation is linear and plane: transverse modes, 3-D bends and the
   mean-flow correction of radiation are not resolved;
-- at most eight audio exhaust paths and 32 cylinders; physics time grows with
+- at most 32 cylinders (exhaust and intake paths are not capped: one a
+  cylinder at most); physics time grows with
   cylinders and engine speed, so on the reference machine a 12-cylinder sport
   car is at the real-time limit and a W16 at half of it;
 - a designed engine has a template ignition curve (not calibrated to best

@@ -409,6 +409,20 @@ if(MSVC)
     target_link_options(EngineLabOfflineAudioExportTests PRIVATE /STACK:8388608)
 endif()
 
+# More exhaust and intake paths than the eight audio held until 2026-12: a
+# designed V16 two-stroke and the V12 split into one path a cylinder.
+add_executable(EngineLabLargeEngineTests LargeEngineTests.cpp)
+target_link_libraries(EngineLabLargeEngineTests PRIVATE
+    EngineLab::Audio EngineLab::Catalog EngineLab::Exhaust)
+target_compile_definitions(EngineLabLargeEngineTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabLargeEngineTests)
+add_test(NAME EngineLab.LargeEngines COMMAND EngineLabLargeEngineTests)
+set_tests_properties(EngineLab.LargeEngines PROPERTIES TIMEOUT 900)
+if(MSVC)
+    target_link_options(EngineLabLargeEngineTests PRIVATE /STACK:8388608)
+endif()
+
 add_executable(EngineLabLoopPackExportTests LoopPackExportTests.cpp)
 target_link_libraries(EngineLabLoopPackExportTests PRIVATE
     EngineLab::Audio EngineLab::Catalog nlohmann_json::nlohmann_json)

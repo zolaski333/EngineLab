@@ -27,8 +27,9 @@ namespace enginelab {
  */
 class AcousticExhaustNetwork final {
 public:
-    static constexpr std::size_t maximumCylinders = 32;
-    static constexpr std::size_t maximumPaths = 8;
+    /** Never fewer per-path outputs than this, so a catalogue engine reads
+     *  the eight it always did; a graph with more paths gets one each. */
+    static constexpr std::size_t defaultPathLanes = 8;
     /** Last-resort stability bound for a compact source in the linear network.
      * Any use must be reported by RealtimeEngineAudio; it is not a voicing
      * limiter and must never be silent instrumentation. Above the ~0.8 MPa
@@ -93,8 +94,9 @@ public:
                     std::span<const Medium> ductMedia = {},
                     std::span<const OutletBoundary> outletBoundaries = {}) noexcept;
 
-    /** Propagate one sample and return each path at the two microphones, Pa. */
-    [[nodiscard]] std::array<StereoPressure, maximumPaths> process(
+    /** Propagate one sample and return each path at the two microphones, Pa:
+     *  pathLanes() entries, valid until the next process(). */
+    [[nodiscard]] std::span<const StereoPressure> process(
         std::span<const float> cylinderSourcePressurePa,
         std::span<const CylinderBoundary> cylinderBoundaries,
         float delayRampCoefficient) noexcept;
@@ -158,9 +160,12 @@ public:
     void placeOutlets(std::span<const AcousticSourcePlacement> outlets,
                       bool immediately = false) noexcept;
     [[nodiscard]] bool outletJetNoiseEnabled() const noexcept;
-    /** Last sample contributed by outlet turbulence, after both microphones. */
-    [[nodiscard]] std::array<StereoPressure, maximumPaths>
+    /** Last sample contributed by outlet turbulence, after both microphones:
+     *  pathLanes() entries. */
+    [[nodiscard]] std::span<const StereoPressure>
     lastOutletJetNoisePressure() const noexcept;
+    /** Per-path outputs: max(defaultPathLanes, the graph's highest path + 1). */
+    [[nodiscard]] std::size_t pathLanes() const noexcept;
 
     /** Diagnostic: after each process() the plane-wave pressure, Pa, at
      * `axialFraction` (0 inlet, 1 outlet) along graph node `nodeId`: the
@@ -177,6 +182,10 @@ public:
 
     [[nodiscard]] bool valid() const noexcept;
     [[nodiscard]] std::size_t ductCount() const noexcept;
+    /** Ducts and outlets of the compiled ExhaustNetworkLayout: the gas
+     *  solver's own, which its ExhaustAcousticSample telemetry counts. */
+    [[nodiscard]] std::size_t layoutDuctCount() const noexcept;
+    [[nodiscard]] std::size_t layoutOutletCount() const noexcept;
     [[nodiscard]] std::size_t junctionCount() const noexcept;
     [[nodiscard]] std::size_t outletCount() const noexcept;
     /** Graph node and path of outlet `index` (setOutletSolverVolumeFlow's

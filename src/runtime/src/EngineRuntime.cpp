@@ -18,7 +18,6 @@
 
 namespace enginelab {
 namespace {
-constexpr std::size_t maximumAudioExhaustPaths = 8;
 /** A dyno cell's fan in front of the engine (about 43 km/h); it cools an
  * engine whose temperatures are not regulated. */
 constexpr double dynoCellFanAirSpeedMps = 12.0;
@@ -321,6 +320,8 @@ EngineRuntime::EngineRuntime(EngineConfig config,
     simulator_.setPressureSamplingEnabled(true);
     exhaustCellLengthM_ = simulatorOptions.exhaustTargetCellLengthM.value_or(
         EngineSimulator::productionExhaustCellLengthM(config_));
+    // The audio lanes follow the engine: before anything is published.
+    audioState_.sizeFor(config_.cylinders.size(), config_.exhaustPaths.size());
     applyAudioVoicing(config_.audioVoicing);
     audioState_.cylinderCount.store(static_cast<float>(config_.cylinders.size()), std::memory_order_relaxed);
     audioState_.redlineRpm.store(static_cast<float>(config_.redlineRpm), std::memory_order_relaxed);
@@ -360,7 +361,7 @@ EngineRuntime::EngineRuntime(EngineConfig config,
 void EngineRuntime::publishExhaustTelemetry(const EngineConfig& config,
                                             const ExhaustGraph& graph) noexcept {
     const auto pathCount = std::clamp<std::size_t>(config.exhaustPaths.empty()
-        ? 1U : config.exhaustPaths.size(), 1U, maximumAudioExhaustPaths);
+        ? 1U : config.exhaustPaths.size(), 1U, audioState_.exhaustPathGain.size());
     audioState_.exhaustPathCount.store(static_cast<std::uint32_t>(pathCount), std::memory_order_relaxed);
     const auto exhaustSoundSpeedMps = std::clamp(graph.referenceWaveSpeedMps(), 300.0, 900.0);
     const auto exhaustSoundSpeedMmPerSecond = exhaustSoundSpeedMps * 1'000.0;
@@ -372,9 +373,11 @@ void EngineRuntime::publishExhaustTelemetry(const EngineConfig& config,
     // with graph-less producers. Production audio receives the exhaust graph directly
     // and compiles every duct, junction and outlet instead of consuming this
     // reduced path geometry.
-    std::array<double, maximumAudioExhaustPaths> pathLengthSum {};
-    std::array<double, maximumAudioExhaustPaths> pathRestrictionSum {};
-    std::array<std::size_t, maximumAudioExhaustPaths> pathCylinderCount {};
+    // Called from the constructor only: the allocations are at engine load.
+    const auto pathLanes = audioState_.exhaustPathGain.size();
+    std::vector<double> pathLengthSum(pathLanes, 0.0);
+    std::vector<double> pathRestrictionSum(pathLanes, 0.0);
+    std::vector<std::size_t> pathCylinderCount(pathLanes, 0U);
 
     // Publish the energy-combined route transmission for firing-event metadata
     // and for the graph-less/reconstructed audio fallback. The SI valve-flow
@@ -423,7 +426,7 @@ void EngineRuntime::publishExhaustTelemetry(const EngineConfig& config,
         }
     }
 
-    for (std::size_t pathIndex = 0; pathIndex < maximumAudioExhaustPaths; ++pathIndex) {
+    for (std::size_t pathIndex = 0; pathIndex < pathLanes; ++pathIndex) {
         const auto& geometry = exhaustGeometryAt(config, pathIndex);
         const auto flowProperties = graph.pathFlowProperties(pathIndex);
         const auto outletAreaM2 = flowProperties.effectiveOutletAreaM2 > 1.0e-8
@@ -1202,6 +1205,9 @@ void EngineRuntime::run(std::stop_token stopToken) {
     auto consumedGearCommand = gear_.load(std::memory_order_relaxed);
     auto consumedAudioPhysicsRevision = std::uint64_t { 0 };
     double nextPressurePublishTime = 0.0;
+    // The decimation decides per frame, on its first chunk: a frame of
+    // several chunks (an engine above 32 cylinders) is forwarded whole.
+    bool publishingPressureFrame = false;
     MonotonicPublicationTimeline publicationTimeline;
     RealtimeLoadGovernor loadGovernor;
     const auto normalIntakeWallHeatIntervalSeconds =
@@ -1691,10 +1697,14 @@ void EngineRuntime::run(std::stop_token stopToken) {
             while (simulator_.tryPopCylinderPressureSample(pressureSample)) {
                 pressureSample.timeSeconds = publicationWindow.mapSimulationTime(
                     pressureSample.timeSeconds, simulationStart, simulationDt);
-                if (pressureSample.timeSeconds + 1.0e-12 >= nextPressurePublishTime) {
+                if (pressureSample.chunkIndex == 0)
+                    publishingPressureFrame =
+                        pressureSample.timeSeconds + 1.0e-12 >= nextPressurePublishTime;
+                if (publishingPressureFrame) {
                     if (!pressureQueue_->tryPush(pressureSample))
                         droppedPressureSamples_.fetch_add(1, std::memory_order_relaxed);
-                    nextPressurePublishTime = pressureSample.timeSeconds + minimumPressurePublishInterval;
+                    if (pressureSample.chunkIndex + 1U >= pressureSample.chunkCount)
+                        nextPressurePublishTime = pressureSample.timeSeconds + minimumPressurePublishInterval;
                 }
             }
             ExhaustAcousticSample acousticSample;

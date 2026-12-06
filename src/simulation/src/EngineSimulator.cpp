@@ -1665,6 +1665,10 @@ void EngineSimulator::configurePhysicalExhaustNetwork() {
             std::distance(config_.cylinders.begin(), cylinder));
     }
     physicalExhaustNetwork_ = std::move(network);
+    const auto ductLanes = std::max<std::size_t>(
+        ExhaustAcousticSample::maximumDucts, physicalExhaustNetwork_->ductCount());
+    exhaustDuctDensityKgPerM3_.assign(ductLanes, 0.0F);
+    exhaustDuctSpeedOfSoundMps_.assign(ductLanes, 0.0F);
 }
 
 std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildLiveExhaustNetwork(
@@ -6755,7 +6759,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // between the port and the tailpipe.
             if (publishExhaustAcousticState) {
                 exhaustDuctMediumCount_ = std::min(physicalExhaustNetwork.ductCount(),
-                    ExhaustAcousticSample::maximumDucts);
+                    exhaustDuctDensityKgPerM3_.size());
                 for (std::size_t index = 0;
                      index < exhaustDuctMediumCount_; ++index) {
                     auto densityKgPerM3 = 0.0;
@@ -7607,10 +7611,21 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         cachedKinematicsKey = publishedKinematicsKey;
         if (publishExhaustAcousticState && flushExhaustNetwork
             && exhaustNetworkCompleted) {
+            // One chunk carries 64 ducts and 32 outlets; a larger network
+            // pushes as many chunks as it needs, joined by the reader
+            // (ExhaustAcousticFrameReader). Reaction events ride on chunk 0.
+            const auto outletSamples = physicalExhaustNetwork.outletSamples();
+            const auto acousticChunks = static_cast<std::uint32_t>(
+                ExhaustAcousticSample::chunksFor(exhaustDuctMediumCount_, outletSamples.size()));
+            auto acousticFramePushed = true;
+            for (std::uint32_t chunk = 0; chunk < acousticChunks && acousticFramePushed; ++chunk) {
             ExhaustAcousticSample acousticSample;
+            acousticSample.chunkIndex = chunk;
+            acousticSample.chunkCount = acousticChunks;
             acousticSample.timeSeconds = state_.simulationTimeSeconds;
             acousticSample.couplingFrequencyHz =
                 state_.exhaustCouplingFrequencyHz;
+            if (chunk == 0) {
             const auto copiedReactionSourceCount = std::min(
                 exhaustFuelReaction.sourceCount,
                 acousticSample.reactionEvents.size());
@@ -7644,35 +7659,43 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 event.flowAreaM2 = static_cast<float>(
                     source.flowAreaM2);
             }
-            const auto outletSamples = physicalExhaustNetwork.outletSamples();
-            acousticSample.outletCount = std::min(
-                outletSamples.size(),
+            }
+            // The network's totals; this chunk's lanes start at `firstOutlet`
+            // and `firstDuct`.
+            acousticSample.outletCount = outletSamples.size();
+            const auto firstOutlet = std::size_t { chunk } * ExhaustAcousticSample::maximumOutlets;
+            const auto chunkOutlets = std::min(
+                outletSamples.size() - std::min(outletSamples.size(), firstOutlet),
                 acousticSample.outletMassFlowKgPerSecond.size());
-            for (std::size_t index = 0;
-                 index < acousticSample.outletCount; ++index) {
-                const auto& outlet = outletSamples[index];
-                acousticSample.outletNodeId[index] =
+            for (std::size_t lane = 0; lane < chunkOutlets; ++lane) {
+                const auto& outlet = outletSamples[firstOutlet + lane];
+                acousticSample.outletNodeId[lane] =
                     outlet.outletNodeId;
-                acousticSample.outletPathIndex[index] =
+                acousticSample.outletPathIndex[lane] =
                     static_cast<std::uint8_t>(outlet.pathIndex);
-                acousticSample.outletMassFlowKgPerSecond[index] =
+                acousticSample.outletMassFlowKgPerSecond[lane] =
                     static_cast<float>(outlet.massFlowKgPerS);
-                acousticSample.outletDensityKgPerM3[index] =
+                acousticSample.outletDensityKgPerM3[lane] =
                     static_cast<float>(outlet.densityKgPerM3);
-                acousticSample.outletSpeedOfSoundMps[index] =
+                acousticSample.outletSpeedOfSoundMps[lane] =
                     static_cast<float>(outlet.speedOfSoundMps);
-                acousticSample.outletAreaM2[index] =
+                acousticSample.outletAreaM2[lane] =
                     static_cast<float>(outlet.openingAreaM2);
             }
             acousticSample.ductCount = exhaustDuctMediumCount_;
-            for (std::size_t index = 0;
-                 index < exhaustDuctMediumCount_; ++index) {
-                acousticSample.ductDensityKgPerM3[index] =
-                    exhaustDuctDensityKgPerM3_[index];
-                acousticSample.ductSpeedOfSoundMps[index] =
-                    exhaustDuctSpeedOfSoundMps_[index];
+            const auto firstDuct = std::size_t { chunk } * ExhaustAcousticSample::maximumDucts;
+            const auto chunkDucts = std::min(
+                exhaustDuctMediumCount_ - std::min(exhaustDuctMediumCount_, firstDuct),
+                acousticSample.ductDensityKgPerM3.size());
+            for (std::size_t lane = 0; lane < chunkDucts; ++lane) {
+                acousticSample.ductDensityKgPerM3[lane] =
+                    exhaustDuctDensityKgPerM3_[firstDuct + lane];
+                acousticSample.ductSpeedOfSoundMps[lane] =
+                    exhaustDuctSpeedOfSoundMps_[firstDuct + lane];
             }
-            if (exhaustAcousticSamples_->tryPush(acousticSample)) {
+            acousticFramePushed = exhaustAcousticSamples_->tryPush(acousticSample);
+            }
+            if (acousticFramePushed) {
                 ++frame.exhaustAcousticSampleCount;
                 lastExhaustAcousticStatePublishSeconds_ =
                     state_.simulationTimeSeconds;
@@ -7681,64 +7704,91 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             }
         }
         if (pressureSamples_) {
+            // One chunk carries 32 cylinders, 8 intake paths and 16 outlets;
+            // a larger engine pushes as many chunks as it needs, each with
+            // the engine's totals, joined by the reader
+            // (CylinderPressureFrameReader). Chunk k's lane i is cylinder
+            // 32k + i (intake path 8k + i, outlet 16k + i).
+            const auto outletFlows = exhaustNetworkCompleted
+                ? physicalExhaustNetwork.outletSamples()
+                : std::span<const gasdynamics::ExhaustOutletFlowSample> {};
+            const auto pressureChunks = static_cast<std::uint32_t>(CylinderPressureSample::chunksFor(
+                config_.cylinders.size(), intakePlenumCount_, outletFlows.size()));
+            auto pressureFramePushed = true;
+            // Every chunk is built even after a refused push: the loop also
+            // advances each cylinder's valveFlowHistory_.
+            for (std::uint32_t chunk = 0; chunk < pressureChunks; ++chunk) {
             CylinderPressureSample pressureSample;
+            pressureSample.chunkIndex = chunk;
+            pressureSample.chunkCount = pressureChunks;
             pressureSample.timeSeconds = state_.simulationTimeSeconds;
             pressureSample.mechanicalSamplingFrequencyHz = subDt > 0.0
                 ? static_cast<float>(1.0 / subDt) : 0.0F;
             pressureSample.cylinderCount = config_.cylinders.size();
             pressureSample.structural.cylinderCount = config_.cylinders.size();
             if (exhaustNetworkCompleted) {
-                const auto outletFlows = physicalExhaustNetwork.outletSamples();
-                pressureSample.exhaustOutletCount = std::min(
-                    outletFlows.size(), CylinderPressureSample::maximumExhaustOutlets);
-                for (std::size_t outlet = 0;
-                     outlet < pressureSample.exhaustOutletCount; ++outlet) {
-                    pressureSample.exhaustOutletVolumeFlowM3PerS[outlet] =
+                pressureSample.exhaustOutletCount = outletFlows.size();
+                const auto firstOutlet = std::size_t { chunk } * CylinderPressureSample::maximumExhaustOutlets;
+                const auto chunkOutlets = std::min(
+                    outletFlows.size() - std::min(outletFlows.size(), firstOutlet),
+                    CylinderPressureSample::maximumExhaustOutlets);
+                for (std::size_t lane = 0; lane < chunkOutlets; ++lane) {
+                    const auto outlet = firstOutlet + lane;
+                    pressureSample.exhaustOutletVolumeFlowM3PerS[lane] =
                         static_cast<float>(outletFlows[outlet].volumeFlowM3PerS);
-                    pressureSample.exhaustOutletNodeId[outlet] =
+                    pressureSample.exhaustOutletNodeId[lane] =
                         outletFlows[outlet].outletNodeId;
-                    pressureSample.exhaustOutletPathIndex[outlet] =
+                    pressureSample.exhaustOutletPathIndex[lane] =
                         static_cast<std::uint8_t>(outletFlows[outlet].pathIndex);
                 }
             }
-            pressureSample.intakePathCount = std::min(
-                intakePlenumCount_, pressureSample.intakeThrottleConductanceAreaM2.size());
-            for (std::size_t path = 0; path < pressureSample.intakePathCount; ++path) {
-                pressureSample.intakeThrottleConductanceAreaM2[path] =
-                    static_cast<float>(intakeThrottleConductanceAreaM2[path]);
+            pressureSample.intakePathCount = intakePlenumCount_;
+            {
+                const auto firstPath = std::size_t { chunk } * CylinderPressureSample::intakePathLanes;
+                const auto chunkPaths = std::min(
+                    intakePlenumCount_ - std::min(intakePlenumCount_, firstPath),
+                    pressureSample.intakeThrottleConductanceAreaM2.size());
+                for (std::size_t lane = 0; lane < chunkPaths; ++lane) {
+                    pressureSample.intakeThrottleConductanceAreaM2[lane] =
+                        static_cast<float>(intakeThrottleConductanceAreaM2[firstPath + lane]);
+                }
             }
-            for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
-                pressureSample.pressureBar[index] = static_cast<float>(chamberPressureBar_[index]);
+            const auto firstCylinder = std::size_t { chunk } * CylinderPressureSample::cylinderLanes;
+            const auto chunkEnd = std::min(config_.cylinders.size(),
+                firstCylinder + CylinderPressureSample::cylinderLanes);
+            for (std::size_t index = firstCylinder; index < chunkEnd; ++index) {
+                const auto lane = index - firstCylinder;
+                pressureSample.pressureBar[lane] = static_cast<float>(chamberPressureBar_[index]);
                 const auto pistonRadiusM = config_.cylinders[index].boreMm * 0.0005;
                 const auto pistonAreaM2 = std::numbers::pi * pistonRadiusM * pistonRadiusM;
                 const auto gasForceN = (chamberPressureBar_[index] * 100.0
                     - config_.ambientPressureKpa) * 1'000.0 * pistonAreaM2;
                 const auto inertiaForceN = structuralInertiaForceN[index];
                 const auto bearingReactionForceN = gasForceN - inertiaForceN;
-                pressureSample.structural.gasForceN[index] = static_cast<float>(gasForceN);
-                pressureSample.structural.inertiaForceN[index] = static_cast<float>(inertiaForceN);
-                pressureSample.structural.bearingReactionForceN[index] =
+                pressureSample.structural.gasForceN[lane] = static_cast<float>(gasForceN);
+                pressureSample.structural.inertiaForceN[lane] = static_cast<float>(inertiaForceN);
+                pressureSample.structural.bearingReactionForceN[lane] =
                     static_cast<float>(bearingReactionForceN);
-                pressureSample.structural.sideThrustForceN[index] = static_cast<float>(
+                pressureSample.structural.sideThrustForceN[lane] = static_cast<float>(
                     bearingReactionForceN * structuralSideRatio[index]);
-                pressureSample.structural.crankReactionTorqueNm[index] = static_cast<float>(
+                pressureSample.structural.crankReactionTorqueNm[lane] = static_cast<float>(
                     bearingReactionForceN * gasTorqueLeverArmM[index]);
                 // Port-end (valve-side) state of the 1-D runner, refreshed by
                 // the intake network advances earlier in this substep.
-                pressureSample.intakeMassFlowKgPerSecond[index] = static_cast<float>(
+                pressureSample.intakeMassFlowKgPerSecond[lane] = static_cast<float>(
                     instantaneousIntakeTransferredMassKg[index] / subDt);
-                pressureSample.intakeRunnerPressureKpa[index] = static_cast<float>(
+                pressureSample.intakeRunnerPressureKpa[lane] = static_cast<float>(
                     intakeRunnerPressureKpa_[index]);
-                pressureSample.intakeRunnerDensityKgPerM3[index] = static_cast<float>(
+                pressureSample.intakeRunnerDensityKgPerM3[lane] = static_cast<float>(
                     intakePortDensityKgPerM3_[index]);
-                pressureSample.intakeRunnerSpeedOfSoundMps[index] = static_cast<float>(
+                pressureSample.intakeRunnerSpeedOfSoundMps[lane] = static_cast<float>(
                     intakePortSpeedOfSoundMps_[index]);
-                pressureSample.intakeValveConductanceAreaM2[index] = static_cast<float>(
+                pressureSample.intakeValveConductanceAreaM2[lane] = static_cast<float>(
                     intakeValveAreaM2[index] * intakeValveDischargeCoefficient[index]);
-                pressureSample.intakePathIndex[index] =
+                pressureSample.intakePathIndex[lane] =
                     static_cast<std::uint8_t>(
                         intakePathIndexByCylinder_[index]);
-                pressureSample.exhaustRunnerPressureKpa[index] = static_cast<float>(exhaustRunnerPressureKpa_[index]);
+                pressureSample.exhaustRunnerPressureKpa[lane] = static_cast<float>(exhaustRunnerPressureKpa_[index]);
                 // The valve's flow and conductance at the boundary's delay,
                 // interpolated between the substeps that bracket it: see
                 // valveFlowHistory_.
@@ -7765,19 +7815,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto valvePhase = valveInterval > 0.0
                     ? std::clamp((delayedTimeSeconds - valveBefore->timeSeconds) / valveInterval, 0.0, 1.0)
                     : 1.0;
-                pressureSample.exhaustMassFlowKgPerSecond[index] = static_cast<float>(
+                pressureSample.exhaustMassFlowKgPerSecond[lane] = static_cast<float>(
                     valveBefore->massFlowKgPerSecond
                     + (valveAfter->massFlowKgPerSecond - valveBefore->massFlowKgPerSecond) * valvePhase);
-                pressureSample.exhaustAcousticMassFlowKgPerSecond[index] =
+                pressureSample.exhaustAcousticMassFlowKgPerSecond[lane] =
                     static_cast<float>(exhaustAcousticMassFlowKgPerSecond[index]);
-                pressureSample.exhaustPortDensityKgPerM3[index] =
+                pressureSample.exhaustPortDensityKgPerM3[lane] =
                     static_cast<float>(exhaustPortDensityKgPerM3[index]);
-                pressureSample.exhaustPortSpeedOfSoundMps[index] =
+                pressureSample.exhaustPortSpeedOfSoundMps[lane] =
                     static_cast<float>(exhaustPortSpeedOfSoundMps[index]);
-                pressureSample.exhaustValveConductanceAreaM2[index] = static_cast<float>(
+                pressureSample.exhaustValveConductanceAreaM2[lane] = static_cast<float>(
                     valveBefore->conductanceAreaM2
                     + (valveAfter->conductanceAreaM2 - valveBefore->conductanceAreaM2) * valvePhase);
-                pressureSample.exhaustFlowMgPerCycle[index] = static_cast<float>(exhaustFlowMgPerCycle_[index]);
+                pressureSample.exhaustFlowMgPerCycle[lane] = static_cast<float>(exhaustFlowMgPerCycle_[index]);
                 auto cams = activeCamshaft(
                     config_, config_.cylinders[index],
                     state_.rpm, state_.throttle);
@@ -7787,19 +7837,22 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // A two-stroke's opening is its exhaust port's, as a share of
                 // the port fully open at bottom dead centre.
                 const auto& ported = config_.cylinders[index];
-                pressureSample.exhaustValveOpening[index] = static_cast<float>(std::clamp(
+                pressureSample.exhaustValveOpening[lane] = static_cast<float>(std::clamp(
                     twoStroke
                         ? exhaustValveAreaM2[index] * 1.0e6 / std::max(1.0e-9, exhaustPortsAreaMm2(
                             config_.twoStroke, ported, exhaustPortOpenDegrees, 180.0))
                         : valveTrainResults_[index].exhaustLiftMm / maximumExhaustLiftMm, 0.0, 1.0));
-                pressureSample.exhaustPathIndex[index] =
+                pressureSample.exhaustPathIndex[lane] =
                     static_cast<std::uint8_t>(
                         exhaustPathIndexByCylinder_[index]);
-                pressureSample.thermoacousticBoundaryValid[index] =
+                pressureSample.thermoacousticBoundaryValid[lane] =
                     thermoacousticBoundaryValid[index];
             }
+            if (pressureFramePushed)
+                pressureFramePushed = pressureSamples_->tryPush(pressureSample);
+            }
             valveFlowHistoryWrite_ = (valveFlowHistoryWrite_ + 1) % exhaustBoundaryKnotCount;
-            if (pressureSamples_->tryPush(pressureSample))
+            if (pressureFramePushed)
                 ++frame.cylinderPressureSampleCount;
             else
                 ++frame.droppedCylinderPressureSampleCount;

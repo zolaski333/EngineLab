@@ -20,8 +20,10 @@ namespace enginelab {
  */
 class AcousticIntakeNetwork final {
 public:
-    static constexpr std::size_t maximumCylinders = 32;
-    static constexpr std::size_t maximumPaths = 8;
+    /** Never fewer per-path outputs than this, so a catalogue engine reads
+     *  the eight it always did; an engine with more intake paths gets one
+     *  each (they were silently dropped beyond eight). */
+    static constexpr std::size_t defaultPathLanes = 8;
 
     struct CylinderBoundary final {
         float massFlowKgPerSecond {};
@@ -78,14 +80,17 @@ public:
      */
     void updateBoundaryTargets(std::span<const PathBoundary> paths) noexcept;
 
-    /** Return inlet pressure at both microphones per intake path, Pa. */
-    [[nodiscard]] std::array<StereoPressure, maximumPaths> process(
+    /** Return inlet pressure at both microphones per intake path, Pa:
+     *  pathLanes() entries, valid until the next process(). */
+    [[nodiscard]] std::span<const StereoPressure> process(
         std::span<const CylinderBoundary> cylinders,
         float delayRampCoefficient) noexcept;
 
     [[nodiscard]] bool valid() const noexcept;
     [[nodiscard]] std::size_t runnerCount() const noexcept;
     [[nodiscard]] std::size_t pathCount() const noexcept;
+    /** max(defaultPathLanes, pathCount()). */
+    [[nodiscard]] std::size_t pathLanes() const noexcept;
     [[nodiscard]] Diagnostics diagnostics() const noexcept;
 
 private:

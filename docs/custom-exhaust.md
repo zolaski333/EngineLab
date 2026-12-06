@@ -453,7 +453,8 @@ depending on the manifold.
 
 Validation enforces:
 
-- one to eight paths, each cylinder assigned exactly once;
+- at least one path, each cylinder assigned exactly once (so at most one
+  path a cylinder; audio has no path cap of its own since 2026-12);
 - 1 to 256 components and at most 1,024 connections per graph;
 - at most 4,096 expanded routes between cylinders and outlets;
 - at most eight terminal `resonator`s across the whole engine, an explicit

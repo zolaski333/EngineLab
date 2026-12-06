@@ -16,9 +16,20 @@ namespace enginelab {
  * repeat the previous coupling state.
  */
 struct ExhaustAcousticSample final {
+    /** Duct and outlet lanes of one chunk. Like CylinderPressureSample, a
+     *  network with more ducts or outlets publishes chunksFor() chunks per
+     *  coupling, chunk k carrying ducts [64k, 64k+64) and outlets
+     *  [32k, 32k+32); the reaction events ride on chunk 0 only. One chunk
+     *  is what every network published before the chunks existed. */
     static constexpr std::size_t maximumDucts { 64 };
     static constexpr std::size_t maximumOutlets { 32 };
     static constexpr std::size_t maximumReactionEvents { 32 };
+    [[nodiscard]] static constexpr std::size_t chunksFor(
+        std::size_t ducts, std::size_t outlets) noexcept {
+        const auto duct = ducts == 0 ? std::size_t { 1 } : (ducts + maximumDucts - 1) / maximumDucts;
+        const auto outlet = outlets == 0 ? std::size_t { 1 } : (outlets + maximumOutlets - 1) / maximumOutlets;
+        return duct > outlet ? duct : outlet;
+    }
 
     double timeSeconds { 0.0 };
     double couplingFrequencyHz { 0.0 };
@@ -38,6 +49,10 @@ struct ExhaustAcousticSample final {
     std::array<ExhaustReactionEvent, maximumReactionEvents> reactionEvents {};
     std::size_t reactionEventCount { 0 };
     std::size_t droppedReactionEventCount { 0 };
+    /** Which chunk of the coupling this is, of how many. The counts
+     *  (ductCount, outletCount) are the network's, the same in every chunk. */
+    std::uint32_t chunkIndex { 0 };
+    std::uint32_t chunkCount { 1 };
 };
 
 } // namespace enginelab

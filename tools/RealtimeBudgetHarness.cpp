@@ -247,9 +247,6 @@ public:
             const auto& configured =
                 runtime.engineConfig().exhaustPaths[pathIndex].impulseResponsePath;
             if (configured.empty()) continue;
-            if (pathIndex >= enginelab::RealtimeConvolutionBank::maximumPaths)
-                throw std::runtime_error(
-                    "audio probe exceeds the eight-path convolution limit");
             auto resolved = std::filesystem::path(configured);
             if (!resolved.is_absolute()) resolved = catalogRoot / resolved;
             const auto pathText = resolved.string();

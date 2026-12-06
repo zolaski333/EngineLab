@@ -16,7 +16,9 @@
 #include <enginelab/audio/ValveFlowAcousticSource.hpp>
 #include <enginelab/audio/ValveTurbulenceNoise.hpp>
 #include <enginelab/audio/ValvePortTermination.hpp>
+#include <enginelab/events/TelemetryFrames.hpp>
 #include <enginelab/foundation/AcousticSourcePlacement.hpp>
+#include <enginelab/foundation/SizedArray.hpp>
 #include <enginelab/runtime/EngineRuntime.hpp>
 #include <algorithm>
 #include <array>
@@ -436,6 +438,18 @@ public:
      * stall for a change in solver bandwidth. */
     [[nodiscard]] static double pressureSourceSamplingFrequencyHz(
         const CylinderPressureSample&, double timestampIntervalSeconds) noexcept;
+    [[nodiscard]] static double pressureSourceSamplingFrequencyHz(
+        float mechanicalSamplingFrequencyHz, double timestampIntervalSeconds) noexcept;
+    /** Exhaust paths the impulse-response bank holds: the engine's, never
+     *  fewer than RealtimeConvolutionBank::defaultPaths. */
+    [[nodiscard]] std::size_t convolutionPathCount() const noexcept {
+        return convolutionBank_.pathCount();
+    }
+    /** Cylinder and path lanes prepare() sized, for tests: the engine's
+     *  counts, never fewer than 32 cylinders (one telemetry chunk) and 8
+     *  paths. */
+    [[nodiscard]] std::size_t cylinderLanes() const noexcept { return cylinderLanes_; }
+    [[nodiscard]] std::size_t pathLanes() const noexcept { return pathLanes_; }
 private:
     struct Voice {
         double bodyPhase {}, crackPhase {}, pipePhase {}, knockPhase {};
@@ -450,11 +464,10 @@ private:
         bool active {};
     };
     struct PendingEvent { FiringEvent event {}; double scheduledTimeSeconds {}; bool exhaust {}; };
-    // Compile-time upper bounds. These size only small per-block scratch arrays
-    // and the published-telemetry views; the delay lines below are sized at
-    // prepare() from the engine actually loaded.
-    static constexpr std::size_t maximumPaths = RealtimeConvolutionBank::maximumPaths;
-    static constexpr std::size_t maxRunners = 32;
+    // Every per-cylinder and per-path array below is sized by prepare() from
+    // the engine loaded (sizeLanes()): cylinderLanes_ cylinders (whole
+    // telemetry chunks of 32) and pathLanes_ paths (never fewer than 8),
+    // exhaust and intake alike. Nothing is sized on the audio thread.
 
     // Every physical delay is stretched at render time by
     //   acousticDelayScale = referenceSoundSpeed / exhaustSoundSpeed / timeScale
@@ -556,8 +569,8 @@ private:
     struct RunnerWaveguides final {
         DelayLineBank forward;
         DelayLineBank backward;
-        std::array<std::size_t, maxRunners> write {};
-        std::array<float, maxRunners> delaySamples {};
+        SizedArray<std::size_t> write;
+        SizedArray<float> delaySamples;
         /** Block-rate targets delaySamples ramps toward per sample.
          *
          * Every delay in the network scales with the published exhaust sound
@@ -569,7 +582,7 @@ private:
          * a telemetry artefact, so control-rate values are ramped at audio
          * rate instead of applied instantaneously.
          */
-        std::array<float, maxRunners> delayTargetSamples {};
+        SizedArray<float> delayTargetSamples;
     };
     /** One-pole coefficient for control-rate parameter ramps (about 10 Hz). */
     float controlRampCoefficient_ { 0.0F };
@@ -587,14 +600,73 @@ private:
      * opening, which is only known inside the waveguide.
      */
     using PortBoundary = AcousticExhaustNetwork::CylinderBoundary;
-    [[nodiscard]] std::array<float, maximumPaths> processExhaustWaveguides(
-        const std::array<float, maxRunners>& pulse,
-        const std::array<std::uint8_t, maxRunners>& pathIndex,
-        const std::array<float, maxRunners>& runnerAdmittance,
-        const std::array<float, maxRunners>& portReflection,
-        const std::array<PortBoundary, maxRunners>& portBoundary,
-        const std::array<float, maximumPaths>& outletAdmittance,
+    /** Writes each path's collector output into waveguideOutput_. */
+    void processExhaustWaveguides(
+        const SizedArray<float>& pulse,
+        const SizedArray<std::uint8_t>& pathIndex,
+        const SizedArray<float>& runnerAdmittance,
+        const SizedArray<float>& portReflection,
+        const SizedArray<PortBoundary>& portBoundary,
+        const SizedArray<float>& outletAdmittance,
         std::size_t count, std::size_t pathCount) noexcept;
+    /** Sizes every per-cylinder and per-path array for the engine loaded.
+     *  Allocates: prepare() only. */
+    void sizeLanes();
+    std::size_t cylinderLanes_ { 0 };
+    std::size_t pathLanes_ { 0 };
+    /** Exhaust and intake paths of the engine, from its configuration. */
+    std::size_t configuredExhaustPaths_ { 1 };
+    std::size_t configuredIntakePaths_ { 1 };
+    std::size_t configuredExhaustOutlets_ { 0 };
+    std::size_t configuredExhaustDucts_ { 0 };
+    // Per-block scratch (render), sized by sizeLanes().
+    SizedArray<float> blockPathOpenness_;
+    SizedArray<float> blockPathGain_;
+    SizedArray<float> blockOutletAdmittance_;
+    SizedArray<float> blockOutletAreaM2_;
+    SizedArray<float> blockCollectorReflection_;
+    SizedArray<float> blockRunnerAdmittance_;
+    SizedArray<float> blockRunnerAreaM2_;
+    SizedArray<float> blockPortReflection_;
+    SizedArray<float> blockCylinderExhaustGain_;
+    SizedArray<AcousticExhaustNetwork::Medium> blockPathMedia_;
+    SizedArray<float> blockPathMeanMassFlow_;
+    SizedArray<AcousticExhaustNetwork::Medium> blockDuctMedia_;
+    SizedArray<AcousticExhaustNetwork::OutletBoundary> blockOutletBoundaries_;
+    SizedArray<AcousticIntakeNetwork::PathBoundary> blockIntakePaths_;
+    SizedArray<float> blockIntakeDensitySum_;
+    SizedArray<float> blockIntakeSoundSpeedSum_;
+    SizedArray<float> blockIntakeWeights_;
+    // Per-sample scratch (render), sized by sizeLanes().
+    SizedArray<float> samplePathCollectorLeft_;
+    SizedArray<float> samplePathCollectorRight_;
+    SizedArray<float> samplePathExhaustLeft_;
+    SizedArray<float> samplePathExhaustRight_;
+    SizedArray<float> samplePhysicalBlowdownLeft_;
+    SizedArray<float> samplePhysicalBlowdownRight_;
+    SizedArray<float> sampleCylinderExhaustPulse_;
+    SizedArray<float> sampleOutletSolverFlow_;
+    SizedArray<std::uint8_t> sampleCylinderExhaustPath_;
+    SizedArray<float> samplePathDensitySum_;
+    SizedArray<float> samplePathSoundSpeedSum_;
+    SizedArray<float> samplePathMediumWeight_;
+    SizedArray<float> samplePathMeanMassFlowSum_;
+    StructuralExcitationFrame sampleStructuralExcitation_;
+    SizedArray<AcousticIntakeNetwork::CylinderBoundary> sampleIntakeBoundaries_;
+    SizedArray<AcousticIntakeNetwork::PathBoundary> sampleIntakePathBoundaries_;
+    SizedArray<float> sampleIntakeDensitySum_;
+    SizedArray<float> sampleIntakeSoundSpeedSum_;
+    SizedArray<float> sampleIntakeMediumWeight_;
+    SizedArray<StereoPressure> sampleObserverPressure_;
+    SizedArray<StereoPressure> sampleJetNoisePressure_;
+    SizedArray<StereoPressure> sampleInletPressure_;
+    // processExhaustWaveguides scratch, sized by sizeLanes().
+    SizedArray<float> waveguideOutput_;
+    SizedArray<float> waveguideArrived_;
+    SizedArray<float> waveguideWeightedIncidentSum_;
+    SizedArray<float> waveguideJunctionAdmittance_;
+    SizedArray<std::size_t> waveguideRunnerCount_;
+    SizedArray<float> waveguideJunctionPressure_;
     [[nodiscard]] float processMufflerFdn(ExhaustPathState&, float sample) noexcept;
     [[nodiscard]] float saturateCollector(float sample, float drive) const noexcept;
     [[nodiscard]] static float softLimit(float sample) noexcept;
@@ -603,12 +675,15 @@ private:
     RealtimeAudioState& realtimeState_;
     CylinderPressureQueue* pressureQueue_ { nullptr };
     ExhaustAcousticQueue* exhaustAcousticQueue_ { nullptr };
-    CylinderPressureSample currentPressureSample_ {};
-    CylinderPressureSample nextPressureSample_ {};
+    // Whole substeps joined from the telemetry chunks (TelemetryFrames.hpp).
+    CylinderPressureFrame currentPressureSample_;
+    CylinderPressureFrame nextPressureSample_;
+    CylinderPressureFrameReader pressureReader_;
     bool hasCurrentPressureSample_ { false };
     bool hasNextPressureSample_ { false };
-    ExhaustAcousticSample currentExhaustAcousticSample_ {};
-    ExhaustAcousticSample nextExhaustAcousticSample_ {};
+    ExhaustAcousticFrame currentExhaustAcousticSample_;
+    ExhaustAcousticFrame nextExhaustAcousticSample_;
+    ExhaustAcousticFrameReader exhaustAcousticReader_;
     bool hasCurrentExhaustAcousticSample_ { false };
     bool hasNextExhaustAcousticSample_ { false };
     struct ThermoacousticReactionVoice final {
@@ -832,32 +907,32 @@ private:
     float wetExhaustRadiationLowRight_ { 0.0F };
     float pressureTailLeft_ { 0.0F };
     float pressureTailRight_ { 0.0F };
-    std::array<float, 32> cylinderPressureRawPrevious_ {};
-    std::array<float, 32> cylinderPressureHighPass_ {};
-    std::array<float, 32> cylinderPressureHighPassPrevious_ {};
-    std::array<float, 32> cylinderPressureBandLimited_ {};
-    std::array<float, 32> exhaustPressureRawPrevious_ {};
-    std::array<float, 32> exhaustPressureHighPass_ {};
-    std::array<float, 32> exhaustPressureHighPassPrevious_ {};
-    std::array<float, 32> exhaustPressureBandLimited_ {};
-    std::array<float, 32> exhaustMeanPressurePa_ {};
-    std::array<float, 32> exhaustMeanMassFlowKgPerSecond_ {};
-    std::array<float, 32> thermoacousticRunnerAdmittance_ {};
-    std::array<float, 32> thermoacousticPortReflection_ {};
+    SizedArray<float> cylinderPressureRawPrevious_;
+    SizedArray<float> cylinderPressureHighPass_;
+    SizedArray<float> cylinderPressureHighPassPrevious_;
+    SizedArray<float> cylinderPressureBandLimited_;
+    SizedArray<float> exhaustPressureRawPrevious_;
+    SizedArray<float> exhaustPressureHighPass_;
+    SizedArray<float> exhaustPressureHighPassPrevious_;
+    SizedArray<float> exhaustPressureBandLimited_;
+    SizedArray<float> exhaustMeanPressurePa_;
+    SizedArray<float> exhaustMeanMassFlowKgPerSecond_;
+    SizedArray<float> thermoacousticRunnerAdmittance_;
+    SizedArray<float> thermoacousticPortReflection_;
     /** rho*c^2 of each runner's gas, for the finite-amplitude (steepening)
      *  propagation correction. Zero until physical telemetry arrives, which
      *  NonlinearDuctAcoustics::delayScale treats as exactly linear. */
-    std::array<float, 32> runnerStiffnessRhoC2_ {};
+    SizedArray<float> runnerStiffnessRhoC2_;
     /** Latest published valve state per runner, and the two filter memories the
      *  orifice termination needs: one for the wave reflecting inside the runner,
      *  one for separating the measured boundary into source and reflection. */
-    std::array<PortBoundary, maxRunners> portBoundary_ {};
-    std::array<ValvePortTermination::State, maxRunners> portReflectionState_ {};
-    std::array<ValvePortTermination::State, maxRunners> portSourceState_ {};
+    SizedArray<PortBoundary> portBoundary_;
+    SizedArray<ValvePortTermination::State> portReflectionState_;
+    SizedArray<ValvePortTermination::State> portSourceState_;
     /** Thermoviscous attenuation over one runner traversal, per direction. */
-    std::array<DuctWallLoss::Coefficients, maxRunners> runnerWallLoss_ {};
-    std::array<DuctWallLoss::State, maxRunners> runnerWallLossToJunction_ {};
-    std::array<DuctWallLoss::State, maxRunners> runnerWallLossToPort_ {};
+    SizedArray<DuctWallLoss::Coefficients> runnerWallLoss_;
+    SizedArray<DuctWallLoss::State> runnerWallLossToJunction_;
+    SizedArray<DuctWallLoss::State> runnerWallLossToPort_;
     /** Anti-imaging reconstruction of the sampled boundary. One shared
      *  coefficient set (the coupling rate is global), per-cylinder state for
      *  each of the two characteristic partners. See
@@ -866,13 +941,13 @@ private:
     double boundaryReconstructionCouplingHz_ { 0.0 };
     ValveFlowAcousticSource::SourceRateTracker valveFlowSourceRate_ {};
     double valveFlowSourceRateRise_ { 1.0 };
-    std::array<BoundaryReconstructionFilter::State, 32> boundaryReconstructionPressure_ {};
-    std::array<BoundaryReconstructionFilter::State, 32> boundaryReconstructionFlow_ {};
+    SizedArray<BoundaryReconstructionFilter::State> boundaryReconstructionPressure_;
+    SizedArray<BoundaryReconstructionFilter::State> boundaryReconstructionFlow_;
     ValveFlowAcousticSource::Coefficients valveFlowAcousticSource_ {};
-    std::array<ValveFlowAcousticSource::State, 32> valveFlowAcousticSourceState_ {};
+    SizedArray<ValveFlowAcousticSource::State> valveFlowAcousticSourceState_;
     bool valveTurbulenceNoiseEnabled_ { false };
-    std::array<ValveTurbulenceNoise, 32> valveTurbulenceNoise_ {};
-    std::array<bool, 32> thermoacousticMeanInitialised_ {};
+    SizedArray<ValveTurbulenceNoise> valveTurbulenceNoise_;
+    SizedArray<std::uint8_t> thermoacousticMeanInitialised_;
     float thermoacousticMeanCoefficient_ { 0.0F };
     // Atomic so a monitoring thread can observe which path is producing audio
     // without racing the renderer.
