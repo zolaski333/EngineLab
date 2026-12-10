@@ -9,6 +9,11 @@ file formats, always with an in-memory migration).
 
 ### Changed
 
+- **Choosing another engine no longer freezes the window while its 3-D
+  view is drawn.** The view is built in the background, as an edit's
+  already was: the window answers at once, the view reads "building the 3-D
+  view…" and the engine appears when it is ready. Building it is also faster
+  (a designed X16 2.4 → 1.1 s, a V8 0.43 → 0.29 s), with the same drawing.
 - **An engine file from another version loads as written, says what it did
   not read, or says why it cannot load.** Engine files are now schema 10
   and name the EngineLab version that wrote them. A file holding settings
