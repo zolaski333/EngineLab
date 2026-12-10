@@ -457,8 +457,10 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
             throw std::invalid_argument(*error);
         EngineSimulatorOptions options;
         options.exhaustTargetCellLengthM = exhaustCellLengthFor(viewport_, canonicalConfig);
+        const auto built = juce::Time::getMillisecondCounterHiRes();
         replacement = std::make_unique<EngineRuntime>(
             canonicalConfig, retainedCalibration, options, dynoArchive_);
+        lastLoadRuntimeMs_ = juce::Time::getMillisecondCounterHiRes() - built;
     } catch (const std::exception& error) {
         showError(utf8("Invalid engine configuration"), juce::String::fromUTF8(error.what()));
         return false;
@@ -524,8 +526,10 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     // counts as that preset: Enter then reloads it from the catalogue.
     selectedPresetIndex_ = presetIndexOf(config_.name);
     topBar_.setEngine(config_, selectedPresetIndex_);
+    const auto handed = juce::Time::getMillisecondCounterHiRes();
     viewport_.setEngine(config_);
     viewport_.refresh();
+    lastLoadViewMs_ = juce::Time::getMillisecondCounterHiRes() - handed;
     configChanged_ = true;
     return true;
 }
@@ -2361,6 +2365,22 @@ void MainComponent::stepUiBench() {
         break;
     case 2: // warm-up, then the tool window and the dyno
         if (elapsed >= settings.warmupSeconds) {
+            if (settings.switchTo.isNotEmpty()) {
+                for (std::size_t index = 0; index < presets_.size(); ++index) {
+                    if (!juce::String(presets_[index].config.name).containsIgnoreCase(settings.switchTo)) continue;
+                    const auto start = juce::Time::getMillisecondCounterHiRes();
+                    selectEngine(static_cast<int>(index));
+                    run.switchMs = juce::Time::getMillisecondCounterHiRes() - start;
+                    run.switchRuntimeMs = lastLoadRuntimeMs_;
+                    run.switchViewMs = lastLoadViewMs_;
+                    run.switchWall = start;
+                    if (runtime_) {
+                        runtime_->setIgnitionEnabled(true);
+                        runtime_->setStarterEngaged(true);
+                    }
+                    break;
+                }
+            }
             if (settings.open == "ecu") showEcuTuner();
             else if (settings.open == "exhaust") showExhaustDesigner();
             else if (settings.open == "fuel") showFuelWindow();
@@ -2384,6 +2404,9 @@ void MainComponent::stepUiBench() {
         }
         break;
     case 3: // one sample a second
+        if (run.switchMs >= 0.0 && run.switchSceneShownMs < 0.0 && !viewport_.scenePending())
+            run.switchSceneShownMs = juce::Time::getMillisecondCounterHiRes() - run.switchWall;
+        if (run.switchMs >= 0.0 && runtime_ && model_.state.rpm > 500.0) runtime_->setStarterEngaged(false);
         if (now - run.lastSampleWall >= 1.0) {
             const auto thread = ui::currentThreadCpuSeconds();
             const auto process = ui::processCpuSeconds();
@@ -2423,7 +2446,12 @@ void MainComponent::stepUiBench() {
         if (elapsed >= (settings.captureMarker != juce::File() ? settings.captureHoldSeconds : 0.0)) {
             if (settings.output != juce::File())
                 (void)settings.output.replaceWithText(
-                    ui::uiBenchCsv(settings, juce::String(config_.name), run.samples));
+                    ui::uiBenchCsv(settings, juce::String(config_.name), run.samples)
+                    + (run.switchMs < 0.0 ? juce::String()
+                       : "# switch to " + juce::String(config_.name) + ": message thread "
+                            + juce::String(run.switchMs, 1) + " ms (runtime " + juce::String(run.switchRuntimeMs, 1)
+                            + " ms, 3-D view " + juce::String(run.switchViewMs, 1) + " ms), scene shown after "
+                            + juce::String(run.switchSceneShownMs, 1) + " ms\n"));
             next();
             juce::JUCEApplicationBase::quit();
         }

@@ -39,6 +39,7 @@ std::optional<UiBenchSettings> parseUiBench(const juce::StringArray& arguments, 
         else if (option == "--layer") settings.layer = take().toLowerCase();
         else if (option == "--renderer") settings.renderer = take().toLowerCase();
         else if (option == "--dyno") settings.dyno = true;
+        else if (option == "--switch-to") settings.switchTo = take();
         else if (option == "--out") settings.output = juce::File(take());
         else if (option == "--capture-marker") settings.captureMarker = juce::File(take());
         else if (option == "--capture-hold") settings.captureHoldSeconds = std::max(0.0, take().getDoubleValue());
