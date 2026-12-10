@@ -91,6 +91,27 @@ TubeContact tubeContact(Vec3 q, float reach, const std::vector<Vec3>& p, const s
     return deepest;
 }
 
+bool tubeOverlapExceeds(Vec3 q, float reach, const RouteTube& tube, float allowance) {
+    const auto& p = tube.points;
+    if (p.size() < 2U) return false;
+    // An overlap beyond allowance >= 0 needs q within reach + r of a segment,
+    // or, behind an open end, within sqrt(reach^2 + (r + reach)^2) of the
+    // end's centre: both within 2 reach + r (+1 mm for rounding) of the box.
+    Vec3 low = p.front(), high = p.front();
+    float widest = 0.0F;
+    for (std::size_t k = 0; k < p.size(); ++k) {
+        low = { std::min(low.x, p[k].x), std::min(low.y, p[k].y), std::min(low.z, p[k].z) };
+        high = { std::max(high.x, p[k].x), std::max(high.y, p[k].y), std::max(high.z, p[k].z) };
+        widest = std::max(widest, tube.radii[k]);
+    }
+    const auto margin = 2.0F * std::max(reach, 0.0F) + widest + 1.0F;
+    if (allowance >= 0.0F
+        && (q.x < low.x - margin || q.x > high.x + margin || q.y < low.y - margin || q.y > high.y + margin
+            || q.z < low.z - margin || q.z > high.z + margin))
+        return false;
+    return tubeContact(q, reach, p, &tube.radii).depth > allowance;
+}
+
 namespace {
 
 struct Bounds final {

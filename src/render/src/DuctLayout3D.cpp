@@ -1966,9 +1966,7 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
                 if (t != footprint.volute && !corridor.holds(point, 5.0F)) return false;
         if (inEngine(footprint)) return false;
         const auto touches = [&](Vec3 q, float r, float allowance) {
-            const auto hit = [&](const RouteTube& t) {
-                return tubeContact(q, r, t.points, &t.radii).depth > allowance;
-            };
+            const auto hit = [&](const RouteTube& t) { return tubeOverlapExceeds(q, r, t, allowance); };
             if (std::any_of(avoid.begin(), avoid.end(), hit)) return true;
             for (std::size_t o = 0; o < footprints.size(); ++o) {
                 if (o == self) continue;
