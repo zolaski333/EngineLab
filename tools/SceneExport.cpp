@@ -24,7 +24,10 @@
 // their drawing can be looked at on engines that come without them.
 // `--time-pose <n>` also prints each engine's build time and the least of n
 // calls to pose(), the view's CPU cost per drawn sub-frame (wall clock: compare
-// runs interleaved on an idle machine only).
+// runs interleaved on an idle machine only). `--checksum on` prints each
+// scene's FNV-1a hash over the exact bits of every part (mesh, stations,
+// material, layers), every duct, solid, port and posed transform: unchanged =
+// the scene is bit for bit the same (the JSON rounds to 0.01 mm).
 
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/EngineDesign.hpp>
@@ -37,6 +40,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cinttypes>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -86,9 +91,100 @@ void writeVec(std::ostream& out, Vec3 v) {
     out << ']';
 }
 
+/** FNV-1a over raw bytes: the exact bits, not a rounded print. */
+class Fnv final {
+public:
+    void bytes(const void* data, std::size_t size) noexcept {
+        const auto* p = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < size; ++i) {
+            hash_ ^= p[i];
+            hash_ *= 0x100000001b3ULL;
+        }
+    }
+    template <typename T> void value(const T& v) noexcept { bytes(&v, sizeof(T)); }
+    void vec(Vec3 v) noexcept {
+        value(v.x);
+        value(v.y);
+        value(v.z);
+    }
+    template <typename T> void values(const std::vector<T>& items) noexcept {
+        value(items.size());
+        if (!items.empty()) bytes(items.data(), items.size() * sizeof(T));
+    }
+    [[nodiscard]] std::uint64_t hash() const noexcept { return hash_; }
+
+private:
+    std::uint64_t hash_ { 0xcbf29ce484222325ULL };
+};
+
+std::uint64_t sceneChecksum(const EngineModel3D& model, const std::vector<SceneInstance>& instances) {
+    Fnv fnv;
+    fnv.value(model.parts().size());
+    for (const auto& part : model.parts()) {
+        fnv.value(part.material);
+        fnv.value(part.layers);
+        fnv.value(part.mesh.vertices.size());
+        for (const auto& vertex : part.mesh.vertices) {
+            fnv.vec(vertex.position);
+            fnv.vec(vertex.normal);
+        }
+        fnv.values(part.mesh.indices);
+        fnv.values(part.stations);
+    }
+    fnv.value(model.ducts().size());
+    for (const auto& duct : model.ducts()) {
+        fnv.value(duct.kind);
+        fnv.value(duct.pathId);
+        fnv.value(duct.elementId);
+        fnv.value(duct.componentType);
+        fnv.value(duct.part);
+        fnv.value(duct.centreline.size());
+        for (const auto& point : duct.centreline) fnv.vec(point);
+        fnv.value(duct.authoredLengthMm);
+        fnv.values(duct.radii);
+        fnv.value(duct.opensToAtmosphere);
+        fnv.vec(duct.openEnd);
+        fnv.vec(duct.openAxis);
+        fnv.value(duct.foldedMm);
+        fnv.value(duct.bores.size());
+        for (const auto& bore : duct.bores) {
+            fnv.vec(bore.face);
+            fnv.vec(bore.direction);
+            fnv.value(bore.diameterMm);
+            fnv.value(bore.slide);
+            fnv.vec(bore.up);
+        }
+    }
+    fnv.value(model.solids().size());
+    for (const auto& solid : model.solids()) {
+        fnv.value(solid.shape);
+        fnv.vec(solid.centre);
+        for (const auto& axis : solid.axes) fnv.vec(axis);
+        fnv.vec(solid.half);
+    }
+    fnv.vec(model.rear());
+    for (const auto* ports : { &model.exhaustPorts(), &model.intakePorts() }) {
+        fnv.value(ports->size());
+        for (const auto& port : *ports) {
+            fnv.value(port.cylinderId);
+            fnv.vec(port.position);
+            fnv.vec(port.direction);
+            fnv.vec(port.inner);
+            fnv.value(port.diameterMm);
+        }
+    }
+    fnv.value(instances.size());
+    for (const auto& instance : instances) {
+        fnv.value(instance.part);
+        for (const auto element : instance.transform.m) fnv.value(element);
+        fnv.value(instance.intensity);
+    }
+    return fnv.hash();
+}
+
 /** `written` is false when the file could not be written (audit RT-06). */
 RouteReport writeEngine(const EngineConfig& config, double crankDegrees, const std::filesystem::path& file,
-                        PlausibilityReport& plausibility, bool& written) {
+                        PlausibilityReport& plausibility, bool& written, std::uint64_t& checksum) {
     const EngineModel3D model(config);
     const auto report = checkRoutes(model);
     plausibility = checkPlausibility(model);
@@ -96,6 +192,7 @@ RouteReport writeEngine(const EngineConfig& config, double crankDegrees, const s
     ScenePoseInput input;
     input.crankAngleDegrees = crankDegrees;
     model.pose(input, instances);
+    checksum = sceneChecksum(model, instances);
 
     std::ofstream out(file, std::ios::binary);
     out << "{\"name\":\"" << escape(config.name) << "\",\"parts\":[";
@@ -263,6 +360,7 @@ int main(int argc, char** argv) {
     bool designed = false;
     std::optional<TwoStrokeIntake> twoStrokeIntake;
     int timePose = 0;
+    bool printChecksum = false;
     bool fitExhaustValve = false;
     std::string carburettor;
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -273,6 +371,7 @@ int main(int argc, char** argv) {
         else if (key == "--catalog-root") catalogRoot = argv[i + 1];
         else if (key == "--saved") savedFolder = argv[i + 1];
         else if (key == "--time-pose") timePose = std::max(1, std::stoi(argv[i + 1]));
+        else if (key == "--checksum") printChecksum = std::string_view(argv[i + 1]) == "on";
         else if (key == "--designed") designed = std::string_view(argv[i + 1]) == "all";
         else if (key == "--exhaust-valve") fitExhaustValve = std::string_view(argv[i + 1]) == "fit";
         else if (key == "--carburettor") carburettor = argv[i + 1];
@@ -288,7 +387,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: EngineLabSceneExport --out <directory> [--filter <substring>] [--crank <degrees>]"
                      " [--catalog-root <directory>] [--saved <folder>] [--designed all]"
                      " [--two-stroke-intake <crankcase_reed|cylinder_port>] [--exhaust-valve fit]"
-                     " [--carburettor <fit|slide|fixed>]\n";
+                     " [--carburettor <fit|slide|fixed>] [--time-pose <n>] [--checksum on]\n";
         return 2;
     }
     const auto catalogue = loadEngineCatalog(catalogRoot);
@@ -338,7 +437,8 @@ int main(int argc, char** argv) {
         const auto file = std::to_string(e + 1U) + ".json";
         auto sceneWritten = false;
         PlausibilityReport plausibility;
-        const auto report = writeEngine(config, crank, outDirectory / file, plausibility, sceneWritten);
+        std::uint64_t checksum = 0;
+        const auto report = writeEngine(config, crank, outDirectory / file, plausibility, sceneWritten, checksum);
         if (!sceneWritten) {
             std::cerr << "cannot write " << (outDirectory / file).string() << '\n';
             return 1;
@@ -351,6 +451,10 @@ int main(int argc, char** argv) {
                       report.count(RouteIssueKind::selfClash), report.count(RouteIssueKind::engineClash),
                       report.count(RouteIssueKind::tightBend), report.count(RouteIssueKind::stretched));
         std::cout << line;
+        if (printChecksum) {
+            std::snprintf(line, sizeof(line), "         checksum %016" PRIx64 "\n", checksum);
+            std::cout << line;
+        }
         if (timePose > 0) {
             using clock = std::chrono::steady_clock;
             const auto built = clock::now();
