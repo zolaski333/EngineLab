@@ -196,9 +196,21 @@ void drawSectionLabel(juce::Graphics& g, juce::Rectangle<float> area, const juce
                       juce::Justification justification) {
     g.setColour(colours::label);
     g.setFont(sectionFont());
-    // Sentence case: a heading reads as a word, not a shout (Test cell).
-    const auto shown = text == text.toUpperCase() && text.length() > 1
-        ? text.substring(0, 1) + text.substring(1).toLowerCase() : text;
+    // Sentence case: a heading reads as a word, not a shout (Test cell). An
+    // acronym keeps its capitals: "VTEC" read "Vtec" (screen tour
+    // 2026-12-11).
+    auto shown = text;
+    if (text == text.toUpperCase() && text.length() > 1) {
+        static const juce::StringArray acronyms { "VTEC", "ECU", "AFR", "EGT", "IR", "HQ", "WAV", "CSV", "TDC" };
+        juce::StringArray words;
+        words.addTokens(text, " ", {});
+        for (int index = 0; index < words.size(); ++index) {
+            if (acronyms.contains(words[index])) continue;
+            const auto lower = words[index].toLowerCase();
+            words.set(index, index == 0 ? lower.substring(0, 1).toUpperCase() + lower.substring(1) : lower);
+        }
+        shown = words.joinIntoString(" ");
+    }
     g.drawText(shown, area, justification, true);
 }
 

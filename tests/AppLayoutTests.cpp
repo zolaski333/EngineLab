@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -177,6 +178,40 @@ void checkTheme() {
             "a grouped figure is as wide as with the system's own fallback");
 }
 
+// A heading in capitals is drawn in sentence case, but an acronym keeps its
+// capitals: the Equipment window's "VTEC" read "Vtec" (screen tour
+// 2026-12-11). Each heading is drawn pixel for pixel as its intended text.
+void checkSectionHeadings() {
+    const juce::Rectangle<float> area { 0.0F, 0.0F, 240.0F, 24.0F };
+    const auto render = [&area](const std::function<void(juce::Graphics&)>& paint) {
+        juce::Image image(juce::Image::ARGB, static_cast<int>(area.getWidth()), static_cast<int>(area.getHeight()), true);
+        juce::Graphics g(image);
+        paint(g);
+        return image;
+    };
+    const auto same = [](const juce::Image& left, const juce::Image& right) {
+        for (int y = 0; y < left.getHeight(); ++y)
+            for (int x = 0; x < left.getWidth(); ++x)
+                if (left.getPixelAt(x, y) != right.getPixelAt(x, y)) return false;
+        return true;
+    };
+    const auto heading = [&](const juce::String& text) {
+        return render([&](juce::Graphics& g) { enginelab::ui::drawSectionLabel(g, area, text); });
+    };
+    const auto plain = [&](const juce::String& text) {
+        return render([&](juce::Graphics& g) {
+            g.setColour(enginelab::ui::colours::label);
+            g.setFont(enginelab::ui::sectionFont());
+            g.drawText(text, area, juce::Justification::centredLeft, true);
+        });
+    };
+    require(!same(plain("VTEC"), plain("Vtec")), "the comparison tells capitals apart");
+    require(same(heading("VTEC"), plain("VTEC")), "the VTEC heading keeps its capitals");
+    require(same(heading("FUEL IN THE TANK"), plain("Fuel in the tank")), "a heading in capitals reads in sentence case");
+    require(same(heading("ANTI-LAG"), plain("Anti-lag")), "a hyphenated heading reads in sentence case");
+    require(same(heading("Saved runs"), plain("Saved runs")), "a sentence-case heading is drawn as written");
+}
+
 // Every command the top bar of 0.13.0 offered (tests/data/ui/commands.txt,
 // "top bar") is in one of the Test cell menus, and only once.
 void checkMenusCoverCommands() {
@@ -287,6 +322,7 @@ int main() {
     enginelab::ui::LookAndFeel lookAndFeel;
     juce::LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
     checkTheme();
+    checkSectionHeadings();
     checkScreenFit();
     const auto catalog = enginelab::loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
     require(!catalog.entries.empty(), "catalog loads");
