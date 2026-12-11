@@ -117,6 +117,9 @@ namespace ui {
 [[nodiscard]] const char* layoutName(EngineLayout) noexcept;
 /** The telemetry's layout row: "V  ·  8 cyl", or a rotary's rotors. */
 [[nodiscard]] juce::String layoutSummary(const EngineConfig&);
+/** "Carburettors" when every intake path has one, else the injectors:
+ *  "Port  ·  4 injectors". */
+[[nodiscard]] juce::String fuelSystemSummary(const EngineConfig&);
 /** R, N, the gear's number, or D on a CVT. */
 [[nodiscard]] juce::String gearName(int gear, bool continuouslyVariable = false);
 [[nodiscard]] const char* dynoModeToken(DynoMode) noexcept;

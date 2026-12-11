@@ -302,6 +302,21 @@ void checkLayoutSummary(const enginelab::EngineCatalogLoadResult& catalog) {
             "the 13B's layout row reads its two rotors, not \"" + rotary.toStdString() + "\"");
     const auto v8 = enginelab::ui::layoutSummary(named("LS3"));
     require(v8.startsWith("V") && v8.endsWith("8 cyl"), "the LS3's layout row reads V, 8 cylinders");
+
+    // A carburetted engine has no injectors to list: a designed one read
+    // "Port  ·  4 injectors", with a rail pressure and a duty cycle.
+    const auto injected = named("K20");
+    auto carburetted = injected;
+    require(!carburetted.intakePaths.empty(), "the K20A has an intake path");
+    for (auto& path : carburetted.intakePaths) path.geometry.carburettor.enabled = true;
+    require(enginelab::ui::fuelSystemSummary(injected).endsWith("4 injectors"), "the K20A lists its injectors");
+    require(enginelab::ui::fuelSystemSummary(carburetted) == "Carburettors", "carburettors are named as such");
+    const auto injectedModel = std::make_unique<enginelab::DashboardModel>(injected);
+    const auto carburettedModel = std::make_unique<enginelab::DashboardModel>(carburetted);
+    enginelab::ui::TelemetryPanel injectedPanel(*injectedModel);
+    enginelab::ui::TelemetryPanel carburettedPanel(*carburettedModel);
+    require(injectedPanel.preferredHeight() - carburettedPanel.preferredHeight() == 2 * 24,
+            "a carburetted engine shows no injector flow or duty cycle");
 }
 
 void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
