@@ -1122,9 +1122,14 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
                 throw std::invalid_argument("A rotor's generating radius is more than 4 times its eccentricity, "
                                             "or the apexes cut the housing (Mazda's are near 7)");
         }
+        // With both given, the row shows theirs: it read the use's 1.00 beside
+        // a given 84 x 72 mm (screen tour 2026-12-11). Nothing below reads it
+        // then, so the engine is the same.
+        const auto sizeGiven = spec.boreMm > 0.0 && spec.strokeMm > 0.0;
         const auto ratio = rotary ? 1.0 : derive("bore_stroke_ratio", "Bore / stroke", "",
-            diesel ? 0.85 : twoStroke ? 1.18 : profile.boreStrokeRatio,
-            "the use's (cars ~1.0, sport bikes 1.4, cruisers 0.9, diesels 0.85)");
+            sizeGiven ? spec.boreMm / spec.strokeMm : diesel ? 0.85 : twoStroke ? 1.18 : profile.boreStrokeRatio,
+            sizeGiven ? "the bore and stroke given"
+                      : "the use's (cars ~1.0, sport bikes 1.4, cruisers 0.9, diesels 0.85)");
         auto boreFromVolume = 0.0;
         if (spec.displacementLitres > 0.0)
             boreFromVolume = std::cbrt(spec.displacementLitres / countD * 1.0e6 * 4.0 * ratio / std::numbers::pi);
