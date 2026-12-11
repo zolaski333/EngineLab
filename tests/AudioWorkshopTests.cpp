@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <iostream>
 #include <memory>
@@ -1333,6 +1334,14 @@ int main() {
             enginelab::ExhaustDesignerWindow toolExhaust(engine, {});
             require(hasTooltips(toolTuner) && hasTooltips(toolFuel) && hasTooltips(toolExhaust),
                     "each tool window shows its own tooltips");
+            // One title form for every tool window: three were "Equipment",
+            // "Pass-by" and "EngineLab · ECU tuner" (screen tour 2026-12-11).
+            enginelab::EquipmentWindow toolEquipment(engine, toolStore, {});
+            enginelab::PassByWindow toolPassBy(engine, {});
+            for (const auto* titled : std::initializer_list<const juce::Component*> {
+                     &toolTuner, &toolFuel, &toolExhaust, &toolEquipment, &toolPassBy })
+                require(titled->getName().startsWith("EngineLab - "),
+                        "the tool window \"" + titled->getName().toStdString() + "\" is titled EngineLab - ...");
         }
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }

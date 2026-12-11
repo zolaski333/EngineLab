@@ -401,7 +401,7 @@ private:
 };
 
 PassByWindow::PassByWindow(const EngineConfig& config, Callbacks callbacks)
-    : juce::DocumentWindow(utf8("Pass-by"), ui::colours::panel, juce::DocumentWindow::closeButton) {
+    : juce::DocumentWindow(utf8("EngineLab - Pass-by"), ui::colours::panel, juce::DocumentWindow::closeButton) {
     content_ = new Content(config, std::move(callbacks));
     setContentOwned(content_, true);
     setUsingNativeTitleBar(true);

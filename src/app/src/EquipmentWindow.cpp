@@ -1051,7 +1051,7 @@ private:
 
 EquipmentWindow::EquipmentWindow(const EngineConfig& config, std::shared_ptr<calibration::CalibrationStore> store,
                                  Callbacks callbacks)
-    : juce::DocumentWindow(utf8("Equipment"), ui::colours::panel, juce::DocumentWindow::closeButton) {
+    : juce::DocumentWindow(utf8("EngineLab - Equipment"), ui::colours::panel, juce::DocumentWindow::closeButton) {
     content_ = new Content(config, std::move(store), std::move(callbacks));
     setContentOwned(content_, false);
     ui::enableKeyboardNavigation(*content_);

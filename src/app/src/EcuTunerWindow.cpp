@@ -856,7 +856,7 @@ void EcuTunerComponent::resized() {
 }
 
 EcuTunerWindow::EcuTunerWindow(std::shared_ptr<calibration::CalibrationStore> store)
-    : juce::DocumentWindow(utf8("EngineLab · ECU tuner"), ui::colours::panel,
+    : juce::DocumentWindow(utf8("EngineLab - ECU tuner"), ui::colours::panel,
                            juce::DocumentWindow::closeButton, true) {
     tuner_ = new EcuTunerComponent(std::move(store));
     setContentOwned(tuner_, true);
