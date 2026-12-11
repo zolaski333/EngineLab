@@ -929,6 +929,34 @@ int main() {
         require(fuelBox != nullptr && applyButton != nullptr && fuelFields.size() == 5U,
                 "fuel window shows a fuel list, five petrol fields and Apply");
         require(!applyButton->isEnabled(), "nothing to apply before an edit");
+        // The note under the fields is drawn whole, as the label draws it: its
+        // last sentence ended in an ellipsis (screen tour 2026-12-11).
+        {
+            juce::Label* note = nullptr;
+            for (auto* child : fuelContent->getChildren())
+                if (auto* label = dynamic_cast<juce::Label*>(child);
+                    label != nullptr && label->getText().startsWith("The knock model"))
+                    note = label;
+            require(note != nullptr, "the fuel window shows its note");
+            auto& noteLook = note->getLookAndFeel();
+            const auto font = noteLook.getLabelFont(*note);
+            const auto area = noteLook.getLabelBorderSize(*note).subtractedFrom(note->getLocalBounds());
+            juce::GlyphArrangement glyphs;
+            glyphs.addFittedText(font, note->getText(), static_cast<float>(area.getX()),
+                static_cast<float>(area.getY()), static_cast<float>(area.getWidth()),
+                static_cast<float>(area.getHeight()), note->getJustificationType(),
+                std::max(1, static_cast<int>(static_cast<float>(area.getHeight()) / font.getHeight())),
+                note->getMinimumHorizontalScale());
+            auto drawn = 0;
+            for (int index = 0; index < glyphs.getNumGlyphs(); ++index)
+                if (!glyphs.getGlyph(index).isWhitespace()) ++drawn;
+            auto written = 0;
+            for (const auto character : note->getText())
+                if (!juce::CharacterFunctions::isWhitespace(character)) ++written;
+            require(drawn == written, "the fuel note is drawn whole (" + std::to_string(drawn) + " of "
+                                          + std::to_string(written) + " characters)");
+            require(note->getBottom() <= fuelContent->getHeight(), "the fuel note stays in the window");
+        }
         const auto snapshotFile = juce::SystemStats::getEnvironmentVariable("ENGINELAB_FUEL_SNAPSHOT", {});
         if (snapshotFile.isNotEmpty()) {
             juce::FileOutputStream stream { juce::File(snapshotFile) };
