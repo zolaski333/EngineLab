@@ -501,6 +501,20 @@ int main() {
                 require(!boxes[a].intersects(boxes[b]),
                         "two parts of the LS3's flow view overlap: " + boxes[a].toString().toStdString() + " and "
                             + boxes[b].toString().toStdString());
+        // At its smallest size no two of its controls overlap: the last
+        // property fields ran under the packing buttons at 1,280 x 720.
+        for (const auto height : { 880, 669 }) {
+            v8Content->setSize(1'100, height);
+            std::vector<juce::Component*> parts;
+            for (auto* child : v8Content->getChildren())
+                if (child->isVisible() && dynamic_cast<juce::GroupComponent*>(child) == nullptr) parts.push_back(child);
+            for (std::size_t a = 0; a < parts.size(); ++a)
+                for (std::size_t b = a + 1; b < parts.size(); ++b)
+                    require(!parts[a]->getBounds().intersects(parts[b]->getBounds()),
+                            "at " + std::to_string(height) + " px the exhaust designer's controls "
+                                + parts[a]->getBounds().toString().toStdString() + " and "
+                                + parts[b]->getBounds().toString().toStdString() + " overlap");
+        }
     }
 
     // Owner report 2026-11-11: with a cylinder's default pipe deleted,

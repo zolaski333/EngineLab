@@ -653,7 +653,12 @@ public:
         statusLabel_.setBounds(bounds.removeFromBottom(29));
         bounds.removeFromBottom(8);
 
-        auto graphArea = bounds.removeFromTop(std::clamp(bounds.getHeight() * 46 / 100, 260, 390));
+        // The panels under the flow view keep the height their fields need:
+        // at 1,280 x 720 the last property fields ran under the packing
+        // buttons (screen tour 2026-12-11). The flow view gives way first.
+        constexpr int propertyPanelHeight = 25 + 30 + 7 + 6 * 44 + 8 + 40;
+        auto graphArea = bounds.removeFromTop(std::clamp(
+            std::min(bounds.getHeight() * 46 / 100, bounds.getHeight() - 8 - propertyPanelHeight), 150, 390));
         graphGroup_.setBounds(graphArea);
         graphCanvas_.setBounds(graphArea.reduced(10, 24));
         // On the flow view's title line, at its right: what it draws on.
