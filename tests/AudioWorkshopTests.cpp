@@ -475,6 +475,33 @@ int main() {
     const auto snapshot = designerContent->createComponentSnapshot(
         designerContent->getLocalBounds());
     require(snapshot.isValid(), "exhaust designer paints a rotary");
+    // The flow view draws a V8's eight primaries in one column: at a fixed
+    // 48 px each box covered the next (screen tour 2026-12-11).
+    {
+        const auto v8 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [](const auto& entry) { return entry.config.name.find("LS3") != std::string::npos; });
+        require(v8 != catalog.entries.end(), "catalog has the LS3");
+        enginelab::ExhaustDesignerWindow v8Designer(v8->config, [](const enginelab::EngineConfig&) { return true; });
+        auto* v8Content = v8Designer.getContentComponent();
+        require(v8Content != nullptr, "the LS3's exhaust designer lays out");
+        (void)v8Content->createComponentSnapshot(v8Content->getLocalBounds());
+        const enginelab::ExhaustFlowView* flow = nullptr;
+        std::function<void(juce::Component&)> findFlow = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (child->getComponentID() == "exhaust-flow") flow = dynamic_cast<enginelab::ExhaustFlowView*>(child);
+                findFlow(*child);
+            }
+        };
+        findFlow(*v8Content);
+        require(flow != nullptr, "the exhaust designer has its flow view");
+        const auto boxes = flow->nodeBoxes();
+        require(boxes.size() >= 8U, "the LS3's flow view draws its eight primaries");
+        for (std::size_t a = 0; a < boxes.size(); ++a)
+            for (std::size_t b = a + 1; b < boxes.size(); ++b)
+                require(!boxes[a].intersects(boxes[b]),
+                        "two parts of the LS3's flow view overlap: " + boxes[a].toString().toStdString() + " and "
+                            + boxes[b].toString().toStdString());
+    }
 
     // Owner report 2026-11-11: with a cylinder's default pipe deleted,
     // nothing else could be put in its place. A cylinder is a source in From.

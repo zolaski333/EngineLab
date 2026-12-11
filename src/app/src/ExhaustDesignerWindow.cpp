@@ -144,7 +144,8 @@ private:
     Select select_;
 };
 
-class ExhaustGraphCanvas final : public juce::Component, public juce::SettableTooltipClient {
+class ExhaustGraphCanvas final : public juce::Component, public juce::SettableTooltipClient,
+                                 public ExhaustFlowView {
 public:
     using PathProvider = std::function<const ExhaustPathConfig*()>;
     using SelectionProvider = std::function<std::uint32_t()>;
@@ -157,6 +158,13 @@ public:
         : pathProvider_(std::move(pathProvider)), selectionProvider_(std::move(selectionProvider)),
           selectionCallback_(std::move(selectionCallback)), rotorOf_(std::move(rotorOf)) {
         setWantsKeyboardFocus(true);
+        setComponentID("exhaust-flow");
+    }
+
+    [[nodiscard]] std::vector<juce::Rectangle<float>> nodeBoxes() const override {
+        std::vector<juce::Rectangle<float>> boxes;
+        for (const auto& [id, bounds] : nodeBounds_) boxes.push_back(bounds);
+        return boxes;
     }
 
     /** A node dragged onto another: connect them. */
@@ -308,11 +316,16 @@ public:
         const auto nodesWidth = std::max(100.0F, graph.getRight() - nodesLeft);
         const auto columnWidth = nodesWidth / static_cast<float>(std::max(1, maximumLevel + 1));
         const auto nodeWidth = std::clamp(columnWidth - 18.0F, 72.0F, 132.0F);
-        constexpr float nodeHeight = 48.0F;
+        constexpr float fullNodeHeight = 48.0F;
+        constexpr float nodeGap = 4.0F;
 
         for (std::size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex) {
             const auto& column = columns[columnIndex];
             const auto rowHeight = graph.getHeight() / static_cast<float>(std::max<std::size_t>(1U, column.size()));
+            // A tall column (a V8's eight primaries) shrinks its boxes to its
+            // rows: at 48 px each overlapped the next (screen tour
+            // 2026-12-11).
+            const auto nodeHeight = std::clamp(rowHeight - nodeGap, 1.0F, fullNodeHeight);
             for (std::size_t row = 0; row < column.size(); ++row) {
                 const auto x = nodesLeft + static_cast<float>(columnIndex) * columnWidth
                     + (columnWidth - nodeWidth) * 0.5F;
@@ -354,7 +367,8 @@ public:
         const auto sourceSpacing = graph.getHeight() / static_cast<float>(sourceRows);
         for (std::size_t index = 0; index < sourceCount; ++index) {
             const auto y = graph.getY() + (static_cast<float>(index) + 0.5F) * sourceSpacing;
-            const juce::Rectangle<float> pill(graph.getX(), y - 11.0F, cylinderWidth, 22.0F);
+            const auto pillHeight = std::clamp(sourceSpacing - 2.0F, 1.0F, 22.0F);
+            const juce::Rectangle<float> pill(graph.getX(), y - pillHeight * 0.5F, cylinderWidth, pillHeight);
             std::vector<std::uint32_t> pillCylinders;
             for (const auto cylinderId : path->cylinderIds)
                 if (sourceRow[cylinderId] == index) pillCylinders.push_back(cylinderId);
@@ -362,7 +376,7 @@ public:
             graphics.setColour(ui::colours::selection);
             graphics.fillRoundedRectangle(pill, ui::cornerRadius);
             graphics.setColour(ui::colours::muted);
-            graphics.setFont(juce::FontOptions(11.0F, juce::Font::bold));
+            graphics.setFont(juce::FontOptions(std::min(11.0F, pillHeight), juce::Font::bold));
             graphics.drawText(sourceLabels[index], pill.toNearestInt(), juce::Justification::centred);
             // What this source feeds: its components, or past a rotor's port
             // passage, what the passage feeds.
@@ -400,13 +414,20 @@ public:
             graphics.drawRoundedRectangle(bounds, ui::cornerRadius, selected ? 2.5F : 1.0F);
             graphics.setColour(juce::Colours::white);
             graphics.setFont(juce::FontOptions(12.0F, juce::Font::bold));
-            graphics.drawText("#" + juce::String(component.id) + "  " + componentTypeName(component.type)
-                                  + (component.inletValve ? "  + valve" : ""),
-                              bounds.removeFromTop(25.0F).toNearestInt(), juce::Justification::centred);
+            const auto title = "#" + juce::String(component.id) + "  " + componentTypeName(component.type)
+                + (component.inletValve ? "  + valve" : "");
+            const auto detail = ui::fixed(component.diameterMm, 0) + " mm"
+                + (component.lengthMm > 0.0 ? "  x  " + ui::fixed(component.lengthMm, 0) + " mm" : "");
+            if (bounds.getHeight() < 40.0F) {
+                // Too short for two lines: the title only (the properties
+                // panel shows the size of the selected part).
+                graphics.setFont(juce::FontOptions(std::min(12.0F, bounds.getHeight() - 4.0F), juce::Font::bold));
+                graphics.drawFittedText(title, bounds.toNearestInt(), juce::Justification::centred, 1);
+                continue;
+            }
+            graphics.drawText(title, bounds.removeFromTop(25.0F).toNearestInt(), juce::Justification::centred);
             graphics.setColour(ui::colours::text);
             graphics.setFont(juce::FontOptions(10.0F));
-            const auto detail = juce::String(component.diameterMm, 0) + " mm"
-                + (component.lengthMm > 0.0 ? "  x  " + juce::String(component.lengthMm, 0) + " mm" : "");
             graphics.drawText(detail, bounds.toNearestInt(), juce::Justification::centred);
         }
 
