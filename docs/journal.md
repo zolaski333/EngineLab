@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-11 — Screen tour of the app (S07)
+
+- Captured with `--ui-bench` (~90 scenes, outside the repo): K20A, LS3, 13B, RD350, 2JZ; main view, three tabs, eight tool windows, dyno at 1,280 x 720, the Design menu, five scenes at `--scale 1.5` on a 1080p screen.
+- Fixed, one commit each, each new test failing without its fix: VTEC engage field (5,799 rpm), V8 flow boxes overlapping, designer fields under its buttons at 720p, rotary paths and layout row counting faces, Fuel note cut, pass-by "Start" cut, bore / stroke row, carburettors listing injectors (read in code), `juce::String(x, 0)` decimals, " C", "Vtec", window titles. No sound or physics change.
+- Doubts, not fixed: viewport hint ellipsised at 1,440 px; dyno peak power below the live reading during a run; odd dyno axis ticks; Diagnostics' fixed Nm / kPa; "m2" in two unit strings; the ECU scalar page's raw unit tokens; piston-speed rows on a rotary or two-stroke; "Fit VTEC cams" offered on the 2JZ.
+- Not checked: the 13B and RD350 running (the bench's 5 s crank leaves them at 0 rpm), a W12/X16 or two-stroke single (not in the catalogue), real 4K, menus other than Design, the key-binding / units / save / JSON / anti-lag Advanced dialogs, the Vehicle window at 150 %. S33's engine plate and S25's ECU page are on unmerged branches.
+- VS build green at d95d29e; full ctest -j 4: 131/131 in 1,874 s, alone. Not seen by the owner in the app.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.

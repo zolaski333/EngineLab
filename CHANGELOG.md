@@ -126,6 +126,19 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **Screen fixes from a tour of every window.** VTEC's "Engages at" read
+  5,799 rpm for 5,800 and stepped to 5,849; it now steps on whole 50 rpm.
+  The exhaust designer's flow view no longer stacks a V8's eight primaries
+  on top of each other, and at 1,280 x 720 its property fields no longer
+  run under the packing buttons. A rotary's exhaust paths and telemetry
+  layout row count its rotors (the 13B read "6 cyl."). The Fuel window
+  shows its whole note, the pass-by start marker reads "Start -500 m" in
+  full, the new engine table's bore / stroke row shows the bore and stroke
+  given, and a carburetted engine's telemetry lists no injectors. Figures
+  meant without decimals lose them ("758.333 rpm" in the ECU tuner), the
+  Equipment window writes °C, the "VTEC" heading keeps its capitals, and
+  every tool window is titled "EngineLab - ...".
+
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
   They now take 12 mm2 a litre, as the engine designer sizes it.
