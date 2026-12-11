@@ -2,6 +2,7 @@
 
 #include <enginelab/app/Theme.hpp>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace enginelab::ui {
@@ -372,6 +373,21 @@ void ScrollPane::mouseWheelMove(const juce::MouseEvent& event, const juce::Mouse
         return;
     }
     juce::Viewport::mouseWheelMove(event, wheel);
+}
+
+juce::NormalisableRange<double> steppedRange(double minimum, double maximum, double step) {
+    juce::NormalisableRange<double> range(minimum, maximum,
+        [](double start, double end, double proportion) { return start + (end - start) * proportion; },
+        [](double start, double end, double value) { return end > start ? (value - start) / (end - start) : 0.0; },
+        [step](double start, double end, double value) {
+            if (!(step > 0.0)) return std::clamp(value, start, end);
+            const auto snapped = std::clamp(std::round(value / step) * step, start, end);
+            // The minimum when it is nearer than the nearest step (a sentinel).
+            return std::abs(value - start) < std::abs(value - snapped) ? start : snapped;
+        });
+    // The +/- buttons' step.
+    range.interval = step;
+    return range;
 }
 
 void prepareSlider(juce::Slider& slider, double minimum, double maximum, double interval, double value) {

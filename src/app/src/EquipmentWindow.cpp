@@ -51,7 +51,7 @@ public:
             field.label.setText(utf8(spec.label), juce::dontSendNotification);
             field.label.setColour(juce::Label::textColourId, ui::colours::text);
             field.label.setTooltip(utf8(spec.tooltip));
-            field.slider.setRange(spec.minimum, spec.maximum, spec.step);
+            field.slider.setNormalisableRange(ui::steppedRange(spec.minimum, spec.maximum, spec.step));
             field.slider.setNumDecimalPlacesToDisplay(spec.decimals);
             field.slider.setTextValueSuffix(utf8(spec.unit));
             field.slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 130, rowHeight);

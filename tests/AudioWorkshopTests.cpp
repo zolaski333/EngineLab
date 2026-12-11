@@ -788,6 +788,44 @@ int main() {
         equipment.setVisible(false);
     }
 
+    // VTEC's "Engages at" starts at a -1 sentinel ("each camshaft's own")
+    // and steps 50 rpm: the steps fell on -1 + 50 k, so the K20A's 5,800 rpm
+    // read 5,799 and + made it 5,849 (screen tour 2026-12-11).
+    {
+        const auto k20 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [](const auto& entry) { return entry.config.name.find("K20") != std::string::npos; });
+        require(k20 != catalog.entries.end(), "catalog has the K20A");
+        namespace calibration = enginelab::calibration;
+        auto store = std::make_shared<calibration::CalibrationStore>();
+        require(store->publish(calibration::makeDefaultEcuCalibration(k20->config), { 0, "engine-default" }).published,
+                "the K20A's tables publish");
+        const auto engage = store->snapshot()->scalar(calibration::keys::vtecEngage);
+        require(engage.has_value() && *engage > 1'000.0, "the K20A's tables carry VTEC's engage speed");
+        enginelab::EquipmentWindow equipment(k20->config, store, {});
+        equipment.setVisible(true);
+        equipment.setEngine(k20->config, store);
+        juce::Slider* field = nullptr;
+        std::function<void(juce::Component&)> walk = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* slider = dynamic_cast<juce::Slider*>(child);
+                    slider != nullptr && slider->isShowing() && slider->getTextValueSuffix() == " rpm"
+                    && std::abs(slider->getValue() - *engage) < 25.0)
+                    field = slider;
+                walk(*child);
+            }
+        };
+        walk(*equipment.content());
+        require(field != nullptr, "the Equipment window shows VTEC's engage speed");
+        require(std::fmod(field->getValue(), 50.0) == 0.0,
+                "VTEC engages at " + field->getTextFromValue(field->getValue()).toStdString()
+                    + ", a whole 50 rpm step");
+        field->setValue(field->getValue() + 50.0);
+        require(std::fmod(field->getValue(), 50.0) == 0.0, "one step up stays on a whole 50 rpm");
+        field->setValue(-1.0);
+        require(field->getValue() == -1.0, "the -1 sentinel stays reachable");
+        equipment.setVisible(false);
+    }
+
     // The Fuel window (top bar): a listed fuel goes in the tank as listed,
     // an edited value renames it, and a diesel shows a cetane number.
     {
