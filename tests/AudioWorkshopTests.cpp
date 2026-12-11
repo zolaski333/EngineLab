@@ -475,6 +475,25 @@ int main() {
     const auto snapshot = designerContent->createComponentSnapshot(
         designerContent->getLocalBounds());
     require(snapshot.isValid(), "exhaust designer paints a rotary");
+    // Its path list counts rotors, not faces: the 13B's path read "6 cyl."
+    // (screen tour 2026-12-11).
+    {
+        juce::StringArray pathItems;
+        std::function<void(juce::Component&)> findPaths = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* box = dynamic_cast<juce::ComboBox*>(child))
+                    for (int item = 0; item < box->getNumItems(); ++item)
+                        if (box->getItemText(item).startsWith("Path #")) pathItems.add(box->getItemText(item));
+                findPaths(*child);
+            }
+        };
+        findPaths(*designerContent);
+        require(!pathItems.isEmpty(), "the rotary's exhaust designer lists its paths");
+        for (const auto& item : pathItems)
+            require(item.contains("rotor") && !item.contains("cyl."),
+                    "a rotary's path counts rotors, not \"" + item.toStdString() + "\"");
+    }
+
     // The flow view draws a V8's eight primaries in one column: at a fixed
     // 48 px each box covered the next (screen tour 2026-12-11).
     {

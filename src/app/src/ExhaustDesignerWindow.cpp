@@ -1017,8 +1017,8 @@ private:
         pathSelector_.clear(juce::dontSendNotification);
         for (std::size_t index = 0; index < working_.exhaustPaths.size(); ++index) {
             const auto& path = working_.exhaustPaths[index];
-            pathSelector_.addItem("Path #" + juce::String(path.id) + "  ("
-                + juce::String(path.cylinderIds.size()) + " cyl.)", static_cast<int>(index) + 1);
+            pathSelector_.addItem("Path #" + juce::String(path.id) + "  (" + sourcesText(path.cylinderIds) + ")",
+                                  static_cast<int>(index) + 1);
         }
         pathSelector_.setSelectedItemIndex(selectedPathIndex_, juce::dontSendNotification);
     }
@@ -1081,7 +1081,7 @@ private:
             if (static_cast<int>(index) == selectedPathIndex_) continue;
             const auto& candidate = working_.exhaustPaths[index];
             destinationPathSelector_.addItem("To path #" + juce::String(candidate.id)
-                + " (" + juce::String(candidate.cylinderIds.size()) + " cyl.)",
+                + " (" + sourcesText(candidate.cylinderIds) + ")",
                 static_cast<int>(index) + 1);
             if (previousDestination && candidate.id == *previousDestination)
                 preferredDestinationRow = row;
@@ -1728,6 +1728,17 @@ private:
             [cylinderId](const CylinderConfig& cylinder) { return cylinder.id == cylinderId; });
         return found == working_.cylinders.end() ? -1
             : static_cast<int>(std::distance(working_.cylinders.begin(), found) / 3);
+    }
+
+    /** What a path collects: its cylinders, or a rotary's rotors (a 13B's
+     *  path read "6 cyl.", its six faces; screen tour 2026-12-11). */
+    [[nodiscard]] juce::String sourcesText(const std::vector<std::uint32_t>& cylinderIds) const {
+        if (working_.cycle != EngineCycle::rotary)
+            return juce::String(static_cast<int>(cylinderIds.size())) + " cyl.";
+        std::unordered_set<int> rotors;
+        for (const auto id : cylinderIds) rotors.insert(rotorOf(id));
+        const auto count = static_cast<int>(rotors.size());
+        return juce::String(count) + (count == 1 ? " rotor" : " rotors");
     }
 
     [[nodiscard]] juce::String cylinderName(std::uint32_t cylinderId) const {
