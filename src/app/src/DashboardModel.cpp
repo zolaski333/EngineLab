@@ -54,6 +54,17 @@ const char* layoutName(EngineLayout layout) noexcept {
     return "CUSTOM";
 }
 
+juce::String layoutSummary(const EngineConfig& config) {
+    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
+    // A rotary's "cylinders" are its rotors' faces: a 13B read
+    // "INLINE  ·  6 cyl" (screen tour 2026-12-11).
+    if (config.cycle == EngineCycle::rotary) {
+        const auto rotors = static_cast<int>(config.rotary.rotorCount);
+        return "ROTARY" + dot + juce::String(rotors) + (rotors == 1 ? " rotor" : " rotors");
+    }
+    return juce::String(layoutName(config.layout)) + dot + juce::String(static_cast<int>(config.cylinders.size()))
+        + " cyl";
+}
 juce::String gearName(int gear, bool continuouslyVariable) {
     if (gear == -2) return "R";
     if (gear == -1) return "N";

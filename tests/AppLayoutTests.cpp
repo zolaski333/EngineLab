@@ -288,6 +288,22 @@ void checkTelemetry(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(vtecPanel, "telemetry-vtec.png");
 }
 
+// The telemetry's layout row counts a rotary's rotors, not its faces: the
+// 13B read "INLINE  ·  6 cyl" (screen tour 2026-12-11).
+void checkLayoutSummary(const enginelab::EngineCatalogLoadResult& catalog) {
+    const auto named = [&catalog](const char* name) {
+        const auto found = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [name](const auto& entry) { return entry.config.name.find(name) != std::string::npos; });
+        require(found != catalog.entries.end(), std::string("catalog has the ") + name);
+        return found->config;
+    };
+    const auto rotary = enginelab::ui::layoutSummary(named("13B"));
+    require(rotary.startsWith("ROTARY") && rotary.endsWith("2 rotors"),
+            "the 13B's layout row reads its two rotors, not \"" + rotary.toStdString() + "\"");
+    const auto v8 = enginelab::ui::layoutSummary(named("LS3"));
+    require(v8.startsWith("V") && v8.endsWith("8 cyl"), "the LS3's layout row reads V, 8 cylinders");
+}
+
 void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     const auto model = std::make_unique<enginelab::DashboardModel>(catalog.entries.front().config);
     model->state.rpm = 3250.0;
@@ -331,6 +347,7 @@ int main() {
     checkMenusCoverCommands();
     checkTopBar();
     checkTelemetry(catalog);
+    checkLayoutSummary(catalog);
     checkReadouts(catalog);
     std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);

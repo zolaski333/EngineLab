@@ -79,8 +79,7 @@ void drawRows(juce::Graphics& g, juce::Rectangle<float>& area, const Rows& rows,
     Rows rows {
         { "State", runningStateName(state.runningState) },
         { "Limits", activeLimitsText(state.activeLimits) },
-        { "Layout", juce::String(layoutName(model.config.layout)) + dot
-              + juce::String(static_cast<int>(model.config.cylinders.size())) + " cyl" },
+        { "Layout", layoutSummary(model.config) },
         { "Volumetric efficiency", juce::String(state.volumetricEfficiency * 100.0, 1) + " %" },
         { "Air / fuel flow", unit.value(Quantity::airFlow, state.airFlowGramsPerSecond) + " / "
               + unit.text(Quantity::airFlow, state.fuelFlowGramsPerSecond, 2) },
