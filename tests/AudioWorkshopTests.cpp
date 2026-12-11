@@ -823,6 +823,23 @@ int main() {
         require(std::fmod(field->getValue(), 50.0) == 0.0, "one step up stays on a whole 50 rpm");
         field->setValue(-1.0);
         require(field->getValue() == -1.0, "the -1 sentinel stays reachable");
+        // A figure meant without decimals is printed without them:
+        // juce::String(x, 0) prints every digit ("758.333 rpm" in the ECU
+        // tuner, screen tour 2026-12-11).
+        enginelab::EngineState vtecState {};
+        vtecState.vtecEnabled = true;
+        vtecState.vtecEngageRpm = 5'812.5;
+        equipment.setState(vtecState);
+        juce::String status;
+        std::function<void(juce::Component&)> findStatus = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->getText().contains("high cam above"))
+                    status = label->getText();
+                findStatus(*child);
+            }
+        };
+        findStatus(*equipment.content());
+        require(status.contains("above 5813 rpm"), "VTEC's status reads a whole rpm, not \"" + status.toStdString() + "\"");
         equipment.setVisible(false);
     }
 

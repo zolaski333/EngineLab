@@ -153,7 +153,7 @@ private:
     juce::String title_;
 };
 
-[[nodiscard]] juce::String rpmText(double rpm) { return juce::String(rpm, 0) + utf8(" rpm"); }
+[[nodiscard]] juce::String rpmText(double rpm) { return ui::fixed(rpm, 0) + utf8(" rpm"); }
 
 // --------------------------------------------------------------------------
 
@@ -243,7 +243,7 @@ public:
         juce::String text;
         if (state.nitrousSpraying)
             text << utf8("Spraying ") << juce::String(state.nitrousMassFlowKgPerSecond * 60.0, 2)
-                 << utf8(" kg/min, ") << juce::String(state.nitrousOxygenShare * 100.0, 0)
+                 << utf8(" kg/min, ") << ui::fixed(state.nitrousOxygenShare * 100.0, 0)
                  << utf8(" % of the oxygen.  ");
         else
             text << describeNitrousBlockers(state.nitrousBlockers, kit_) << utf8("  ");
@@ -404,7 +404,7 @@ public:
 
     void setState(const EngineState& state) override {
         if (!fitted_) return;
-        setStatus(utf8("Valve ") + juce::String(state.exhaustValveOpening * 100.0, 0) + utf8(" % open. Drive "
+        setStatus(utf8("Valve ") + ui::fixed(state.exhaustValveOpening * 100.0, 0) + utf8(" % open. Drive "
                   "switches it too (key -)."));
     }
 
@@ -588,7 +588,7 @@ public:
         const auto layout = throttleLayoutOf(config);
         const auto individual = layout == ThrottleLayout::individual;
         layout_.setSelected(indexOf(layout));
-        const auto bore = juce::String(intake.throttleDiameterMm, 0) + utf8(" mm");
+        const auto bore = ui::fixed(intake.throttleDiameterMm, 0) + utf8(" mm");
         setStatus(individual ? juce::String(intake.throttleCount) + utf8(" plates of ") + bore
                                    + utf8(", one in each runner. The engine restarts on a change.")
                              : (intake.throttleCount > 1 ? juce::String(intake.throttleCount) + utf8(" bodies of ")
@@ -948,8 +948,8 @@ juce::String describeAntiLag(const EngineState& state, double minimumRpm, double
             ? utf8("Working on the line.")
             // The lower half of its authority opens the air, the upper half
             // gives cut firings back with all of it open.
-            : utf8("Working: ") + juce::String(std::min(1.0, 2.0 * state.antiLagAuthority) * 100.0, 0)
-                + utf8(" % of its air, holding the engine to ") + juce::String(state.antiLagTargetTorqueNm, 0)
+            : utf8("Working: ") + ui::fixed(std::min(1.0, 2.0 * state.antiLagAuthority) * 100.0, 0)
+                + utf8(" % of its air, holding the engine to ") + ui::fixed(state.antiLagTargetTorqueNm, 0)
                 + utf8(" N.m.");
     const auto has = [&state](AntiLagBlocker blocker) {
         return (state.antiLagBlockers & static_cast<std::uint32_t>(blocker)) != 0U;
@@ -979,7 +979,7 @@ juce::String describeNitrousBlockers(std::uint32_t blockers, const NitrousConfig
     if (has(NitrousBlocker::ignitionOff)) waits.add(utf8("the ignition"));
     if (has(NitrousBlocker::pushButton)) waits.add(utf8("its key (=) held"));
     if (has(NitrousBlocker::throttle))
-        waits.add(juce::String(kit.minimumThrottle * 100.0, 0) + utf8(" % throttle"));
+        waits.add(ui::fixed(kit.minimumThrottle * 100.0, 0) + utf8(" % throttle"));
     if (has(NitrousBlocker::belowMinimumRpm)) waits.add(utf8("over ") + rpmText(kit.minimumRpm));
     if (has(NitrousBlocker::aboveMaximumRpm)) waits.add(utf8("under ") + rpmText(kit.maximumRpm));
     return utf8("Armed, waiting for ") + waits.joinIntoString(utf8(", ")) + utf8(".");

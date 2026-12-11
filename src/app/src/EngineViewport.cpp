@@ -2685,7 +2685,7 @@ void EngineViewport::updateInspector() {
             const auto& first = config.cylinders.front();
             const auto count = static_cast<double>(std::clamp(first.exhaustValveCount, 1U, 4U));
             const auto valves = exhaustValveDiameterMm(first) * std::sqrt(count);
-            add("Port / valve area", juce::String(100.0 * (*port / valves) * (*port / valves), 0) + " %");
+            add("Port / valve area", ui::fixed(100.0 * (*port / valves) * (*port / valves), 0) + " %");
             if (count > 1.0) add("Per valve", juce::String(*port / std::sqrt(count), 1) + " mm");
             const auto joins = edit.has_value();
             if (!joins) {
@@ -2735,7 +2735,7 @@ void EngineViewport::updateInspector() {
                 totalFlow += state.turbochargers[index].compressorMassFlowKgPerSecond;
             for (std::size_t index = 0; index < units; ++index) {
                 const auto& unit = state.turbochargers[index];
-                speeds << (index > 0 ? " / " : "") << juce::String(unit.shaftSpeedRpm / 1'000.0, 0);
+                speeds << (index > 0 ? " / " : "") << ui::fixed(unit.shaftSpeedRpm / 1'000.0, 0);
                 shares << (index > 0 ? " / " : "")
                        << juce::roundToInt(totalFlow > 0.0 ? 100.0 * unit.compressorMassFlowKgPerSecond / totalFlow : 0.0);
             }
@@ -3253,7 +3253,7 @@ void EngineViewport::updateInspector() {
                     edit->value("Air screw", tune->airScrewTurns, " turns out", 2, 0.25, 0.125, 0.0, 5.0);
                     edit->value("Idle screw", tune->idleScrewTurns, " turns in", 2, 0.25, 0.125, 0.0,
                                 carburettorMaximumIdleScrewTurns);
-                    add("Main jet, Mikuni", juce::String(tune->mainJetFlowNumber, 0));
+                    add("Main jet, Mikuni", ui::fixed(tune->mainJetFlowNumber, 0));
                     add("Pilot jet, Mikuni", juce::String(tune->pilotJetFlowNumber, 1));
                     edit->note = "Jets as the hole a Dellorto or Keihin jet is stamped with, in hundredths of a "
                                  "millimetre; the Mikuni rows are the flow number (cc/min at one metre of head) "

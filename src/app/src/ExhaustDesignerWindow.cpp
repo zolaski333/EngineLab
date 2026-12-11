@@ -1483,8 +1483,8 @@ private:
             safe->working_.exhaustValve.openAboveRpm = values[0];
             safe->working_.exhaustValve.openAboveThrottle = values[1] / 100.0;
             safe->working_.exhaustValve.travelSeconds = values[2];
-            safe->setStatus("Valve: opens above " + juce::String(values[0], 0) + " rpm or "
-                                + juce::String(values[1], 0) + " % throttle, " + juce::String(values[2], 2)
+            safe->setStatus("Valve: opens above " + ui::fixed(values[0], 0) + " rpm or "
+                                + ui::fixed(values[1], 0) + " % throttle, " + juce::String(values[2], 2)
                                 + " s of travel. Apply to hear it.", false);
         }), false);
     }
