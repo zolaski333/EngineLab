@@ -166,8 +166,8 @@ public:
               "The power the kit's jets are sized to add: a 100 hp shot passes 2.27 kg/min of nitrous at "
               "900 psi into the atmosphere." },
             { "Bottle", " kg", 0.0, 100000.0, 0.1, 2, "Nitrous in a full bottle (a 10 lb bottle holds 4.54 kg)." },
-            { "Bottle temperature", " C", -40.0, 150.0, 1.0, 0,
-              "The bottle's temperature when full, which sets its pressure (30 C: 62 bar). The heater holds it." },
+            { "Bottle temperature", " \xc2\xb0""C", -40.0, 150.0, 1.0, 0,
+              "The bottle's temperature when full, which sets its pressure (30 \xc2\xb0""C: 62 bar). The heater holds it." },
             { "Minimum throttle", " %", 0.0, 100.0, 1.0, 0, "It sprays only past this throttle opening." },
             { "Minimum speed", " rpm", 0.0, 100000.0, 100.0, 0, "It sprays only above this engine speed." },
             { "Maximum speed", " rpm", 0.0, 100000.0, 100.0, 0,
@@ -250,7 +250,7 @@ public:
         if (kit_.unlimitedBottle) text << utf8("Unlimited bottle");
         else text << utf8("Bottle ") << juce::String(state.nitrousBottleMassKg, 2) << utf8(" kg");
         text << utf8(", ") << juce::String(state.nitrousBottlePressureKpa / 100.0, 1) << utf8(" bar, ")
-             << juce::String(state.nitrousBottleTemperatureC, 0) << utf8(" C");
+             << ui::fixed(state.nitrousBottleTemperatureC, 0) << utf8(" \xc2\xb0""C");
         setStatus(text);
     }
 
@@ -804,7 +804,7 @@ public:
                 "The share of firings whose spark is cut, fuel kept: that charge goes to the exhaust." },
               { "Maximum time", " s", 0.0, calibration::ecuLimits::maximumAntiLagSeconds, 0.5, 1,
                 "It lets go after this long on one lift, until you press the throttle again (0: no limit)." },
-              { "Exhaust limit", " C", 0.0, calibration::ecuLimits::maximumAntiLagExhaustLimitC,
+              { "Exhaust limit", " \xc2\xb0""C", 0.0, calibration::ecuLimits::maximumAntiLagExhaustLimitC,
                 10.0, 0, "Above this exhaust temperature it lets go (0: no limit)." },
           }),
           mode_(juce::StringArray { "Rally", "Launch" }) {
