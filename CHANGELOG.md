@@ -126,6 +126,13 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **The 3-D view no longer draws twin exhaust pipes in one place.** A
+  designed inline engine with two pipes or an X-pipe drew both pipes and
+  both silencers on top of each other, a motorcycle V4's X-pipe did the
+  same, and the Hayabusa-like 4-2-1 ran one secondary through the other
+  into its merge. They now stand side by side. Drawing only: the sound and
+  the simulation are unchanged.
+
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
   They now take 12 mm2 a litre, as the engine designer sizes it.

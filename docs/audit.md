@@ -67,7 +67,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner: ke
 | [UA-06](#ua-06) | P2 | A diagnostic export overwrites an existing tap despite overwrite being disabled | fixed ea253b4 |
 | [UA-07](#ua-07) | P2 | Pointer-only controls block ordinary keyboard access to several features | fixed 9fe99c9 |
 | [UA-08](#ua-08) | P1 | The A/B audio measurement harness aborts on its first engine | fixed 61095e2 |
-| [R01](#r01) | P2 | Catalogue pipes still intersect other pipes or themselves | reduced 1d569d4 (deepest 37 -> 28 mm; counts 4, 4 remain) |
+| [R01](#r01) | P2 | Catalogue pipes still intersect other pipes or themselves | reduced 1d569d4, then 2026-12-12 (catalogue 3 -> 2 clashes, 0 self; Hayabusa 0) |
 | [R02](#r02) | P2 | Some drawn pipes are substantially longer than the authored physics geometry | shown 1d569d4 (inspector gives the drawn length; 6 remain) |
 | [R03](#r03) | P3 | The routing checker reports 46 bends below its minimum bend-radius criterion | reduced 1d569d4 (46 -> 21) |
 | [V01](#v01) | P1 | An A/B response copied twenty times becomes twenty independent votes | fixed 78a71f7 |

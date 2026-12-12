@@ -123,6 +123,9 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   efficiency: mass-averaged it stays 65-70 % against a 70 % peak (4.6.2), so
   the constant 0.70 is not the ~50 % time average. Unequal units sized to
   each bank's gas share do not balance a 2 + 6 V8 (the small one overspeeds).
+- **3-D drawing** (journal 2026-12-12): spreading a splitter's branches by
+  the widest body downstream against an H's silencers running through each
+  other (I4 H unchanged, one designed scene implausible, +2 bends).
 - **Pass-by**: the retarded time's constant speed as an error on an
   accelerating run (under 3 cents, 23 ms; journal 2026-11-24).
 - **The other simulator's ingredients, one at a time** (journal 2026-10-13/14):
