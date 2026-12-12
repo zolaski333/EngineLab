@@ -2208,6 +2208,26 @@ void checkSpreadAfterTurnedCollectors(const EngineCatalogLoadResult& catalogue) 
                   << " silencers through each other\n";
         require(clashes == 0U, "a one-bank engine's two silencers stand apart");
     }
+    // An X whose inputs share a lane spreads its outputs: a designed V4
+    // motorcycle's two collectors stand one behind the other along the
+    // trunk, and its X sent both pipes and silencers down one lane (84 mm).
+    {
+        EngineSpec spec;
+        spec.name = "Designed V4 motorcycle";
+        spec.use = EngineUse::sportMotorcycle;
+        spec.layout = EngineLayout::vLayout;
+        spec.cylinderCount = 4;
+        spec.bankAngleDegrees = 65.0;
+        spec.boreMm = 81.0;
+        spec.strokeMm = 53.5;
+        spec.exhaustSystem = ExhaustSystem::dualXPipe;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a V4 motorcycle designs with an X: " + designed.error);
+        const EngineModel3D model(*designed.config);
+        const auto clashes = silencerClashes(model);
+        std::cout << "EngineModel3D: V4 motorcycle X-pipe: " << clashes << " silencers through each other\n";
+        require(clashes == 0U, "an X fed down one lane sends its two silencers apart");
+    }
     for (const auto& entry : catalogue.entries) {
         if (entry.config.name.find("Hayabusa") == std::string::npos) continue;
         const EngineModel3D model(entry.config);

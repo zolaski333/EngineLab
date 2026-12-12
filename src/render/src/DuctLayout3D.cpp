@@ -395,9 +395,20 @@ void buildNodes(PathLayout& layout) {
     const auto n = throughOuts(node);
     if (k >= n) return node.lane;
     if (n <= 1U) return node.turbo ? node.exitLane : node.lane;
-    if (throughIns(node) == n) return layout.nodes[node.ins[k]].lane;
     float widest = node.body;
     for (std::size_t j = 0; j < n; ++j) widest = std::max(widest, layout.nodes[node.outs[j]].body);
+    if (throughIns(node) == n) {
+        // Unless its inputs share a lane: a V4 motorcycle's two collectors
+        // stand one behind the other along the trunk, and its X sent both
+        // pipes and silencers down one lane (84 mm deep).
+        bool apart = true;
+        for (std::size_t a = 0; a < n && apart; ++a)
+            for (std::size_t b = a + 1U; b < n && apart; ++b) {
+                const auto gap = layout.nodes[node.ins[a]].lane - layout.nodes[node.ins[b]].lane;
+                apart = std::hypot(gap.x, gap.y) >= widest;
+            }
+        if (apart) return layout.nodes[node.ins[k]].lane;
+    }
     return node.lane
         + laneSpread(layout, node) * ((static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 1.9F * widest);
 }
