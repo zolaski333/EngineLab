@@ -381,6 +381,17 @@ public:
     [[nodiscard]] std::size_t exhaustTurbineFaceCount() const noexcept {
         return exhaustTurbineFaces_.size();
     }
+    /** Where each turbine face sits: its interface in physicalExhaustLayout()
+     * and the turbocharger it drives. */
+    struct TurbineFacePlacement final {
+        std::size_t interfaceIndex { 0 };
+        std::size_t turbocharger { 0 };
+    };
+    [[nodiscard]] std::vector<TurbineFacePlacement> exhaustTurbineFacePlacements() const {
+        std::vector<TurbineFacePlacement> placements;
+        for (const auto& face : exhaustTurbineFaces_) placements.push_back({ face.interfaceIndex, face.turbocharger });
+        return placements;
+    }
     /** Keep the gas field (GasFieldSnapshot) captured at a crank angle over
      * the cycle: each time the crank crosses it between two sub-steps, and at
      * the end of a frame once 0.25 s of simulated time has passed without a

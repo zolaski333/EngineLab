@@ -59,10 +59,12 @@ not touch the running engine until the copy is applied.
    flat-6, the Merlin, a designed "Dual" V8) first becomes one path, both
    graphs whole (scalar paths become the graph they were drawn from); with
    more than two paths, the other one is the one chosen in **Destination
-   path**. A second click adds a second one. Refused, saying why: an exhaust
-   with one pipe after its collector, and two paths each on its own turbine
-   (the simulator bolts a turbine to each path's collector, and one graph
-   with two collectors has none). The new balance pipe or X is selected, its
+   path**. A second click adds a second one. Two paths each on its own
+   turbine keep a turbine each, on their collectors, and the H or X goes
+   after them, in the downpipes; the joined path's turbine becomes the
+   selected path's next unit, so a join that would move it to another unit
+   is refused, saying why, as is an exhaust with one pipe after its
+   collector. The new balance pipe or X is selected, its
    sizes editable. **- H/X** takes one off at any time, applied or not, the
    designer's or a file's (`ExhaustNetworkEditor::removeCrossover`): the
    selected one (its balance pipe, a junction of it, or the X), else the
@@ -71,8 +73,8 @@ not touch the running engine until the copy is applied.
    in to port 0 out); the H's balance pipe goes, with a splitter or merge left
    with one way in and one out; two pipes then end to end, alike but for
    their length, become one again. When the two exhausts then share nothing,
-   each is its own path again, so taking off what one click fitted gives back
-   the exhaust it was given.
+   each is its own path again (on a twin-turbo, each on the unit it drove),
+   so taking off what one click fitted gives back the exhaust it was given.
 4. Connect the parts in flow order. A cylinder is a source like any part: it
    can feed any part but an X-pipe, picked in **From** (the cylinders follow
    the components) or dragged on the canvas. Drag from a node or a cylinder

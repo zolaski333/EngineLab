@@ -106,6 +106,11 @@ file formats, always with an in-memory migration).
   for a 3.0 target on a heavily boosted six). The engine panel's limits
   read "boost creep" and the status bar says to give the wastegate more flow
   area.
+- **A twin-turbo V can have an H- or an X-pipe.** New engine's "H-pipe" and
+  "X-pipe" exhausts, and the exhaust designer's + H-PIPE / + X-PIPE, now
+  take a turbocharged V: each bank keeps its own turbine on its collector,
+  and the balance pipe or X goes after the turbines, in the downpipes. Both
+  used to refuse it. Engines without one run exactly as before.
 
 ### Removed
 
@@ -125,6 +130,12 @@ file formats, always with an in-memory migration).
   file's `maximum_shaft_speed_rpm` is ignored.
 
 ### Fixed
+
+- **A turbocharged engine file with an H or an X between its banks drives
+  each bank's turbine.** The simulator put one turbine on the H's far side,
+  so the other bank's pipe bypassed it and a second turbocharger never
+  turned (a designed twin-turbo V8 held 1.16 at full load, 1.96 now); with
+  an X it applied the turbine at the tailpipes instead.
 
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.

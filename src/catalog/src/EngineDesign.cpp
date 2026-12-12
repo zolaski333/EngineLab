@@ -1694,10 +1694,9 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
                     0.35 * exhaust.midpipeLengthMm, "a third of the mid pipe, then two pipes of 0.85 x its bore, "
                     "joined a third of the way along them");
             } else if (system == ExhaustSystem::dualHPipe || system == ExhaustSystem::dualXPipe) {
-                if (spec.induction == Induction::turbocharged)
-                    throw std::invalid_argument("An H- or an X-pipe would join the banks ahead of the turbines, "
-                                                "which the simulator places on each collector: choose single or "
-                                                "dual on a turbocharged engine");
+                // Turbocharged, a turbine sits on each bank's collector and
+                // the H or X after them, in the downpipes (Watson and Janota
+                // 8.6: a turbine a bank keeps each bank's pulses apart).
                 plan.crossoverPositionMm = derive("exhaust_crossover_position_mm",
                     system == ExhaustSystem::dualHPipe ? "Balance pipe from the collectors" : "X from the collectors",
                     "mm", 0.35 * exhaust.midpipeLengthMm,
