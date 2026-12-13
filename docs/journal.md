@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-13 — Sequential twin turbochargers (S29b)
+
+- Sources: Watson & Janota 1982 has no sequential section; used: 10.4 (a fixed turbine's near-constant area, "ideally a variable geometry turbine", p. 362) and 9.4 p. 336 (on a common receiver one compressor "is likely to induce surge in the other"). No quotable 2JZ-GTE / 13B-REW figure in the documents folder: none used. Before: 1-4 identical parallel units and `unit_sizes`, nothing sequential.
+- Built, off by default: `sequential` (count 2): exhaust cut-off and charge-control valves, optional pre-spool valve, ECU stage switch on rpm and boost share with hysteresis and a 0.5 s dwell; designer "2, sequential", inspector fields. Off = byte-identical to main (2347d73): full catalogue dyno, 2JZ/EJ25/I5/TDI `--boost-hold-margin 0.05` and spools, 24 WAVs, AudioRender report from line 13.
+- Designed I6 3.0 L, boost 1.8, switch 3,400 (`TurboDownstreamAuthority --ramp` 1,500-6,500 rpm in 5 s): boost/torque at 2,000 and 2,500 rpm single 1.33/336, 1.50/354 N.m; sequential 1.78/408, 1.79/400. Switch up 3,404 rpm, down 3,115 (hysteresis 300). Dip without pre-spool: boost 1.79 -> 1.62, torque 376 -> 322 (-14 %); pre-spool from 2,900: 371 -> 334 (-10 %).
+- Steady dyno: below the switch -3 to -5 % torque against one big turbo (half the turbine area, more back pressure); above it identical. held_rpm_stddev 0.3-1.0. A common gate sized for both turbines gave the lone primary double authority and a limit cycle (gate 0.07-0.78, stddev 14-23): each turbine now has its gate share.
+- Real time (`--free-run`, 5,000 rpm, interleaved, min of rounds 1-5): designed I6 parallel 1.482, sequential 1.488, pre-spool 1.464; 2JZ main 1.454 -> 1.485; K20A control 1.575.
+- `EngineLabTurbochargerTests`: the sequential test fails with the feature forced off. VS build green; full ctest -j 4: 131/131 in 2,027 s, alone. Not measured: sound and the 3-D view per unit (they draw a parallel pair), a shut compressor's recirculation work, the app, any A/B. Seen in passing on main: a designed parallel pair on one exhaust path drives only one turbine (I6 6,000 rpm 210 N.m against 407 single).
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
