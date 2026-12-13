@@ -123,6 +123,13 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   efficiency: mass-averaged it stays 65-70 % against a 70 % peak (4.6.2), so
   the constant 0.70 is not the ~50 % time average. Unequal units sized to
   each bank's gas share do not balance a 2 + 6 V8 (the small one overspeeds).
+- **Anti-lag** (journal 2026-12-13): its exhaust limit on the raw gas of
+  the cell before the turbine face instead of the 0.5 s probe. The cell
+  swings 230-1,700 C pulse to pulse (2JZ, I5, EJ25 lifted at 5,000 rpm),
+  over 1,050 C half the time anti-lag works, so a raw limit chatters at the
+  frame rate; the probe's lift mean is the cell's within 2-4 % (2JZ 1,030
+  for 1,055 C). Its turbine work was already the cells' (the network's
+  turbine faces), not a lumped temperature.
 - **Pass-by**: the retarded time's constant speed as an error on an
   accelerating run (under 3 cents, 23 ms; journal 2026-11-24).
 - **The other simulator's ingredients, one at a time** (journal 2026-10-13/14):

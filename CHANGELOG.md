@@ -92,6 +92,15 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **The turbine inlet's temperature is shown.** Anti-lag's exhaust limit
+  reads a probe at the turbine inlet, but the app showed only the
+  cylinders' mean (*Exhaust gas*), about 500 C while the turbine inlet is
+  past 1,000 C. A turbocharged engine's *Exhaust gas* readout now has the
+  turbine inlet as its second line (amber while anti-lag is held off by
+  it), the turbo's inspector lists it, the drive log gains a
+  `turbine_inlet_c` column before `limits`, and the Equipment window's
+  anti-lag line gives it with its limit, working or let go. The engine runs
+  as before.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow

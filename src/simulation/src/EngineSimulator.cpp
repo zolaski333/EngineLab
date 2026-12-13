@@ -6510,6 +6510,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 }
                 constexpr double egtProbeRatePerSecond = 2.0;
                 if (inletShare > 0.0)
+                    state_.turbineInletGasTemperatureC = inletTemperatureK / inletShare - 273.15;
+                if (inletShare > 0.0)
                     state_.turbineInletTemperatureC = smooth(state_.turbineInletTemperatureC,
                         inletTemperatureK / inletShare - 273.15, networkAdvance.advancedTimeSeconds,
                         egtProbeRatePerSecond);
@@ -7382,7 +7384,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             state_.coolingFanOn = false;
         }
         state_.exhaustTemperatureC = smooth(state_.exhaustTemperatureC, exhaustTarget, subDt, 0.18);
-        if (exhaustTurbineFaces_.empty()) state_.turbineInletTemperatureC = state_.exhaustTemperatureC;
+        if (exhaustTurbineFaces_.empty()) {
+            state_.turbineInletTemperatureC = state_.exhaustTemperatureC;
+            state_.turbineInletGasTemperatureC = state_.exhaustTemperatureC;
+        }
         // Over-revving is measured against the limiter the ECU applies now,
         // with 2 % for its own overshoot: under its own power the engine
         // stays there, only a driven engine (a missed downshift) goes past.
@@ -8328,6 +8333,7 @@ void EngineSimulator::reset() noexcept {
     applyRegulatedTemperatures();
     state_.exhaustTemperatureC = config_.ambientTemperatureC;
     state_.turbineInletTemperatureC = config_.ambientTemperatureC;
+    state_.turbineInletGasTemperatureC = config_.ambientTemperatureC;
     state_.manifoldPressureKpa = config_.ambientPressureKpa;
     state_.boostPressureRatio = 1.0;
     state_.forcedInductionShaftSpeedRpm = 0.0;

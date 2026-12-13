@@ -228,7 +228,15 @@ a probe at the turbine inlet (0.5 s), where the cut charges burn; the
 cylinders' mean read 420-570 C and never let go. 1,050 C is Garrett's
 G-Series rating (stainless housing, Mar-M wheel); the 2JZ reads ~1,020 C
 after a full-boost pull, and with 0-50 % kept reaches 1,050 C within ~1 s of
-a lift, so it lets go and comes back about every 0.5 s. When rally anti-lag
+a lift, so it lets go and comes back about every 0.5 s. The probe is the
+limit's, not a shortcut: the gas in that cell
+(`EngineState::turbineInletGasTemperatureC`) swings 230-1,700 C pulse to
+pulse, and the probe's mean over a lift is within 2-4 % of it. The turbine's
+work is taken from the same cells (the gas network's turbine faces), never
+from a lumped temperature. The Equipment window's status line, the
+readouts' *Exhaust gas* second line on a turbocharged engine ("turbine"),
+the turbo's inspector and the drive log (`turbine_inlet_c`) show the probe;
+*Exhaust gas* itself is the cylinders' mean, ~500 C under anti-lag. When rally anti-lag
 lets go with the pedal shut, the overrun fuel cut starts at once: the plate
 it held closes over ~0.3 s, and the boosted manifold fired normal charges
 (2JZ: +530-850 rpm on a lift).

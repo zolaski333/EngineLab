@@ -856,7 +856,8 @@ public:
         }
         setStatus(describeAntiLag(state, table(calibration::keys::antiLagMinimumRpm).value_or(0.0),
                                   table(calibration::keys::antiLagMaximumRpm).value_or(0.0),
-                                  table(calibration::keys::antiLagMode).value_or(0.0) >= 0.5));
+                                  table(calibration::keys::antiLagMode).value_or(0.0) >= 0.5,
+                                  table(calibration::keys::antiLagExhaustLimit).value_or(0.0)));
     }
 
     void setLocked(bool locked) override {
@@ -941,22 +942,33 @@ public:
 
 // --------------------------------------------------------------------------
 
-juce::String describeAntiLag(const EngineState& state, double minimumRpm, double maximumRpm, bool launchMode) {
+juce::String describeAntiLag(const EngineState& state, double minimumRpm, double maximumRpm, bool launchMode,
+                             double exhaustLimitC) {
     if (!state.antiLagArmed) return utf8("Off: switch it on here or in Drive.");
+    // The probe its exhaust limit reads, in the limit's own unit: the
+    // cylinders' mean shown elsewhere reads ~500 C under anti-lag while the
+    // turbine inlet, where the cut charges burn, is past 1,000 C.
+    const auto inlet = utf8("turbine inlet ") + juce::String(juce::roundToInt(state.turbineInletTemperatureC))
+        + utf8(" \xc2\xb0""C")
+        + (exhaustLimitC > 0.0
+               ? utf8(" (limit ") + juce::String(juce::roundToInt(exhaustLimitC)) + utf8(" \xc2\xb0""C)")
+               : juce::String());
     if (state.antiLagActive)
         return launchMode
-            ? utf8("Working on the line.")
+            ? utf8("Working on the line; ") + inlet + utf8(".")
             // The lower half of its authority opens the air, the upper half
             // gives cut firings back with all of it open.
             : utf8("Working: ") + juce::String(std::min(1.0, 2.0 * state.antiLagAuthority) * 100.0, 0)
                 + utf8(" % of its air, holding the engine to ") + juce::String(state.antiLagTargetTorqueNm, 0)
-                + utf8(" N.m.");
+                + utf8(" N.m; ") + inlet + utf8(".");
     const auto has = [&state](AntiLagBlocker blocker) {
         return (state.antiLagBlockers & static_cast<std::uint32_t>(blocker)) != 0U;
     };
     if (has(AntiLagBlocker::ignition)) return utf8("On: waiting for the engine to run.");
     if (has(AntiLagBlocker::timeUp)) return utf8("Let go after its maximum time: press the throttle to re-arm it.");
-    if (has(AntiLagBlocker::exhaustTooHot)) return utf8("Let go: the exhaust is over its temperature limit.");
+    if (has(AntiLagBlocker::exhaustTooHot))
+        return utf8("Let go: the exhaust is over its temperature limit, ") + inlet
+            + utf8("; it works again 50 \xc2\xb0""C under it.");
     if (has(AntiLagBlocker::protection)) return utf8("Let go: the rev limiter or the overboost cut holds the engine.");
     if (has(AntiLagBlocker::decoupled)) return utf8("Let go: neutral, or the clutch held out.");
     if (has(AntiLagBlocker::notLaunching))

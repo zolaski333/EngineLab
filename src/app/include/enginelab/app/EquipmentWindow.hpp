@@ -62,9 +62,11 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EquipmentWindow)
 };
 
-/** What anti-lag is doing or waits for, in words, in rally or launch mode. */
+/** What anti-lag is doing or waits for, in words, in rally or launch mode;
+ *  working or let go by the heat, the turbine inlet's probe it reads against
+ *  its exhaust limit (`exhaustLimitC`, 0 for none). */
 [[nodiscard]] juce::String describeAntiLag(const EngineState& state, double minimumRpm, double maximumRpm,
-                                           bool launchMode);
+                                           bool launchMode, double exhaustLimitC = 0.0);
 
 /** What a nitrous kit waits for, in words ("" when it sprays or none). */
 [[nodiscard]] juce::String describeNitrousBlockers(std::uint32_t blockers, const NitrousConfig& kit);
