@@ -3802,6 +3802,7 @@ void EngineViewport::renderOpenGL() {
     frame_.antiAliasing = shared.antiAliasing;
     frame_.pose = shared.pose;
     frame_.pose.afterfire = gasFieldView_.afterfire();
+    frame_.pose.outletAfterfire = gasFieldView_.outletAfterfire();
     // What lasts a fraction of a cycle (the sparks, the sprays) is drawn only
     // under the strobe: at full speed it would flicker (nothing flickers by
     // default).

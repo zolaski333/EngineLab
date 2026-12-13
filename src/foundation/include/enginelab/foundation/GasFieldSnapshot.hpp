@@ -45,6 +45,20 @@ struct GasFieldElement final {
     std::array<float, maximumSamples> wallTemperatureK {};
 };
 
+/** One exhaust outlet of the solver and the afterfire its gas carries. */
+struct GasFieldOutlet final {
+    /** Index of the exhaust path in the configuration. */
+    std::uint32_t pathIndex {};
+    /** Authored outlet component id; 0 for a path compiled from the
+        geometry-only fields (one outlet). */
+    std::uint32_t componentId {};
+    /** The afterfire heat release whose gas leaves by this outlet (kW),
+        smoothed as the total: each reaction shared out over the outlets
+        its element reaches downstream (exhaustOutletShares). The outlets
+        sum to afterfireHeatReleaseKw. */
+    double afterfireHeatReleaseKw {};
+};
+
 /**
  * The simulator's gas field at one crank angle, for the 3-D view.
  *
@@ -64,6 +78,8 @@ struct GasFieldSnapshot final {
     /** Afterfire heat release in the exhaust at the captured instant. */
     double afterfireHeatReleaseKw {};
     std::vector<GasFieldElement> elements;
+    /** Every outlet of the physical exhaust, in the solver's order. */
+    std::vector<GasFieldOutlet> outlets;
 };
 
 /**

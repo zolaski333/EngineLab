@@ -7271,6 +7271,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 exhaustFuelReaction.releasedEnergyJoules
                     / exhaustAdvanceDurationSeconds / 1'000.0,
                 exhaustAdvanceDurationSeconds, 80.0);
+            updateOutletAfterfire(exhaustFuelReaction, exhaustAdvanceDurationSeconds);
             state_.exhaustAfterfireFuelBurnMgPerSecond = smooth(
                 state_.exhaustAfterfireFuelBurnMgPerSecond,
                 exhaustFuelReaction.burnedFuelMassKg
@@ -7925,8 +7926,38 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
 void EngineSimulator::configureGasFieldSnapshot() {
     auto& elements = gasField_.elements;
     elements.clear();
+    gasField_.outlets.clear();
+    exhaustOutletShares_.clear();
+    exhaustElementKeys_.clear();
+    exhaustOutletAreaShares_.clear();
+    exhaustOutletAfterfireKw_.clear();
+    exhaustOutletEnergyJ_.clear();
     if (physicalExhaustNetwork_) {
         const auto& layout = physicalExhaustNetwork_->layout();
+        // Where each element's gas leaves: the flame at an outlet is the
+        // afterfire of the gas that leaves by it (GasFieldOutlet).
+        exhaustOutletShares_ = gasdynamics::exhaustOutletShares(layout);
+        const auto key = [](std::uint32_t pathIndex, std::uint32_t nodeId) noexcept {
+            return (static_cast<std::uint64_t>(pathIndex) << 32U) | nodeId;
+        };
+        for (std::size_t index = 0; index < layout.ducts().size(); ++index)
+            exhaustElementKeys_.emplace_back(key(layout.ducts()[index].pathIndex, layout.ducts()[index].nodeId), index);
+        for (std::size_t index = 0; index < layout.junctions().size(); ++index)
+            exhaustElementKeys_.emplace_back(key(layout.junctions()[index].pathIndex, layout.junctions()[index].nodeId),
+                                             layout.ducts().size() + index);
+        std::sort(exhaustElementKeys_.begin(), exhaustElementKeys_.end());
+        auto openingM2 = 0.0;
+        for (const auto& outlet : layout.outlets()) openingM2 += outlet.openingAreaM2;
+        for (const auto& outlet : layout.outlets()) {
+            GasFieldOutlet entry;
+            entry.pathIndex = outlet.pathIndex;
+            entry.componentId = outlet.sourceComponentId;
+            gasField_.outlets.push_back(entry);
+            exhaustOutletAreaShares_.push_back(openingM2 > 0.0
+                ? outlet.openingAreaM2 / openingM2 : 1.0 / static_cast<double>(layout.outlets().size()));
+        }
+        exhaustOutletAfterfireKw_.assign(layout.outlets().size(), 0.0);
+        exhaustOutletEnergyJ_.assign(layout.outlets().size(), 0.0);
         for (const auto& duct : layout.ducts()) {
             GasFieldElement element;
             element.kind = GasFieldElementKind::exhaustDuct;
@@ -8062,6 +8093,44 @@ void EngineSimulator::recordGasProbe() noexcept {
     gasProbeStarted_ = true;
 }
 
+void EngineSimulator::updateOutletAfterfire(const gasdynamics::ExhaustFuelReactionResult& reaction,
+                                           double durationSeconds) noexcept {
+    const auto outletCount = exhaustOutletAfterfireKw_.size();
+    if (outletCount == 0 || exhaustOutletEnergyJ_.size() != outletCount
+        || exhaustOutletAreaShares_.size() != outletCount) return;
+    std::fill(exhaustOutletEnergyJ_.begin(), exhaustOutletEnergyJ_.end(), 0.0);
+    auto namedJ = 0.0;
+    for (std::size_t index = 0; index < reaction.sourceCount; ++index) {
+        const auto& source = reaction.sources[index];
+        const auto key = (static_cast<std::uint64_t>(source.pathIndex) << 32U) | source.nodeId;
+        const auto found = std::lower_bound(exhaustElementKeys_.begin(), exhaustElementKeys_.end(),
+            std::pair<std::uint64_t, std::size_t> { key, 0 });
+        if (found == exhaustElementKeys_.end() || found->first != key) continue;
+        const auto row = found->second * outletCount;
+        if (row + outletCount > exhaustOutletShares_.size()) continue;
+        auto reachedShare = 0.0;
+        for (std::size_t o = 0; o < outletCount; ++o) reachedShare += exhaustOutletShares_[row + o];
+        if (!(reachedShare > 0.0)) continue;
+        namedJ += source.releasedEnergyJoules;
+        for (std::size_t o = 0; o < outletCount; ++o)
+            exhaustOutletEnergyJ_[o] += source.releasedEnergyJoules * exhaustOutletShares_[row + o] / reachedShare;
+    }
+    // A source the result dropped (its 32 slots full) or an element whose gas
+    // reaches no outlet: shared out by opening area, so the outlets still sum
+    // to the total.
+    const auto remainderJ = reaction.releasedEnergyJoules - namedJ;
+    for (std::size_t o = 0; o < outletCount; ++o) {
+        const auto energyJ = exhaustOutletEnergyJ_[o] + remainderJ * exhaustOutletAreaShares_[o];
+        // An outlet gone dark stays at zero instead of decaying for ever.
+        if (energyJ == 0.0 && exhaustOutletAfterfireKw_[o] < 1.0e-12) {
+            exhaustOutletAfterfireKw_[o] = 0.0;
+            continue;
+        }
+        exhaustOutletAfterfireKw_[o] = smooth(exhaustOutletAfterfireKw_[o],
+            energyJ / durationSeconds / 1'000.0, durationSeconds, 80.0);
+    }
+}
+
 void EngineSimulator::captureGasField() noexcept {
     gasFieldCaptureSeconds_ = state_.simulationTimeSeconds;
     ++gasField_.sequence;
@@ -8070,6 +8139,8 @@ void EngineSimulator::captureGasField() noexcept {
     gasField_.ambientPressurePa = config_.ambientPressureKpa * 1'000.0;
     gasField_.ambientTemperatureK = config_.ambientTemperatureC + 273.15;
     gasField_.afterfireHeatReleaseKw = state_.exhaustAfterfireHeatReleaseKw;
+    for (std::size_t o = 0; o < gasField_.outlets.size() && o < exhaustOutletAfterfireKw_.size(); ++o)
+        gasField_.outlets[o].afterfireHeatReleaseKw = exhaustOutletAfterfireKw_[o];
 
     // Sample s sits at (s + 0.5) / sampleCount of the element's length: every
     // cell when it has few, evenly spread cells otherwise.
@@ -8323,6 +8394,7 @@ void EngineSimulator::reset() noexcept {
         while (exhaustAcousticSamples_->tryPop(discarded)) {}
     }
     state_ = {};
+    std::fill(exhaustOutletAfterfireKw_.begin(), exhaustOutletAfterfireKw_.end(), 0.0);
     state_.coolantTemperatureC = config_.ambientTemperatureC;
     state_.oilTemperatureC = config_.ambientTemperatureC;
     applyRegulatedTemperatures();

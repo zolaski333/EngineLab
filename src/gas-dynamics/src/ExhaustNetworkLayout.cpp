@@ -393,6 +393,7 @@ ExhaustNetworkLayout ExhaustNetworkLayout::compile(
             node.acousticPositionM,
             node.acousticAxis,
             node.acousticTermination,
+            node.sourceComponentId,
         });
     }
 
@@ -663,6 +664,127 @@ std::vector<std::size_t> exhaustValveInterfaces(const ExhaustNetworkLayout& layo
         result.push_back(index);
     }
     return result;
+}
+
+std::vector<double> exhaustOutletShares(const ExhaustNetworkLayout& layout) {
+    const auto ductCount = layout.ducts().size();
+    const auto count = ductCount + layout.junctions().size();
+    const auto outletCount = layout.outlets().size();
+    std::vector<double> shares(count * outletCount, 0.0);
+    if (outletCount == 0 || count == 0) return shares;
+    const auto elementOf = [ductCount](const ExhaustEndpoint& endpoint) noexcept {
+        return endpoint.type == ExhaustEndpointType::junction ? ductCount + endpoint.elementIndex
+                                                              : endpoint.elementIndex;
+    };
+    // A linear resistance network of the mean flow: an element resists by
+    // its length over its area squared, an interface joins two element
+    // centres, an outlet grounds its element's end at ambient, and every
+    // cylinder port injects the same flow. Its potentials give each face's
+    // mean flow and direction: a balance pipe between two like banks (an H)
+    // carries none, a well-mixed crossover (an X) shares both banks out.
+    std::vector<double> resistance(count, 0.0);
+    for (std::size_t d = 0; d < ductCount; ++d) {
+        const auto& duct = layout.ducts()[d];
+        const auto area = std::max(duct.flowAreaM2, 1.0e-8);
+        resistance[d] = std::max(duct.lengthM, 1.0e-4) / (area * area);
+    }
+    for (std::size_t j = 0; j < layout.junctions().size(); ++j) {
+        const auto diameter = std::max(layout.junctions()[j].characteristicDiameterM, 1.0e-3);
+        const auto area = circularArea(diameter);
+        resistance[ductCount + j] = diameter / (area * area);
+    }
+    struct Edge final {
+        std::size_t from {};
+        std::size_t to {};
+        double conductance {};
+    };
+    std::vector<Edge> edges;
+    for (const auto& connection : layout.interfaces()) {
+        const auto from = elementOf(connection.upstream);
+        const auto to = elementOf(connection.downstream);
+        if (from >= count || to >= count || from == to) continue;
+        edges.push_back({ from, to, 1.0 / (0.5 * resistance[from] + 0.5 * resistance[to]) });
+    }
+    std::vector<double> grounding(count, 0.0);
+    std::vector<std::vector<std::pair<std::size_t, double>>> outletsOf(count);
+    for (std::size_t o = 0; o < outletCount; ++o) {
+        const auto element = elementOf(layout.outlets()[o].networkEndpoint);
+        if (element >= count) continue;
+        const auto conductance = 1.0 / (0.5 * resistance[element]);
+        grounding[element] += conductance;
+        outletsOf[element].emplace_back(o, conductance);
+    }
+    // Solve G p = q densely (a few hundred elements at most, once a build).
+    std::vector<double> matrix(count * count, 0.0);
+    std::vector<double> potential(count, 0.0);
+    auto largest = 0.0;
+    for (const auto& edge : edges) largest = std::max(largest, edge.conductance);
+    for (const auto g : grounding) largest = std::max(largest, g);
+    // A part no outlet drains (none is compiled) stays solvable.
+    const auto leak = 1.0e-12 * std::max(largest, 1.0e-30);
+    for (std::size_t e = 0; e < count; ++e) matrix[e * count + e] = grounding[e] + leak;
+    for (const auto& edge : edges) {
+        matrix[edge.from * count + edge.from] += edge.conductance;
+        matrix[edge.to * count + edge.to] += edge.conductance;
+        matrix[edge.from * count + edge.to] -= edge.conductance;
+        matrix[edge.to * count + edge.from] -= edge.conductance;
+    }
+    for (const auto& port : layout.cylinderPorts()) {
+        const auto element = elementOf(port.networkEndpoint);
+        if (element < count) potential[element] += 1.0;
+    }
+    for (std::size_t column = 0; column < count; ++column) {
+        auto pivot = column;
+        for (std::size_t r = column + 1; r < count; ++r)
+            if (std::abs(matrix[r * count + column]) > std::abs(matrix[pivot * count + column])) pivot = r;
+        if (pivot != column) {
+            for (std::size_t c = 0; c < count; ++c) std::swap(matrix[column * count + c], matrix[pivot * count + c]);
+            std::swap(potential[column], potential[pivot]);
+        }
+        const auto diagonal = matrix[column * count + column];
+        if (std::abs(diagonal) < 1.0e-300) continue;
+        for (std::size_t r = column + 1; r < count; ++r) {
+            const auto factor = matrix[r * count + column] / diagonal;
+            if (factor == 0.0) continue;
+            for (std::size_t c = column; c < count; ++c) matrix[r * count + c] -= factor * matrix[column * count + c];
+            potential[r] -= factor * potential[column];
+        }
+    }
+    for (std::size_t row = count; row-- > 0;) {
+        auto sum = potential[row];
+        for (std::size_t c = row + 1; c < count; ++c) sum -= matrix[row * count + c] * potential[c];
+        const auto diagonal = matrix[row * count + row];
+        potential[row] = std::abs(diagonal) < 1.0e-300 ? 0.0 : sum / diagonal;
+    }
+    // Each element's outflow, face by face; a flow under 1e-9 of the
+    // engine's total is none (the balance pipe of a symmetric H).
+    const auto total = static_cast<double>(std::max<std::size_t>(1, layout.cylinderPorts().size()));
+    std::vector<std::vector<std::pair<std::size_t, double>>> outflows(count);
+    for (const auto& edge : edges) {
+        const auto flow = edge.conductance * (potential[edge.from] - potential[edge.to]);
+        if (flow > 1.0e-9 * total) outflows[edge.from].emplace_back(edge.to, flow);
+        else if (flow < -1.0e-9 * total) outflows[edge.to].emplace_back(edge.from, -flow);
+    }
+    // Downstream first: the flow runs down the potential, so an element's
+    // targets are solved before it.
+    std::vector<std::size_t> order(count);
+    for (std::size_t e = 0; e < count; ++e) order[e] = e;
+    std::sort(order.begin(), order.end(), [&potential](std::size_t a, std::size_t b) {
+        return potential[a] < potential[b];
+    });
+    for (const auto element : order) {
+        auto out = 0.0;
+        for (const auto& [outlet, conductance] : outletsOf[element]) out += conductance * std::max(0.0, potential[element]);
+        for (const auto& flow : outflows[element]) out += flow.second;
+        if (!(out > 1.0e-9 * total)) continue;
+        const auto row = element * outletCount;
+        for (const auto& [outlet, conductance] : outletsOf[element])
+            shares[row + outlet] += conductance * std::max(0.0, potential[element]) / out;
+        for (const auto& [target, flow] : outflows[element])
+            for (std::size_t o = 0; o < outletCount; ++o)
+                shares[row + o] += flow / out * shares[target * outletCount + o];
+    }
+    return shares;
 }
 
 bool ExhaustNetworkLayout::makeRestriction(std::size_t interfaceIndex) noexcept {
