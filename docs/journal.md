@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-13 — anti-lag's exhaust temperature against the turbine inlet cell (S30)
+
+- Read: the limit already read the gas in the element before each turbine face (since 2026-11-14) through a 0.5 s probe; the turbine work is the gas network's turbine faces. No lumped temperature in either. The app showed only the cylinders' mean.
+- Instrument: `EngineState::turbineInletGasTemperatureC` (the cell, unlagged), `EngineLabAntiLagTests --egt ENGINE LIMIT`. Lift at 5,000 rpm after 3 s of boost, 50 % kept. From 0.4 s, no limit: probe / cell / cylinders 2JZ 1,030 / 1,055 / 470 C, I5 1,102 / 1,133 / 488, EJ25 1,167 / 1,215 / 521. Cell range 230-1,709 C pulse to pulse; worst probe-cell gap 706-851 C.
+- At the default 1,050 C the cell is over it 0.75-1.03 s of 1.1-1.9 s working: a raw-cell limit would chatter at the frame rate. Refuted (`refuted.md`); the probe stays. Its 0.5 s is a 3 mm probe's, unsourced here. No quotable source found for a rally turbine-inlet figure (forums only); Garrett's 1,050 C rating stays.
+- Changed, display only: *Exhaust gas* readout's second line on a turbocharged engine, the turbo inspector, the Equipment window's anti-lag line (with its limit), drive log `turbine_inlet_c`. Physics untouched: catalogue dyno, the four turbos' boost-hold sweeps and spools, 24 WAVs and the AudioRender report from line 13 byte-identical to main 2347d73. No A/B: anti-lag's sound did not change either.
+- Tests (each fails with the old code): `AntiLag` (probe mean within 8 % of the cell's, cell range > 300 C, cylinders < 0.6x), `DataLogger`, `AudioWorkshop`.
+- Seen, not fixed: I5 at the default limit peaks 7,012 rpm from 4,994 on the lift (torque -41.8 for a -17.2 target); the let-go surge test covers the 2JZ only. EJ25 at the default limit ends with its shaft at 92,200 rpm (128,900 before; 118,100 without a limit).
+- VS build green; full ctest -j 4: 131/131 in 1,929 s, alone under the lock. Not checked: the app on screen.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
