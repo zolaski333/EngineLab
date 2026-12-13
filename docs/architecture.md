@@ -943,7 +943,19 @@ solver's own state, not by an animation:
   makes the steel glow from the Draper point, 798 K, to orange-yellow at
   1,300 K, in every layer.
 - **Afterfire.** A flame at every outlet, lit by
-  `1 − exp(−heat release / 10 kW)` of the afterfire at the captured instant.
+  `1 − exp(−heat release / 10 kW)` of the afterfire whose gas leaves by that
+  outlet, at the captured instant (`GasFieldSnapshot::outlets`). The
+  simulator shares each reaction source out over the outlets its element
+  sends its gas to (`exhaustOutletShares`: the mean flow of a linear
+  resistance network, length over area squared per element, each cylinder
+  injecting the same flow, the outlets at ambient). A bank of its own, or two
+  like banks joined by an H's balance pipe (no mean flow crosses it), flames
+  only at its own tip; an X's well-mixed crossover or a muffler with two tips
+  sends its gas to both. A reaction in an element with no mean through-flow
+  (that balance pipe, a side resonator) goes by opening area.
+  The outlets sum to the total; a reaction no source names (more than the
+  result's 32 slots) is shared by opening area. A flame the view cannot bind
+  to a solver outlet takes the total, as every flame did before.
 
 Clicking a part opens an inspector: the part's authored geometry and, for a
 duct, the solver's pressure range, gas and wall temperatures and cell count
