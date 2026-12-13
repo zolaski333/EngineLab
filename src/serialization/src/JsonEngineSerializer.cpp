@@ -764,6 +764,28 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     if (std::any_of(config.forcedInduction.unitSizes.begin(), config.forcedInduction.unitSizes.end(),
             [](double size) { return size != 1.0; }))
         document["engine"]["forced_induction"]["unit_sizes"] = config.forcedInduction.unitSizes;
+    {
+        // A sequential pair's keys, written once any of them is set.
+        const auto& turbo = config.forcedInduction;
+        const ForcedInductionConfig plain {};
+        if (turbo.sequential || turbo.sequentialSwitchRpm != plain.sequentialSwitchRpm
+            || turbo.sequentialSwitchBoostShare != plain.sequentialSwitchBoostShare
+            || turbo.sequentialHysteresisRpm != plain.sequentialHysteresisRpm
+            || turbo.sequentialReturnBoostShare != plain.sequentialReturnBoostShare
+            || turbo.sequentialPreSpoolRpm != plain.sequentialPreSpoolRpm
+            || turbo.sequentialPreSpoolAreaShare != plain.sequentialPreSpoolAreaShare
+            || turbo.sequentialValveSeconds != plain.sequentialValveSeconds) {
+            auto& forced = document["engine"]["forced_induction"];
+            forced["sequential"] = turbo.sequential;
+            forced["sequential_switch_rpm"] = turbo.sequentialSwitchRpm;
+            forced["sequential_switch_boost_share"] = turbo.sequentialSwitchBoostShare;
+            forced["sequential_hysteresis_rpm"] = turbo.sequentialHysteresisRpm;
+            forced["sequential_return_boost_share"] = turbo.sequentialReturnBoostShare;
+            forced["sequential_pre_spool_rpm"] = turbo.sequentialPreSpoolRpm;
+            forced["sequential_pre_spool_area_share"] = turbo.sequentialPreSpoolAreaShare;
+            forced["sequential_valve_s"] = turbo.sequentialValveSeconds;
+        }
+    }
     // The voicing itself lives in the catalogue's voicing files: an engine
     // names the one it speaks with, so a copy keeps its voice.
     if (!config.audioVoicingKey.empty())
@@ -1016,6 +1038,15 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 for (std::size_t unit = 0; unit < std::min(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
                     config.forcedInduction.unitSizes[unit] = sizes[unit];
             }
+            auto& turbo = config.forcedInduction;
+            turbo.sequential = forced.value("sequential", turbo.sequential);
+            turbo.sequentialSwitchRpm = forced.value("sequential_switch_rpm", turbo.sequentialSwitchRpm);
+            turbo.sequentialSwitchBoostShare = forced.value("sequential_switch_boost_share", turbo.sequentialSwitchBoostShare);
+            turbo.sequentialHysteresisRpm = forced.value("sequential_hysteresis_rpm", turbo.sequentialHysteresisRpm);
+            turbo.sequentialReturnBoostShare = forced.value("sequential_return_boost_share", turbo.sequentialReturnBoostShare);
+            turbo.sequentialPreSpoolRpm = forced.value("sequential_pre_spool_rpm", turbo.sequentialPreSpoolRpm);
+            turbo.sequentialPreSpoolAreaShare = forced.value("sequential_pre_spool_area_share", turbo.sequentialPreSpoolAreaShare);
+            turbo.sequentialValveSeconds = forced.value("sequential_valve_s", turbo.sequentialValveSeconds);
         }
         if (engine.contains("thermal")) {
             const auto& thermal = engine.at("thermal");

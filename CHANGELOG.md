@@ -92,6 +92,17 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **Sequential twin turbochargers, as an option.** Two turbochargers can
+  run one after the other (`sequential` in the engine file, "Sequential" in
+  the turbo inspector, "2, sequential" in New engine): turbo 1 alone at low
+  speed, where all the exhaust drives it and the boost comes sooner; above
+  the switch speed, on boost, the ECU opens turbo 2's exhaust valve, then
+  its charge valve once its compressor holds the charge's pressure, and
+  both run. The switch dips the boost and torque for a moment, as on the
+  real systems; an optional pre-spool valve lets a little gas through turbo
+  2 before it opens and makes the dip smaller. It switches back a set speed
+  lower (hysteresis), so it does not hunt. Off by default; every existing
+  engine runs exactly as before.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow

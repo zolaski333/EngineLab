@@ -145,6 +145,10 @@ struct EngineSpec final {
     /** Absolute boost pressure ratio; zero derives it from the use. */
     double boostPressureRatio { 0.0 };
     std::uint32_t turbochargerCount { 1 };
+    /** Two turbochargers run sequentially (ForcedInductionConfig::sequential):
+     *  turbo 1 alone, the second switched in at half the redline on boost.
+     *  Off by default; read only with two. */
+    bool sequentialTurbochargers { false };
     /** Cylinder ids in firing order; empty picks the best balanced even-firing
      *  order (evenFiringOrders()). A radial's follows from its single throw. */
     std::vector<std::uint32_t> firingOrder;

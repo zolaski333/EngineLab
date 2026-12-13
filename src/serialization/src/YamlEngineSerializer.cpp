@@ -403,6 +403,26 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         for (const auto size : config.forcedInduction.unitSizes) out << size;
         out << YAML::EndSeq;
     }
+    {
+        // A sequential pair's keys, written once any of them is set.
+        const auto& turbo = config.forcedInduction;
+        const ForcedInductionConfig plain {};
+        if (turbo.sequential || turbo.sequentialSwitchRpm != plain.sequentialSwitchRpm
+            || turbo.sequentialSwitchBoostShare != plain.sequentialSwitchBoostShare
+            || turbo.sequentialHysteresisRpm != plain.sequentialHysteresisRpm
+            || turbo.sequentialReturnBoostShare != plain.sequentialReturnBoostShare
+            || turbo.sequentialPreSpoolRpm != plain.sequentialPreSpoolRpm
+            || turbo.sequentialPreSpoolAreaShare != plain.sequentialPreSpoolAreaShare
+            || turbo.sequentialValveSeconds != plain.sequentialValveSeconds)
+            out << YAML::Key << "sequential" << YAML::Value << turbo.sequential
+                << YAML::Key << "sequential_switch_rpm" << YAML::Value << turbo.sequentialSwitchRpm
+                << YAML::Key << "sequential_switch_boost_share" << YAML::Value << turbo.sequentialSwitchBoostShare
+                << YAML::Key << "sequential_hysteresis_rpm" << YAML::Value << turbo.sequentialHysteresisRpm
+                << YAML::Key << "sequential_return_boost_share" << YAML::Value << turbo.sequentialReturnBoostShare
+                << YAML::Key << "sequential_pre_spool_rpm" << YAML::Value << turbo.sequentialPreSpoolRpm
+                << YAML::Key << "sequential_pre_spool_area_share" << YAML::Value << turbo.sequentialPreSpoolAreaShare
+                << YAML::Key << "sequential_valve_s" << YAML::Value << turbo.sequentialValveSeconds;
+    }
     out << YAML::EndMap
         << YAML::Key << "thermal" << YAML::Value << YAML::BeginMap
         << YAML::Key << "regulated" << YAML::Value << config.thermal.regulated
@@ -1114,6 +1134,15 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             if (const auto sizes = forced["unit_sizes"]; sizes && sizes.IsSequence())
                 for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
                     config.forcedInduction.unitSizes[unit] = sizes[unit].as<double>();
+            auto& turbo = config.forcedInduction;
+            turbo.sequential = forced["sequential"].as<bool>(turbo.sequential);
+            turbo.sequentialSwitchRpm = forced["sequential_switch_rpm"].as<double>(turbo.sequentialSwitchRpm);
+            turbo.sequentialSwitchBoostShare = forced["sequential_switch_boost_share"].as<double>(turbo.sequentialSwitchBoostShare);
+            turbo.sequentialHysteresisRpm = forced["sequential_hysteresis_rpm"].as<double>(turbo.sequentialHysteresisRpm);
+            turbo.sequentialReturnBoostShare = forced["sequential_return_boost_share"].as<double>(turbo.sequentialReturnBoostShare);
+            turbo.sequentialPreSpoolRpm = forced["sequential_pre_spool_rpm"].as<double>(turbo.sequentialPreSpoolRpm);
+            turbo.sequentialPreSpoolAreaShare = forced["sequential_pre_spool_area_share"].as<double>(turbo.sequentialPreSpoolAreaShare);
+            turbo.sequentialValveSeconds = forced["sequential_valve_s"].as<double>(turbo.sequentialValveSeconds);
         }
         if (const auto thermal = engine["thermal"]) {
             config.thermal.regulated = thermal["regulated"].as<bool>(config.thermal.regulated);

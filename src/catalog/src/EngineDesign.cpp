@@ -2063,6 +2063,12 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
             turbo.shaftInertiaKgM2 = 4.75e-13 * std::pow(turbo.compressorInducerDiameterMm, 5.0);
             turbo.designShaftSpeedRpm = turbochargerDesignShaftSpeedRpm(boost, turbo.compressorInducerDiameterMm);
             config = withTurbochargerCount(std::move(config), spec.turbochargerCount);
+            if (spec.sequentialTurbochargers && spec.turbochargerCount == 2U) {
+                // A designer's first guess, not a maker's figure: the second
+                // turbo comes in at half the redline.
+                config.forcedInduction.sequential = true;
+                config.forcedInduction.sequentialSwitchRpm = std::round(0.5 * config.redlineRpm / 50.0) * 50.0;
+            }
         } else if (spec.induction == Induction::supercharged
                    || spec.induction == Induction::centrifugalSupercharged) {
             auto& charger = config.forcedInduction;

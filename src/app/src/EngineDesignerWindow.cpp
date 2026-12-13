@@ -130,7 +130,7 @@ public:
             "charge in whenever the crankcase draws. A port in the cylinder wall is uncovered by the piston skirt "
             "around top dead centre only; without a reed it blows back through the carburettor."));
         addField(boost_, "Boost (absolute ratio)", "");
-        addChoice(turbos_, "Turbochargers", { "1", "2", "3", "4" });
+        addChoice(turbos_, "Turbochargers", { "1", "2", "3", "4", "2, sequential" });
         addField(firingOrder_, "Firing order", "");
         addChoice(crankPins_, "Crank pins", { "Automatic", "One per row (shared)", "One per cylinder" });
         addField(crankOffsets_, "Crank offsets (deg)", "");
@@ -463,7 +463,10 @@ private:
         spec.layout = rotarySelected() ? EngineLayout::inlineLayout
             : layouts[static_cast<std::size_t>(std::max(0, layout_.combo.getSelectedItemIndex()))];
         spec.induction = static_cast<Induction>(std::max(0, induction_.combo.getSelectedItemIndex()));
-        spec.turbochargerCount = static_cast<std::uint32_t>(std::max(0, turbos_.combo.getSelectedItemIndex()) + 1);
+        // The fifth choice is a sequential pair.
+        spec.sequentialTurbochargers = turbos_.combo.getSelectedItemIndex() == 4;
+        spec.turbochargerCount = spec.sequentialTurbochargers ? 2U
+            : static_cast<std::uint32_t>(std::max(0, turbos_.combo.getSelectedItemIndex()) + 1);
         const auto number = [this, &error](const Field& field, double& target) {
             if (!applies(field)) return true;
             const auto value = numberOf(field.editor.getText());
