@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-19 — The datalog viewer on a long log
+
+- Test > Open a datalog plots a datalogger CSV (`DataLogReader`, `DataLogViewerWindow`). Read on a loader thread; a paint reads the min/max pyramid (buckets of 4^k rows), at most columns x (6 x levels + 4) reads (`EngineLab.DataLogReader`, a million rows).
+- `EngineLabDataLogReaderTests --hours H`, reference PC under the lock: 1 h (180,000 rows, 18.6 MB) reads in 0.42 s, 10 h (1.8 M rows, 187.5 MB) in 3.69 s; every channel's envelope (19) at 1,200 columns 3.4 ms (1 h) and 5.3 ms (10 h), min of 5.
+- The component (`EngineLab.AppLayout`, 1 h log, 1,100 x 640): `open()` returns in 0.06 ms with the read still running, hand-over 0.06 ms, whole-log paint 2.9 ms with 3 lanes, 13.4 ms with 19 (software renderer, min of 5). Printed, not asserted.
+- Memory not measured: computed ~240 MB for the 10 h log (values 137, pyramid ~91, time 14).
+- No physics or audio source changed; the runtime library gains an object nothing in the engine calls. No harness checksum run. Not seen in the running app's window.
+
 ## 2026-11-27 — Issues #8 (the pool's lost wake-up) and #10 (the interface cut off on scaled screens)
 
 - #8 (alxndrustinov): the pool's master stores the generation then loads the parked count; a parking worker stores the count then loads the generation. Under release/acquire both may read the old values: the worker sleeps, the master skips the notify and spins forever (seen on arm64). Now seq_cst, as reported. On x86-64 both are locked read-modify-writes already, so no test can show it here: `DynoSweepHarness --step 1000` K20A and RD350 byte-identical before/after.
