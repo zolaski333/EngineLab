@@ -44,8 +44,10 @@ upstream duct by duct until a junction, a cylinder port or the reach; a duct
 that starts inside the reach is cut whole, and the network's cell budget
 (1,024) is never exceeded. The time step does not move; only the cell count,
 so the cost, grows. Why: a 360 mm cell at the tailpipe lets the outside air's
-oxygen diffuse back to the valve at idle, and a small sport four-stroke burns
-it (a designed sport 125 idled at 2,074 rpm for 1,300; journal 2026-11-02).
+oxygen diffuse back to the valve at idle, and the engine burns it (a designed
+sport 125 idled at 2,074 rpm for 1,300 on 2026-11-02; today the idle governor
+holds 1,299 by closing the idle air, and the trapped charge is still 1.8 x
+the delivered one, 1.1 with the option; journal 2026-12-19).
 It is the engine's choice because it moves the sound and costs real time
 (journal 2026-12-19 for the measurements). A running engine takes it live,
 as a remesh. Valid 0 to 5,000 mm.

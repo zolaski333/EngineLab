@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-19 — The fine outlet mesh, per engine and off: the idle governor already hides the outlet air
+
+- `solver.exhaust_outlet_refinement_mm` (designer: **Fine outlet mesh**, 300): the ducts within the reach of each outlet cut to the network's CFL length (`archive/fix-outlet-refinement`'s pass, now opt-in). Off: catalogue `DynoSweepHarness --step 1000` and `--idle`, three designed engines the same, 24 `AudioRenderHarness` WAVs, all byte-identical to main 2347d73's binaries.
+- The premise has moved: today's designed sport 125 idles at 1,299 rpm for 1,300 off, 1,287 on (`--idle --settle 40 --sample 4`, held_rpm_stddev 3.3 / 3.5); every catalogue idle within 1 rpm at `--settle 22`. The outlet air is still there: trapped / delivered VE 0.185 / 0.102 off, 0.203 / 0.186 on, MAP 47 -> 56 kPa: the idle governor closes the bypass on it. The 5 s default `--idle` window is not settled (drifts -100 to -600 rpm): not a measure.
+- The designed carb bike I4 hunts both ways (held_rpm_stddev 178 -> 137, floor 628 both, `--settle 40`); in the A/B trajectory it stalls off and runs on.
+- WOT, `--step 1000` / designs `--step 500`, mean |torque change|: K20A 0.08 %, Hayabusa 0.53 % (-2.4 % at 2,000), CP4 3.4 % (-4.6 % at 3,000), CP3 2.4 %, sport 125 2.4 % (-8 % at 15,000), RD350 1.3 %, the rest under 0.9 %.
+- Real time (`RealtimeBudgetHarness --free-run --relative-rpm 0.8`, 5 interleaved rounds, first dropped, min of 4; Merlin control 1.74-1.82): sport 125 2.169 -> 1.540 (cells 4 -> 16, CFL 25.6 mm, substeps 31 -> 36 kHz), K20A 1.345 -> 1.344, Hayabusa 1.242 -> 1.224, CP4 1.318 -> 1.296, carb I4 1.295 -> 1.272.
+- Sound, `AbClipRenderer --compare` (each segment levelled), fine minus coarse: rev segments within 1.4 dB a band (K20A 0.4, Hayabusa 0.2); idles up to 4.6 dB (Hayabusa +4.5 at 2 kHz, sport 125 -9.5 at 2 kHz). Clips in `EngineLab-essais/s11`, not listened to.
+- `EngineLab.OutletRefinement` fails with the pass dropped (sport 125 "the outlet ends gain cells") and passes with it. Not measured: part load, the app, a recording.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.

@@ -813,9 +813,9 @@ private:
         fineOutletToggle_.setButtonText("Fine outlet mesh");
         fineOutletToggle_.setTooltip(
             "Off by default. Cuts the last 0.3 m before each outlet into the network's finest cells, so "
-            "outside air no longer leaks back to the valves through one coarse cell: a small, sporty "
-            "engine that idles too high comes down near its maker's idle. Same time step, more cells; "
-            "the sound moves a little. Saved with the engine.");
+            "outside air no longer leaks back to the valves through one coarse cell at idle (the idle "
+            "control hides that air in the engine speed; a carburettor cannot). Same time step, more "
+            "cells, more work; the sound moves a little. Saved with the engine.");
         fineOutletToggle_.setComponentID("exhaust-fine-outlet");
         fineOutletToggle_.setColour(juce::ToggleButton::textColourId, ui::colours::label);
         fineOutletToggle_.onClick = [this] { setFineOutletMesh(fineOutletToggle_.getToggleState()); };

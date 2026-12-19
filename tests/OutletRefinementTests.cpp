@@ -2,9 +2,10 @@
 //
 // A coarse exhaust cell at the tailpipe lets the outside air's oxygen reach
 // the valve at idle: a designed sport 125 idled at 2,074 rpm for 1,300
-// (journal 2026-11-02). With the option, the ducts within the reach of each
-// outlet are cut to the network's own CFL length: the time step does not
-// move, only the cell count grows, and only near the outlets. Off, the mesh
+// (journal 2026-11-02); its idle governor now hides it (journal
+// 2026-12-19). With the option, the ducts within the reach of each outlet are
+// cut to the network's own CFL length: the time step does not move, only the
+// cell count grows, and only near the outlets. Off, the mesh
 // is the one every engine had. The engine files and scripts keep the reach,
 // a running engine takes it live, and a value out of range is refused.
 

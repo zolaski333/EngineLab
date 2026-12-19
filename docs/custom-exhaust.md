@@ -87,8 +87,9 @@ not touch the running engine until the copy is applied.
 6. **Fine outlet mesh** (beside **Move**, off by default) cuts the last
    0.3 m before each outlet into the network's finest cells
    (`solver.exhaust_outlet_refinement_mm: 300`, see the simulation model's
-   "Fine outlet mesh"): a small sport engine that idles too high because
-   outside air reaches its valves comes down near its maker's idle. The time
+   "Fine outlet mesh"): outside air no longer reaches the valves through one
+   coarse cell at idle. The idle control hides that air in the engine speed
+   (it closes the idle air instead); an open-loop carburettor cannot. The time
    step is unchanged, the cells and the cost grow, the sound moves a little.
    It is an undo step like any edit and is applied live.
 7. Select **Validate and apply**. The complete validation described below runs

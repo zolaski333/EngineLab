@@ -1011,7 +1011,8 @@ struct SolverConfig final {
      *  outlet are cut to the network's own CFL length (its shortest cell),
      *  so the time step is unchanged and only the cell count grows. A coarse
      *  cell there lets the outside air's oxygen reach the valve at idle (a
-     *  designed sport 125 idled at 2,074 rpm for 1,300; journal 2026-11-02).
+     *  designed sport 125 traps 1.8 x the charge it delivers; journals
+     *  2026-11-02 and 2026-12-19).
      *  Zero, the default, leaves the mesh as it was. */
     double exhaustOutletRefinementMm { 0.0 };
 };

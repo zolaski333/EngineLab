@@ -7,6 +7,17 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+### Added
+
+- **A fine outlet mesh, per engine, off by default.** The exhaust designer's
+  *Fine outlet mesh* switch (`solver.exhaust_outlet_refinement_mm` in the
+  engine file and in scripts) cuts the last 0.3 m before each outlet into
+  the exhaust's finest cells, so outside air no longer leaks back to the
+  valves through one coarse cell at idle. The time step is unchanged; the
+  work grows with the cells (a 125 cc single keeps 1.5x real time instead of
+  2.2x on the reference PC) and the sound moves a little. Engines without it
+  run and sound exactly as before.
+
 ### Changed
 
 - **An engine file from another version loads as written, says what it did

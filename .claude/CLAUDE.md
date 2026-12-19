@@ -186,10 +186,10 @@ stays put when any one changes (sweep mode; `--reference-file` keeps only
   line says what ran. A real-time two-stroke is 18-27 % under
   `high-precision`, itself unconverged: a budget limit, not physics. A
   delivery hump read off `max(delivered_ve)` is the lugged through-flow.
-- **A four-stroke's idle rides on the 360 mm cells near the outlet**: ambient
-  oxygen diffuses to the valve (sport 125: 2,074 rpm for 1,300; refined,
-  1,325, but the sound moves). An open-loop carburettor cannot trim it out: a
-  designed carb bike I4 hunts and stalls (1,280 rpm on a 25 mm mesh).
+- **A four-stroke's idle breathes through the 360 mm cells near the outlet**:
+  ambient oxygen reaches the valve (sport 125 trapped/delivered VE 1.8; 1.1
+  with `solver.exhaust_outlet_refinement_mm`, opt-in). The idle governor now
+  hides it in rpm (1,299 for 1,300); an open-loop carb bike I4 still hunts.
 
 ## Document layout
 
