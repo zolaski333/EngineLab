@@ -698,8 +698,7 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         {"solver", {{"mechanical_frequency_hz", config.solver.mechanicalFrequencyHz},
                      {"maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz},
                      {"maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep},
-                     {"gas_substeps", config.solver.gasSubsteps},
-                     {"exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm}}},
+                     {"gas_substeps", config.solver.gasSubsteps}}},
         {"crankshafts", crankshafts}, {"crank_journals", crankJournals},
         {"exhaust", {{"primary_length_mm", config.exhaust.primaryLengthMm},
                       {"primary_diameter_mm", config.exhaust.primaryDiameterMm},
@@ -861,6 +860,9 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
             document["engine"]["two_stroke"]["transfer_ducts"] = ducts;
         }
     }
+    // Written only when set, so an engine without it saves as it always did.
+    if (config.solver.exhaustOutletRefinementMm > 0.0)
+        document["engine"]["solver"]["exhaust_outlet_refinement_mm"] = config.solver.exhaustOutletRefinementMm;
     // Only a measured limit: an uncalibrated file is unchanged.
     if (!config.ignition.knockLimitCurve.empty()) {
         Json knockLimitCurve = Json::array();

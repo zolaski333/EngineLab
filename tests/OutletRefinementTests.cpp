@@ -133,6 +133,9 @@ void checkFiles(const enginelab::EngineConfig& stock) {
         const auto stockDecoded = serializer.decode(serializer.encode(stock));
         require(static_cast<bool>(stockDecoded) && stockDecoded.config->solver.exhaustOutletRefinementMm == 0.0,
                 std::string(name) + " keeps an engine without it off");
+        require(serializer.encode(stock).find("exhaust_outlet_refinement_mm") == std::string::npos
+                    && serializer.encode(config).find("exhaust_outlet_refinement_mm") != std::string::npos,
+                std::string(name) + " writes the key only when it is set (older files save unchanged)");
     };
     check(enginelab::JsonEngineSerializer {}, "JSON");
     check(enginelab::YamlEngineSerializer {}, "YAML");
