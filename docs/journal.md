@@ -14,7 +14,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Real time (`RealtimeBudgetHarness --free-run --relative-rpm 0.8`, 5 interleaved rounds, first dropped, min of 4; Merlin control 1.74-1.82): sport 125 2.169 -> 1.540 (cells 4 -> 16, CFL 25.6 mm, substeps 31 -> 36 kHz), K20A 1.345 -> 1.344, Hayabusa 1.242 -> 1.224, CP4 1.318 -> 1.296, carb I4 1.295 -> 1.272.
 - Sound, `AbClipRenderer --compare` (each segment levelled), fine minus coarse: rev segments within 1.4 dB a band (K20A 0.4, Hayabusa 0.2); idles up to 4.6 dB (Hayabusa +4.5 at 2 kHz, sport 125 -9.5 at 2 kHz). Clips in `EngineLab-essais/s11`, not listened to.
 - `EngineLab.OutletRefinement` fails with the pass dropped (sport 125 "the outlet ends gain cells") and passes with it. Not measured: part load, the app, a recording.
-- Full `ctest -j 4`: 131/132, `EngineFileVersion` failed (schema-9 files must write back unchanged; the key was always written). Now written only when set: that test and the catalogue, round-trip and outlet tests pass; the full suite was not rerun.
+- Full `ctest -j 4`: 131/132, `EngineFileVersion` failed (schema-9 files must write back unchanged; the key was always written). Now written only when set: full `ctest -j 4` then 132/132 (1,932 s).
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
