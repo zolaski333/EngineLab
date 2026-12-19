@@ -34,7 +34,7 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   per-sample scratch, the structural frame and the modes' participation
   inside their objects (an inline array up to the old 8 / 32 caps) to win
   back the ~6 % the engine-sized buffers cost the callback: the gap stayed
-  (+1.8 points against +1.6, journal 2026-12-06).
+  (+1.8 points against +1.6, journal 2026-12-19).
 - **Two-stroke**: a 50 mm mesh; coupling the exhaust every substep beyond
   BDC-to-transfer-close, a characteristic valve, finer transfer coupling (none
   of them real time); un-gating exhaust oxidation before scavenging is right
