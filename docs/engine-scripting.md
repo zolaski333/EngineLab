@@ -115,7 +115,8 @@ families currently supported cover:
 - rev limiter and spark curve;
 - injection mode, window, rail, flow, film and cooling;
 - physical cycle-to-cycle combustion variability and physical afterfire;
-- solver frequency, sub-steps and resolution;
+- solver frequency, sub-steps and resolution, and the opt-in fine outlet
+  mesh (`solver.exhaust_outlet_refinement_mm`, a length; 0 is off);
 - forced-induction enable and main parameters;
 - per-cylinder geometry, masses, friction, journal, bank and attenuation.
 

@@ -698,7 +698,8 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         {"solver", {{"mechanical_frequency_hz", config.solver.mechanicalFrequencyHz},
                      {"maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz},
                      {"maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep},
-                     {"gas_substeps", config.solver.gasSubsteps}}},
+                     {"gas_substeps", config.solver.gasSubsteps},
+                     {"exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm}}},
         {"crankshafts", crankshafts}, {"crank_journals", crankJournals},
         {"exhaust", {{"primary_length_mm", config.exhaust.primaryLengthMm},
                       {"primary_diameter_mm", config.exhaust.primaryDiameterMm},
@@ -1387,6 +1388,7 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.solver.maximumMechanicalFrequencyHz = solver.value("maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz);
             config.solver.maximumCrankDegreesPerStep = solver.value("maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep);
             config.solver.gasSubsteps = solver.value("gas_substeps", config.solver.gasSubsteps);
+            config.solver.exhaustOutletRefinementMm = solver.value("exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm);
         }
         if (engine.contains("banks")) {
             for (const auto& item : engine.at("banks")) {

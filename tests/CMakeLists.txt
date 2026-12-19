@@ -437,6 +437,21 @@ if(MSVC)
     target_link_options(EngineLabExhaustValveTests PRIVATE /STACK:8388608)
 endif()
 
+add_executable(EngineLabOutletRefinementTests OutletRefinementTests.cpp)
+target_link_libraries(EngineLabOutletRefinementTests PRIVATE
+    EngineLab::Catalog EngineLab::Serialization EngineLab::Simulation
+    EngineLab::Ecu EngineLab::Events EngineLab::Physics
+    EngineLab::Exhaust EngineLab::GasDynamics)
+target_compile_definitions(EngineLabOutletRefinementTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabOutletRefinementTests)
+add_test(NAME EngineLab.OutletRefinement
+    COMMAND EngineLabOutletRefinementTests)
+set_tests_properties(EngineLab.OutletRefinement PROPERTIES TIMEOUT 300)
+if(MSVC)
+    target_link_options(EngineLabOutletRefinementTests PRIVATE /STACK:8388608)
+endif()
+
 add_executable(EngineLabOutletLowBandTests OutletLowBandTests.cpp)
 target_link_libraries(EngineLabOutletLowBandTests PRIVATE
     EngineLab::Audio EngineLab::Catalog EngineLab::Exhaust EngineLab::GasDynamics)

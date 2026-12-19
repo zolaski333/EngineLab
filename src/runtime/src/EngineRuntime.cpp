@@ -508,6 +508,7 @@ bool EngineRuntime::applyLiveExhaust(const EngineConfig& edited,
     change->config.exhaust = edited.exhaust;
     change->config.exhaustPaths = edited.exhaustPaths;
     change->config.exhaustValve = edited.exhaustValve;
+    change->config.solver.exhaustOutletRefinementMm = edited.solver.exhaustOutletRefinementMm;
     try {
         normaliseEngineConfig(change->config);
         if (validateEngineConfig(change->config)) return false;
@@ -527,6 +528,7 @@ bool EngineRuntime::applyLiveExhaust(const EngineConfig& edited,
     config_.exhaust = change->config.exhaust;
     config_.exhaustPaths = change->config.exhaustPaths;
     config_.exhaustValve = change->config.exhaustValve;
+    config_.solver.exhaustOutletRefinementMm = change->config.solver.exhaustOutletRefinementMm;
     exhaustCellLengthM_ = cellLengthM;
     {
         const std::scoped_lock lock(liveExhaustMutex_);

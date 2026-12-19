@@ -466,6 +466,8 @@ const GlobalNumericProperty* findGlobalNumericProperty(std::string_view path) no
         { "solver.maximum_crank_deg_per_step", Dimension::angle, [](auto& c, double v) { c.solver.maximumCrankDegreesPerStep = v; } },
         { "solver.gas_substeps", Dimension::dimensionless,
           [](auto& c, double v) { c.solver.gasSubsteps = static_cast<std::uint32_t>(v); }, true },
+        { "solver.exhaust_outlet_refinement_mm", Dimension::length,
+          [](auto& c, double v) { c.solver.exhaustOutletRefinementMm = v; } },
         { "forced_induction.pressure_ratio", Dimension::dimensionless, [](auto& c, double v) { c.forcedInduction.pressureRatio = v; } },
         { "forced_induction.full_boost_rpm", Dimension::engineSpeed, [](auto& c, double v) { c.forcedInduction.fullBoostRpm = v; } },
         { "forced_induction.compressor_efficiency", Dimension::dimensionless, [](auto& c, double v) { c.forcedInduction.compressorEfficiency = v; } },

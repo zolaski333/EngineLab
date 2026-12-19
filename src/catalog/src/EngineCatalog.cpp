@@ -1038,6 +1038,7 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(solver, "maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz);
         assignIfPresent(solver, "maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep);
         assignIfPresent(solver, "gas_substeps", config.solver.gasSubsteps);
+        assignIfPresent(solver, "exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm);
     }
     if (const auto rotary = engine["rotary"]) {
         assignIfPresent(rotary, "generating_radius_mm", config.rotary.generatingRadiusMm);

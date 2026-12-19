@@ -34,6 +34,22 @@ always runs `realtime`; the others are for the harnesses (`--accuracy`), and
 (`--exhaust-cell-mm`, `--coupling-us`, `--crank-degrees`, `--taper-refine`,
 `--min-duct-cells`), which is how a convergence study changes one factor.
 
+### Fine outlet mesh (per engine, off by default)
+
+`solver.exhaust_outlet_refinement_mm` (0 by default; the exhaust designer's
+**Fine outlet mesh** sets 300) cuts the ducts within that reach upstream of
+each outlet to the network's own CFL length, its shortest cell
+(`ExhaustNetworkDiscretisation::outletRefinementReachM`). Each outlet walks
+upstream duct by duct until a junction, a cylinder port or the reach; a duct
+that starts inside the reach is cut whole, and the network's cell budget
+(1,024) is never exceeded. The time step does not move; only the cell count,
+so the cost, grows. Why: a 360 mm cell at the tailpipe lets the outside air's
+oxygen diffuse back to the valve at idle, and a small sport four-stroke burns
+it (a designed sport 125 idled at 2,074 rpm for 1,300; journal 2026-11-02).
+It is the engine's choice because it moves the sound and costs real time
+(journal 2026-12-19 for the measurements). A running engine takes it live,
+as a remesh. Valid 0 to 5,000 mm.
+
 What a profile is, and is not: a numerical resolution of the same model. It
 changes no physical constant, and the ladder's finest rung is not converged
 either: on the two-strokes the observed order is about 1 (journal

@@ -1514,6 +1514,9 @@ std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildPh
             feedbackMesh.maximumCellsPerDuct, *options_.exhaustMaximumTotalCells);
     if (options_.exhaustTaperedDuctRefinement)
         feedbackMesh.taperedDuctRefinement = std::max(1.0, *options_.exhaustTaperedDuctRefinement);
+    // The engine's own opt-in: the outlet ends at the network's CFL length.
+    feedbackMesh.outletRefinementReachM =
+        std::clamp(config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0) * 0.001;
     if (options_.exhaustMinimumCellsPerDuct)
         feedbackMesh.minimumCellsPerDuct = std::clamp<std::size_t>(
             *options_.exhaustMinimumCellsPerDuct, 1, feedbackMesh.maximumCellsPerDuct);
@@ -1880,6 +1883,7 @@ bool EngineSimulator::replaceExhaustNetwork(
     config_.exhaust = config.exhaust;
     config_.exhaustPaths = config.exhaustPaths;
     config_.exhaustValve = config.exhaustValve;
+    config_.solver.exhaustOutletRefinementMm = config.solver.exhaustOutletRefinementMm;
     return true;
 }
 

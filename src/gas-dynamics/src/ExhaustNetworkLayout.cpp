@@ -47,6 +47,7 @@ bool ExhaustNetworkDiscretisation::valid() const noexcept {
         && minimumCellsPerDuct >= 1
         && maximumCellsPerDuct >= minimumCellsPerDuct
         && maximumTotalCells >= minimumCellsPerDuct
+        && finite(outletRefinementReachM) && outletRefinementReachM >= 0.0
         && finite(taperedDuctRefinement) && taperedDuctRefinement >= 1.0
         && finite(taperAreaRatio) && taperAreaRatio >= 1.0;
 }
@@ -396,6 +397,8 @@ ExhaustNetworkLayout ExhaustNetworkLayout::compile(
         });
     }
 
+    if (discretisation.outletRefinementReachM > 0.0) refineOutletEnds(layout, discretisation);
+
     const auto fatalDiagnostic = std::any_of(
         layout.diagnostics_.begin(), layout.diagnostics_.end(),
         [](const ExhaustNetworkLayoutDiagnostic& diagnostic) {
@@ -405,6 +408,49 @@ ExhaustNetworkLayout ExhaustNetworkLayout::compile(
         && !layout.cylinderPorts_.empty() && !layout.outlets_.empty()
         && layout.totalCellCount_ <= discretisation.maximumTotalCells;
     return layout;
+}
+
+void ExhaustNetworkLayout::refineOutletEnds(ExhaustNetworkLayout& layout,
+                                            const ExhaustNetworkDiscretisation& discretisation) {
+    // The network's time step is set by its CFL length: a duct cut to it
+    // adds cells, never a shorter step. Measured before any duct changes.
+    const auto refinedCellM = layout.minimumCflLengthM();
+    if (!(refinedCellM > 0.0) || !std::isfinite(refinedCellM)) return;
+    for (const auto& outlet : layout.outlets_) {
+        auto endpoint = outlet.networkEndpoint;
+        auto reachM = 0.0;
+        // Upstream from the outlet, duct by duct, to a junction, a cylinder
+        // port or the reach; a duct that starts inside the reach is cut whole.
+        for (std::size_t guard = 0; guard < layout.ducts_.size()
+             && endpoint.type != ExhaustEndpointType::junction
+             && endpoint.elementIndex < layout.ducts_.size()
+             && reachM < discretisation.outletRefinementReachM; ++guard) {
+            auto& duct = layout.ducts_[endpoint.elementIndex];
+            const auto refined = std::clamp<std::size_t>(
+                static_cast<std::size_t>(std::floor(duct.lengthM / refinedCellM)),
+                discretisation.minimumCellsPerDuct, discretisation.maximumCellsPerDuct);
+            // The network's cell budget holds: past it the duct keeps its cells.
+            if (refined > duct.cellCount
+                && layout.totalCellCount_ + (refined - duct.cellCount) <= discretisation.maximumTotalCells) {
+                layout.totalCellCount_ += refined - duct.cellCount;
+                duct.cellCount = refined;
+            }
+            reachM += duct.lengthM;
+            // The duct's other end, and what is joined to it there.
+            const auto otherEnd = endpoint.type == ExhaustEndpointType::ductOutlet
+                ? ExhaustEndpointType::ductInlet : ExhaustEndpointType::ductOutlet;
+            const auto index = endpoint.elementIndex;
+            auto next = std::optional<ExhaustEndpoint> {};
+            for (const auto& connection : layout.interfaces_) {
+                if (connection.downstream.type == otherEnd && connection.downstream.elementIndex == index)
+                    next = connection.upstream;
+                else if (connection.upstream.type == otherEnd && connection.upstream.elementIndex == index)
+                    next = connection.downstream;
+            }
+            if (!next) break;
+            endpoint = *next;
+        }
+    }
 }
 
 ExhaustNetworkLayout ExhaustNetworkLayout::assemble(
