@@ -315,6 +315,11 @@ struct CompilationContext {
     std::map<std::string, Quantity, std::less<>> variables;
     std::vector<std::filesystem::path> includeStack;
     std::filesystem::path rootSource;
+    /** A two-stroke port group's corner radius, applied once the script has
+     *  run (`finishCompilation`), so a later bore, width or timing reaches
+     *  the window it makes of a plain port. */
+    std::optional<double> exhaustPortCornerRadiusMm;
+    std::optional<double> transferPortCornerRadiusMm;
 
     void parseText(std::string_view text, const std::filesystem::path& sourceName,
                    const std::filesystem::path& sourceDirectory);
@@ -783,6 +788,18 @@ private:
             if (const auto value = parseBoolean()) context_.config.forcedInduction.enabled = *value;
             return;
         }
+        if (path == "two_stroke.exhaust_port_corner_radius_mm" || path == "two_stroke.transfer_port_corner_radius_mm") {
+            const auto value = parseExpression();
+            if (value && validateNumeric(*value, Dimension::length, false, location)) {
+                if (value->value < 0.0) {
+                    addDiagnostic(context_.diagnostics, "ES243", "A port corner radius is 0 or more.", location);
+                    return;
+                }
+                (path == "two_stroke.exhaust_port_corner_radius_mm" ? context_.exhaustPortCornerRadiusMm
+                                                                     : context_.transferPortCornerRadiusMm) = value->value;
+            }
+            return;
+        }
         if (path == "ignition.limiter_keeps_fuel") {
             if (const auto value = parseBoolean()) context_.config.ignition.limiterKeepsFuel = *value;
             return;
@@ -1223,6 +1240,18 @@ EngineScriptCompileResult finishCompilation(CompilationContext context) {
                       return left.rpm < right.rpm;
                   });
         normaliseEngineConfig(context.config);
+        auto& ports = context.config.twoStroke;
+        if ((context.exhaustPortCornerRadiusMm || context.transferPortCornerRadiusMm)
+                && !context.config.cylinders.empty()) {
+            const auto& cylinder = context.config.cylinders.front();
+            if (context.exhaustPortCornerRadiusMm)
+                setPortGroupCornerRadius(ports.exhaustWindows, ports.exhaustPortWidthMm, ports.exhaustPortOpenDegrees,
+                    exhaustPortWidthMm(ports, cylinder), hasPowerValve(ports), *context.exhaustPortCornerRadiusMm);
+            if (context.transferPortCornerRadiusMm)
+                setPortGroupCornerRadius(ports.transferWindows, ports.transferPortWidthMm,
+                    ports.transferPortOpenDegrees, transferPortWidthMm(ports, cylinder), false,
+                    *context.transferPortCornerRadiusMm);
+        }
         if (const auto validationError = validateEngineConfig(context.config)) {
             addDiagnostic(context.diagnostics, "ES400", "Final engine validation failed: " + *validationError,
                           { context.rootSource, 1, 1 });

@@ -101,6 +101,13 @@ file formats, always with an in-memory migration).
   (the turbo inspector's "Radial turbine flow") passes the turbine's gas
   through a nozzle ring and a rotor in series (Watson & Janota): the same
   flow once choked, up to 12 % less at low pressure ratios. Off by default.
+- **A two-stroke's port corners, in the app and in scripts.** The exhaust
+  and transfer ports' inspector has a "Corner radius" (and lists it when
+  set), and engine scripts take `two_stroke.exhaust_port_corner_radius_mm`
+  and `two_stroke.transfer_port_corner_radius_mm`. A rounded corner opens
+  the port more slowly than a square one; it was only in engine files and
+  in New engine. A plain port becomes one window to take it; left at 0,
+  nothing changes.
 - **Boost creep is named.** A wastegate too small for its exhaust flow lets
   the boost run past its target while wide open (a 900 mm2 gate held 4.5
   for a 3.0 target on a heavily boosted six). The engine panel's limits

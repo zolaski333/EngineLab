@@ -84,6 +84,39 @@ inline void resizePortGroup(std::vector<TwoStrokePortWindow>& windows, double& g
     for (auto& window : windows) window.widthMm *= widthMm / now;
 }
 
+/** Rounds a port group's corners, top and bottom, to `radiusMm`. A group
+ *  without windows becomes one window of its angle and of `groupWidthNowMm`
+ *  (its width, derived or authored) first, under the power valve if
+ *  `powerValve`: at radius 0 that window is the rectangle bit for bit
+ *  (journal 2026-11-25), so a group is converted only for a radius above
+ *  0. Every window takes the same radius. */
+inline void setPortGroupCornerRadius(std::vector<TwoStrokePortWindow>& windows, double& groupWidthMm,
+                                     double groupOpenDegrees, double groupWidthNowMm, bool powerValve,
+                                     double radiusMm) {
+    if (windows.empty()) {
+        if (radiusMm == 0.0) return;
+        TwoStrokePortWindow made;
+        made.openDegrees = groupOpenDegrees;
+        made.widthMm = groupWidthNowMm;
+        made.powerValve = powerValve;
+        windows.push_back(made);
+        groupWidthMm = 0.0;
+    }
+    for (auto& window : windows) {
+        window.topCornerRadiusMm = radiusMm;
+        window.bottomCornerRadiusMm = radiusMm;
+    }
+}
+
+/** A port group's corner radius as one number: its windows' largest, top or
+ *  bottom; 0 without windows. */
+[[nodiscard]] inline double portGroupCornerRadiusMm(const std::vector<TwoStrokePortWindow>& windows) noexcept {
+    auto radius = 0.0;
+    for (const auto& window : windows)
+        radius = std::max({ radius, window.topCornerRadiusMm, window.bottomCornerRadiusMm });
+    return radius;
+}
+
 [[nodiscard]] inline bool hasPowerValve(const TwoStrokeConfig& ports) noexcept {
     return ports.powerValveClosedExhaustPortOpenDegrees > ports.exhaustPortOpenDegrees
         && ports.powerValveFullyOpenRpm > ports.powerValveOpeningStartRpm;

@@ -200,6 +200,12 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   fill and the cycle's events read it). Assumptions: every window's bottom
   is at bottom dead centre; no bridge flow interaction (Fleck et al. measured
   two adjacent transfers together, not modelled); no jet direction (phase 5).
+  Where they are set: window by window in the file; a group's corner radius
+  in New engine (`port_corner_radius_mm`), the app's port inspector and
+  engine scripts, which make a plain port one window first. The inspector's
+  and a script's timing and width move and scale a group's windows
+  (`movePortGroup`, `resizePortGroup`). The 3-D view still draws each group
+  as one square-cornered window at its earliest angle.
 - **Port discharge maps** (optional, per window): Cd against the area ratio
   (open over fully open) and the static pressure ratio, one table each way,
   bilinear and held at the edges. The pressure ratio is the last exchange's

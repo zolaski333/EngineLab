@@ -1,5 +1,6 @@
 #include <enginelab/scripting/EngineScriptCompiler.hpp>
 #include <enginelab/scripting/EngineScriptHotReloader.hpp>
+#include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
 
@@ -353,6 +354,33 @@ void testTwoStrokePorts() {
     requireNear(windows.transferPortOpenDegrees, 116.0, 0.0, "the transfers open where the script says");
     requireNear(windows.transferWindows[1].openDegrees, 116.0, 0.0, "every transfer window moves");
     requireNear(windows.transferWindows[0].widthMm, 50.0, 1.0e-12, "the transfer windows scale to the width");
+
+    // Corner radii: a plain port becomes one window of its final angle and
+    // width (set after the radius in the script, still taken), rounded.
+    writeFile(directory.path() / "rounded.engine",
+              "base \"twin.yaml\"\n"
+              "set two_stroke.exhaust_port_corner_radius_mm = 4 mm\n"
+              "set two_stroke.transfer_port_corner_radius_mm = 0.3 cm\n"
+              "set two_stroke.exhaust_port_open_deg = 90 deg\n"
+              "set two_stroke.exhaust_port_width_mm = 42 mm\n");
+    const auto rounded = EngineScriptCompiler {}.compileFile(directory.path() / "rounded.engine");
+    for (const auto& diagnostic : rounded.diagnostics) std::cerr << diagnostic.code << ": " << diagnostic.message << '\n';
+    require(static_cast<bool>(rounded), "a script's port corner radii compile");
+    const auto& round = rounded.config->twoStroke;
+    require(round.exhaustWindows.size() == 1 && round.transferWindows.size() == 1,
+            "a plain port group becomes one window");
+    requireNear(round.exhaustWindows[0].openDegrees, 90.0, 0.0, "at the group's final angle");
+    requireNear(round.exhaustWindows[0].widthMm, 42.0, 0.0, "of its final width");
+    requireNear(round.exhaustWindows[0].topCornerRadiusMm, 4.0, 0.0, "its top corners rounded");
+    requireNear(round.exhaustWindows[0].bottomCornerRadiusMm, 4.0, 0.0, "and its bottom ones");
+    requireNear(round.transferWindows[0].topCornerRadiusMm, 3.0, 1.0e-12, "the transfers take their own radius");
+    requireNear(round.transferWindows[0].widthMm, transferPortWidthMm(base.twoStroke, base.cylinders.front()), 0.0,
+                "a width derived from the bore is the window's");
+    require(round.exhaustPortWidthMm == 0.0 && round.transferPortWidthMm == 0.0, "no scalar width beside them");
+    writeFile(directory.path() / "negative.engine",
+              "base \"twin.yaml\"\nset two_stroke.exhaust_port_corner_radius_mm = -1 mm\n");
+    const auto negative = EngineScriptCompiler {}.compileFile(directory.path() / "negative.engine");
+    require(!negative && hasDiagnostic(negative, "ES243"), "a negative corner radius is refused");
 }
 
 void testBackgroundHotReloadKeepsLastValidConfig() {
