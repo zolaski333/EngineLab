@@ -131,7 +131,7 @@ void checkMalformed() {
             "0.04,1020,42.0,none,extra\n"  // 4: a field over
             "0.06,abc,43.0,none\n"         // 5: not a number
             "x,1030,44.0,none\n"           // 6: no time
-            "0.03,1040,45.0,none\n"        // 7: the time goes back
+            "-0.01,1040,45.0,none\n"       // 7: the time goes back (before 0.00)
             "nan,1040,45.0,none\n"         // 8: the time is not finite
             "0.08,1050,46.0,rev_limiter\n" // 9
             "0.10,10";                     // 10: cut short (a crash)
@@ -160,8 +160,11 @@ void checkMalformed() {
         require(log.ok() && log.rows() == 4, "inf and nan values are kept");
         require(log.channels[0].minimum == 1.0 && log.channels[0].maximum == 4.0, "and left out of the extent");
         const auto columns = dataLogEnvelope(log, 0, 0.0, 3.0, 3);
-        require(!columns[1].empty && columns[1].minimum == 1.0F && columns[1].maximum == 1.0F,
-                "and out of the envelope: got " + std::to_string(columns[1].maximum));
+        require(!columns[0].empty && columns[0].minimum == 1.0F && columns[0].maximum == 1.0F,
+                "a finite row's column reads it");
+        require(columns[1].empty, "a column holding only inf is empty");
+        require(!columns[2].empty && columns[2].minimum == 4.0F && columns[2].maximum == 4.0F,
+                "nan is left out beside a finite value");
     }
     {
         std::string text = "time_s,a\n";

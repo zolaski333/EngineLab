@@ -12,6 +12,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - The component (`EngineLab.AppLayout`, 1 h log, 1,100 x 640): `open()` returns in 0.06 ms with the read still running, hand-over 0.06 ms, whole-log paint 2.9 ms with 3 lanes, 13.4 ms with 19 (software renderer, min of 5). Printed, not asserted.
 - Memory not measured: computed ~240 MB for the 10 h log (values 137, pyramid ~91, time 14).
 - No physics or audio source changed; the runtime library gains an object nothing in the engine calls. No harness checksum run. Not seen in the running app's window.
+- Full `ctest -j 4` (127 tests): all pass but `DataLogReader` (two wrong expectations in the new test, fixed and passing since) and the timeouts `AudioRender` (known) and `LoadedAccelerationCatalogDfcoResume`, both passing alone (128 s, 158 s). The new tests fail with the time-goes-back check removed and with the lanes' leftover pixels dropped.
 
 ## 2026-11-27 — Issues #8 (the pool's lost wake-up) and #10 (the interface cut off on scaled screens)
 
