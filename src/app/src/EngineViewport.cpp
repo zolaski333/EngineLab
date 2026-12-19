@@ -1434,6 +1434,10 @@ void EngineViewport::showScene(std::shared_ptr<const render::EngineModel3D> scen
     selectedPart_ = -1;
     showInspector(false);
     pressureScalePa_ = 0.0F;
+    // A context that has not drawn yet gets its grace from now: a large
+    // engine's scene (a V16 two-stroke's sixteen chambers route for ~12 s)
+    // holds the message thread, which is no sign of a missing OpenGL 3.2.
+    if (framesRendered_.load() == 0) attachedAt_ = wallSeconds();
     resized();
     cutaway_.repaint();
     if (reselect && scene_ && reselect->role) {
