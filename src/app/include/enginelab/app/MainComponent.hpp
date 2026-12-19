@@ -8,6 +8,7 @@
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
 #include <enginelab/app/PassByWindow.hpp>
+#include <enginelab/app/AccuracySheetWindow.hpp>
 #include <enginelab/app/WavRecorder.hpp>
 #include <enginelab/app/EngineViewport.hpp>
 #include <enginelab/app/EngineDesignerWindow.hpp>
@@ -179,6 +180,8 @@ private:
     void showEquipmentWindow();
     /** A pass-by run: the car, a scripted driver and a trackside microphone. */
     void showPassByWindow();
+    /** Each catalogue engine against its maker (assets/accuracy-sheet.csv). */
+    void showAccuracySheet();
     void startPassByRun(const PassByRunSettings& settings, bool record);
     void stopPassByRun();
     /** Closes the run's WAV file once the run is over and its sound has
@@ -343,6 +346,7 @@ private:
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;
     std::unique_ptr<PassByWindow> passByWindow_;
+    std::unique_ptr<AccuracySheetWindow> accuracySheetWindow_;
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

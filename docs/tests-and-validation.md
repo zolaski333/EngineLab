@@ -280,3 +280,24 @@ cases (Winterbone's ACME single, Blair and Spechko's BSA A50, Jones and Brown's
 TS125, each under `tests/reference-data/`), and two measured two-stroke engines: Ortenzi and Bossaglia's IAME X30 senior (`iame-x30/`, the engine built from its homologation form) and Blair's 125 cm3 racer with Cartwright's pipe A2 (`blair-125-racer/`, Blair 1996 Sec. 5.5.2: power, delivery ratio, trapping and charging efficiency, pipe temperature and exhaust pressure), each with its points in `--reference-file` form -- and every comparison against
 them is a measurement in `docs/journal.md`, not a guarantee for other engines.
 Real recordings stay outside the repository.
+
+### The accuracy sheet
+
+*Test > Accuracy sheet…* shows the catalogue against its makers: per engine,
+the simulated peak power and peak torque with their speeds, the maker's rated
+figures, the gap in %, the figure held at the maker's own speed, the source,
+and the accepted exceptions of `.claude/CLAUDE.md` labelled as such. The app
+reads `assets/accuracy-sheet.csv` and runs nothing. `scripts/accuracy-sheet.ps1`
+writes that file from three `EngineLabDynoSweepHarness` runs (the default
+sweep for the peaks, on a 500 rpm grid; `--reference-file --report-only` on
+`catalog-manufacturer-points.csv` and on `accuracy-sheet-points.csv` for the
+held figures) and its `-Check` switch fails when the committed file differs
+from a fresh run. The maker figures are only those two files' sourced points:
+`accuracy-sheet-points.csv` holds the RD350LC and 13B figures that stay out of
+the `CatalogReference` gate (both are accepted exceptions). An engine neither
+file names shows "no maker figure". `EngineLab.AppLayout` checks that every
+catalogue engine is on the sheet, that each maker figure is one of those
+points, that the file's gaps are its own figures' and that the window lays
+every engine out. It does not check that the sheet matches today's physics:
+regenerate it (about 8 minutes, under the heavy-run lock) after any change
+that moves the dyno.

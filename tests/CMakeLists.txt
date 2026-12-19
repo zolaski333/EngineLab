@@ -533,6 +533,7 @@ endif()
 # components are real JUCE ones, so Linux runs it through the display wrapper.
 add_executable(EngineLabAppLayoutTests
     AppLayoutTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/AccuracySheetWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"

@@ -92,6 +92,15 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **An accuracy sheet: how close each catalogue engine is to its maker.**
+  *Test > Accuracy sheet…* lists every catalogue engine's simulated peak
+  power and peak torque, with their speeds, beside its maker's rated
+  figures, the gap in %, the figure held at the maker's own speed, and the
+  source. Accepted exceptions (the 13B's power, a road two-stroke at the
+  production mesh) are marked as such; an engine with no sourced figure says
+  "no maker figure". The running engine is highlighted. The figures come
+  from a deterministic dyno run done once (`scripts/accuracy-sheet.ps1`,
+  `assets/accuracy-sheet.csv`): opening the sheet runs nothing.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow

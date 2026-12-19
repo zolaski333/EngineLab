@@ -279,6 +279,7 @@ MainComponent::~MainComponent() {
     fuelWindow_.reset();
     equipmentWindow_.reset();
     passByWindow_.reset();
+    accuracySheetWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
     shutdownAudio();
@@ -1199,6 +1200,16 @@ void MainComponent::showEquipmentWindow() {
     equipmentWindow_->toFront(true);
 }
 
+void MainComponent::showAccuracySheet() {
+    const auto running = utf8(config_.name);
+    if (!accuracySheetWindow_)
+        accuracySheetWindow_ = std::make_unique<AccuracySheetWindow>(
+            loadAccuracySheet(accuracySheetFile(juce::File(juce::String(catalogRoot_.string())))), running);
+    accuracySheetWindow_->setRunningEngine(running);
+    accuracySheetWindow_->setVisible(true);
+    accuracySheetWindow_->toFront(true);
+}
+
 void MainComponent::showPassByWindow() {
     if (!passByWindow_) {
         auto safe = juce::Component::SafePointer<MainComponent>(this);
@@ -1374,6 +1385,7 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "datalog.toggle") toggleDatalog();
     else if (id == "window.audio") showAudioWorkshop();
     else if (id == "window.passBy") showPassByWindow();
+    else if (id == "window.accuracy") showAccuracySheet();
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
     else if (id == "view.fullScreen") {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())

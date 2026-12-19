@@ -1,0 +1,5 @@
+engine_filter,metric,target_rpm,expected,tolerance,source
+RD350LC,torque_nm,8000,40.2,0.15,Yamaha RD350LC 1980-81 as listed by motorcyclespecs.co.za (secondary)
+RD350LC,power_kw,8500,34.5,0.15,Yamaha RD350LC 1980-81 as listed by motorcyclespecs.co.za (secondary)
+13B Renesis,torque_nm,5500,211.0,0.15,Mazda RX-8 13B-MSP Renesis high-power version rated specification
+13B Renesis,power_kw,8500,184.0,0.15,Mazda RX-8 13B-MSP Renesis high-power version rated specification

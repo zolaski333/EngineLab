@@ -3,12 +3,14 @@
 // the telemetry tab's height with VTEC, the readout strip at its narrowest.
 // ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each layout checked.
 
+#include <enginelab/app/AccuracySheetWindow.hpp>
 #include <enginelab/app/ActionMap.hpp>
 #include <enginelab/app/DashboardModel.hpp>
 #include <enginelab/app/ReadoutStrip.hpp>
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/app/TopBar.hpp>
+#include <enginelab/app/TopMenus.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -280,6 +282,101 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+
+// Test > Accuracy sheet (assets/accuracy-sheet.csv, scripts/accuracy-sheet.ps1):
+// every catalogue engine is on it; each maker figure is one of the sourced
+// points of tests/reference-data, never invented, and an engine those files do
+// not name shows "no maker figure"; the gaps the file prints are its own
+// figures'; the window lays every engine out.
+void checkAccuracySheet(const enginelab::EngineCatalogLoadResult& catalog) {
+    using enginelab::AccuracyFigure;
+    const auto root = juce::File(ENGINELAB_CATALOG_ROOT);
+    const auto sheet = enginelab::loadAccuracySheet(enginelab::accuracySheetFile(root));
+    require(sheet.error.isEmpty(), "the accuracy sheet reads: " + sheet.error.toStdString());
+    require(sheet.engines.size() == catalog.entries.size(), "the accuracy sheet lists every catalogue engine once");
+
+    struct Point final {
+        juce::String filter, metric;
+        double rpm {}, value {};
+        juce::String source;
+    };
+    std::vector<Point> points;
+    for (const auto* name : { "catalog-manufacturer-points.csv", "accuracy-sheet-points.csv" }) {
+        const auto file = root.getChildFile("tests/reference-data").getChildFile(name);
+        require(file.existsAsFile(), std::string("the maker points exist: ") + name);
+        juce::StringArray lines;
+        lines.addLines(file.loadFileAsString());
+        for (auto index = 1; index < lines.size(); ++index) {
+            if (lines[index].trim().isEmpty() || lines[index].startsWithChar('#')) continue;
+            const auto fields = enginelab::splitCsvLine(lines[index]);
+            require(fields.size() == 6, "a maker point has six fields");
+            points.push_back({ fields[0], fields[1], fields[2].getDoubleValue(), fields[3].getDoubleValue(), fields[5] });
+        }
+    }
+    auto withMaker = 0;
+    for (const auto& entry : catalog.entries) {
+        const auto name = juce::String::fromUTF8(entry.config.name.c_str());
+        const auto found = std::find_if(sheet.engines.begin(), sheet.engines.end(),
+                                        [&name](const auto& engine) { return engine.name == name; });
+        require(found != sheet.engines.end(), "the accuracy sheet has " + entry.config.name);
+        const std::pair<const char*, const AccuracyFigure*> figures[] {
+            { "power_kw", &found->power }, { "torque_nm", &found->torque } };
+        for (const auto& pair : figures) {
+            const auto* metric = pair.first;
+            const auto* figure = pair.second;
+            const auto point = std::find_if(points.begin(), points.end(), [&](const Point& candidate) {
+                return candidate.metric == metric && name.containsIgnoreCase(candidate.filter);
+            });
+            const auto what = entry.config.name + " " + metric;
+            require(figure->simulatedPeak > 0.0 && figure->simulatedPeakRpm > 0.0, what + " has a simulated peak");
+            if (point == points.end()) {
+                require(!figure->maker && figure->source == "no maker figure" && !figure->atMakerRpm,
+                        what + " has no sourced point, so no maker figure");
+                require(enginelab::describeGap(enginelab::gapPercent(figure->simulatedPeak, figure->maker))
+                            == "no maker figure", what + " reads \"no maker figure\"");
+                continue;
+            }
+            ++withMaker;
+            require(figure->maker && std::abs(*figure->maker - point->value) < 0.05
+                        && std::abs(figure->makerRpm - point->rpm) < 0.5 && figure->source == point->source,
+                    what + " shows its sourced maker point, not another figure");
+            require(figure->atMakerRpm.has_value() && figure->hold.isNotEmpty(),
+                    what + " has the figure held at its maker's speed");
+        }
+    }
+    require(withMaker >= 28, "the 14 sourced engines show their makers' power and torque");
+    // The file's own gap columns agree with its figures (rounded to 0.1 %).
+    juce::StringArray lines;
+    lines.addLines(enginelab::accuracySheetFile(root).loadFileAsString());
+    juce::StringArray header;
+    for (const auto& line : lines) {
+        if (line.trim().isEmpty() || line.startsWithChar('#')) continue;
+        const auto fields = enginelab::splitCsvLine(line);
+        if (header.isEmpty()) {
+            header = fields;
+            continue;
+        }
+        const auto value = [&](const char* column) { return fields[header.indexOf(column)]; };
+        if (value("maker_value").isEmpty()) continue;
+        const auto maker = value("maker_value").getDoubleValue();
+        const auto peakGap = (value("sim_peak").getDoubleValue() - maker) / maker * 100.0;
+        const auto heldGap = (value("sim_at_maker_rpm").getDoubleValue() - maker) / maker * 100.0;
+        require(std::abs(peakGap - value("peak_gap_percent").getDoubleValue()) < 0.051
+                    && std::abs(heldGap - value("gap_at_maker_rpm_percent").getDoubleValue()) < 0.051,
+                "the sheet's gaps are its own figures' (" + value("engine").toStdString() + ")");
+    }
+
+    const auto test = enginelab::ui::menuEntries(enginelab::ui::TopMenu::test, {});
+    require(std::any_of(test.begin(), test.end(), [](const auto& entry) { return entry.id == "window.accuracy"; }),
+            "the Test menu opens the accuracy sheet");
+    enginelab::AccuracySheetWindow window(sheet, juce::String::fromUTF8(catalog.entries.front().config.name.c_str()));
+    auto& table = window.table();
+    require(table.getHeight() >= static_cast<int>(sheet.engines.size()) * 80,
+            "the accuracy sheet's table holds a block for every engine");
+    require(table.getWidth() >= 900, "the accuracy sheet's columns fit the table");
+    snapshot(table, "accuracy-sheet.png");
+}
+
 } // namespace
 
 int main() {
@@ -296,7 +393,8 @@ int main() {
     checkTopBar();
     checkTelemetry(catalog);
     checkReadouts(catalog);
-    std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
+    checkAccuracySheet(catalog);
+    std::cout << "App layout: theme, key map, top bar, telemetry, readouts and accuracy sheet PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     return 0;
 }
