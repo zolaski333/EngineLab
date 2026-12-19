@@ -958,6 +958,11 @@ target_link_libraries(EngineLabDataLoggerTests PRIVATE EngineLab::Foundation Eng
 enginelab_set_warnings(EngineLabDataLoggerTests)
 add_test(NAME EngineLab.DataLogger COMMAND EngineLabDataLoggerTests)
 
+add_executable(EngineLabDataLogReaderTests DataLogReaderTests.cpp)
+target_link_libraries(EngineLabDataLogReaderTests PRIVATE EngineLab::Foundation EngineLab::Runtime)
+enginelab_set_warnings(EngineLabDataLogReaderTests)
+add_test(NAME EngineLab.DataLogReader COMMAND EngineLabDataLogReaderTests)
+
 add_executable(EngineLabCalibrationEditingTests CalibrationEditingTests.cpp)
 target_link_libraries(EngineLabCalibrationEditingTests PRIVATE EngineLab::Calibration)
 enginelab_set_warnings(EngineLabCalibrationEditingTests)

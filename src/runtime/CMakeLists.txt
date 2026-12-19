@@ -10,6 +10,7 @@ add_library(EngineLabRuntime STATIC
     src/DynoQualityGate.cpp
     src/DynoRunArchive.cpp
     src/DataLogger.cpp
+    src/DataLogReader.cpp
     src/RealtimeCapacityProbe.cpp
     src/KnockLimitCalibration.cpp)
 add_library(EngineLab::Runtime ALIAS EngineLabRuntime)
