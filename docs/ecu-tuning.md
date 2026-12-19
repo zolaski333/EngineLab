@@ -413,8 +413,9 @@ interpolation, limits, revision conflicts and concurrent reads.
 ## Limitations and next extensions
 
 - no axis editing or visual comparison of two revisions yet;
-- the datalogger writes a CSV file but the tuner shows no history trace of
-  the active point, and there is no table auto-tune;
+- the datalogger writes a CSV file (plotted by the datalog viewer) but the
+  tuner shows no history trace of the active point, and there is no table
+  auto-tune;
 - no wastegate duty table: the boost target drives the controller, whose
   gains are fixed;
 - the per-cylinder lambda correction compensates for fuel transport, but there

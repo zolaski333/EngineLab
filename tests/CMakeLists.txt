@@ -525,6 +525,7 @@ add_executable(EngineLabAppLayoutTests
     AppLayoutTests.cpp
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/DataLogViewerWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
@@ -536,7 +537,7 @@ add_executable(EngineLabAppLayoutTests
 target_include_directories(EngineLabAppLayoutTests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/app/include")
 target_link_libraries(EngineLabAppLayoutTests PRIVATE
-    EngineLab::Audio EngineLab::Catalog EngineLab::Diagnostics EngineLab::Render
+    EngineLab::Audio EngineLab::Catalog EngineLab::Diagnostics EngineLab::Render EngineLab::Runtime
     EngineLabJuce EngineLabFonts
     juce::juce_recommended_config_flags)
 target_compile_definitions(EngineLabAppLayoutTests PRIVATE

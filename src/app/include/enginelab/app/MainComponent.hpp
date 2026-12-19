@@ -4,6 +4,7 @@
 #include <enginelab/app/AudioWorkshopWindow.hpp>
 #include <enginelab/app/ControlPanel.hpp>
 #include <enginelab/app/DashboardModel.hpp>
+#include <enginelab/app/DataLogViewerWindow.hpp>
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
@@ -127,6 +128,7 @@ private:
         the running engine paused meanwhile (as the designer does). */
     /** Starts or stops the datalogger (Documents/EngineLab logs). */
     void toggleDatalog();
+    void showDataLogViewer();
     /** The engine brake's switch, one stage up (off after the last). */
     void stepEngineBrake();
     void setExhaustValveMode(ExhaustValveMode mode);
@@ -341,6 +343,7 @@ private:
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;
     std::unique_ptr<PassByWindow> passByWindow_;
+    std::unique_ptr<ui::DataLogViewerWindow> dataLogViewerWindow_;
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

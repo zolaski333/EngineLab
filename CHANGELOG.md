@@ -5,6 +5,18 @@ All notable changes to EngineLab are listed here. The format follows
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break
 file formats, always with an in-memory migration).
 
+## [Unreleased]
+
+### Added
+
+- **A datalog viewer** (Test > Open a datalog): opens a CSV the datalogger
+  (key 9) wrote and plots the chosen channels against time, one lane each.
+  The wheel zooms about the mouse, a drag pans, a double click or Fit shows
+  the whole log, and the cursor reads every plotted channel and the active
+  limits. *Last log* opens the one just recorded. Read-only, on its own
+  thread: an hour-long log opens without stopping the interface, and the
+  engine and its sound are untouched. A damaged row is skipped and counted.
+
 ## [0.15.1] — 2026-11-27
 
 ### Added
