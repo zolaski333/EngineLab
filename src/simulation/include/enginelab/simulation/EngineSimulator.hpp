@@ -239,6 +239,12 @@ public:
     [[nodiscard]] double intakeWallHeatUpdateIntervalSeconds() const noexcept {
         return intakeWallHeatUpdateIntervalSeconds_;
     }
+    /** Diagnostics: the pressure behind a two-stroke transfer duct's windows
+     *  at its last exchange, kPa; 0 before one, or without ducts. */
+    [[nodiscard]] double transferDuctPortPressureKpa(std::size_t cylinder, std::size_t duct) const noexcept {
+        return cylinder < transferDuctPortKpa_.size() && duct < maximumTwoStrokeTransferDucts
+            ? transferDuctPortKpa_[cylinder][duct] : 0.0;
+    }
     [[nodiscard]] bool tryPopCylinderPressureSample(CylinderPressureSample& sample) noexcept {
         return pressureSamples_ && pressureSamples_->tryPop(sample);
     }
@@ -766,6 +772,11 @@ private:
     std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctConductanceTimeIntegralM2S_ {};
     std::array<std::size_t, 32> transferDuctCount_ {};
     std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortKpa_ {};
+    /** The same port cell's density and speed of sound, published only: the
+     *  audio sample and the telemetry weight every duct's port by its open
+     *  area (`publishedTransferDuctPort`); the physics reads none of them. */
+    std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortDensityKgPerM3_ {};
+    std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortSpeedOfSoundMps_ {};
     double intakeCouplingDurationSeconds_ { 0.0 };
     /** Periodic deadline phase, independent of forced valve-closing flushes.
      * Retaining the rounding residual avoids RPM-dependent cadence jumps. */

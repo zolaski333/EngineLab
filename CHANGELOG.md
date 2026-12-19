@@ -138,6 +138,11 @@ file formats, always with an in-memory migration).
   wrote a scalar the windows masked and the engine was refused; the
   windows now move and scale with the group, as in the app's port editor.
 
+- **A two-stroke with transfer ducts of its own sounds and reads all of
+  them.** The intake sound and the intake runner's pressure took the
+  first duct's port alone; they now weigh every duct by its open area.
+  Engines without ducts (every built-in one) are unchanged.
+
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
   They now take 12 mm2 a litre, as the engine designer sizes it.

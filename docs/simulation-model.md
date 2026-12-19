@@ -230,8 +230,13 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   `EngineLab.TwoStrokePortWindows`). With ducts, the intake path's runner
   length and diameter no longer reach the physics. Not modelled: the ducts'
   bends and their curvature loss, flow between ducts, a duct's own wall heat
-  beyond the runner's law; the flow samples for audio and telemetry read the
-  first duct only.
+  beyond the runner's law. The audio sample and the telemetry see the ducts
+  as one transfer port: the flow and conductance are every duct's sum, and
+  the port's pressure, density and speed of sound every duct's port cell
+  weighted by its windows' open area (equally while all are shut). The
+  physics' own runner state (a window's discharge map without a duct
+  pressure yet, the Helmholtz telemetry, the column velocity) stays the
+  first duct's.
 - **Crankcase pumping**: each cylinder has its own intake path (validation
   enforces one cylinder per path). That path's plenum is the crankcase: its
   volume follows the piston's underside every substep, adiabatically, between
