@@ -307,8 +307,8 @@ void checkOffByDefaultWindow() {
             const auto& bounds = rows[index].bounds;
             require(table.getLocalBounds().contains(bounds),
                     rows[index].name.toStdString() + "'s block lies inside the table " + when);
-            require(bounds.getHeight() >= rows[index].textHeight + 4 * 13,
-                    rows[index].name.toStdString() + "'s block holds its four lines of text " + when);
+            require(rows[index].textHeight >= 4 * 13 && bounds.getHeight() > rows[index].textHeight,
+                    rows[index].name.toStdString() + "'s block holds its name and four lines of text " + when);
             if (index > 0)
                 require(rows[index - 1].bounds.getBottom() <= bounds.getY(),
                         rows[index].name.toStdString() + "'s block does not overlap the one above " + when);
