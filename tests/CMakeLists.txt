@@ -536,6 +536,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"
@@ -1093,6 +1094,19 @@ target_compile_definitions(EngineLabEngineFileVersionTests PRIVATE
     ENGINELAB_ENGINE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/engine-files")
 enginelab_set_warnings(EngineLabEngineFileVersionTests)
 add_test(NAME EngineLab.EngineFileVersion COMMAND EngineLabEngineFileVersionTests)
+
+# Every off-by-default switch of an engine file is in the list the app's
+# "Features off by default" window shows (OffByDefaultFeatures.hpp).
+add_executable(EngineLabOffByDefaultFeaturesTests OffByDefaultFeaturesTests.cpp)
+target_include_directories(EngineLabOffByDefaultFeaturesTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/serialization/src")
+target_link_libraries(EngineLabOffByDefaultFeaturesTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog EngineLab::Calibration
+    nlohmann_json::nlohmann_json)
+target_compile_definitions(EngineLabOffByDefaultFeaturesTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabOffByDefaultFeaturesTests)
+add_test(NAME EngineLab.OffByDefaultFeatures COMMAND EngineLabOffByDefaultFeaturesTests)
 
 add_executable(EngineLabEngineDesignTests EngineDesignTests.cpp)
 target_link_libraries(EngineLabEngineDesignTests PRIVATE
