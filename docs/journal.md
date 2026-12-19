@@ -14,6 +14,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Out of the envelope and not an accepted exception: the Big Twin's peak torque, 187.3 N.m at 3,500 against 162.7 J1349 at 2,500 (+15.1 %; +9.9 % at 2,500). Not investigated.
 - Peaks are on the 500 rpm grid and warm-started (K20A's torque peak sits at 3,000, 2JZ's at 2,000): a peak's speed is the grid's, not a refined maximum.
 - `EngineLab.AppLayout` checks the sheet against the catalogue and the sourced points; it fails without the sheet. It does not prove the sheet matches today's physics: `-Check` does, in ~8 min.
+- Without `assets/accuracy-sheet.csv` `AppLayout` fails (exit 1, "is missing"); with it, passes. VS build green; full ctest -j 4: 131/131 in 1,788 s, alone. Not done: `-Check`, the window seen in the running app.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
