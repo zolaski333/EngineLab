@@ -7,6 +7,7 @@
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
+#include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/PassByWindow.hpp>
 #include <enginelab/app/WavRecorder.hpp>
 #include <enginelab/app/EngineViewport.hpp>
@@ -177,6 +178,8 @@ private:
     void showFuelWindow();
     /** Every optional part: nitrous, the active valve, VTEC, launch control. */
     void showEquipmentWindow();
+    /** Every feature a new engine has off, read-only (OffByDefaultFeatures.hpp). */
+    void showOffByDefaultWindow();
     /** A pass-by run: the car, a scripted driver and a trackside microphone. */
     void showPassByWindow();
     void startPassByRun(const PassByRunSettings& settings, bool record);
@@ -342,6 +345,7 @@ private:
     std::unique_ptr<ExhaustDesignerWindow> exhaustDesignerWindow_;
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;
+    std::unique_ptr<OffByDefaultWindow> offByDefaultWindow_;
     std::unique_ptr<PassByWindow> passByWindow_;
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */

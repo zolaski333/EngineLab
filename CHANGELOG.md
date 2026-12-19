@@ -106,6 +106,16 @@ file formats, always with an in-memory migration).
   for a 3.0 target on a heavily boosted six). The engine panel's limits
   read "boost creep" and the status bar says to give the wastegate more flow
   area.
+- **Features off by default, in one window.** *⋯ > Features off by default…*
+  lists, read-only, the 28 features a new engine has off (individual
+  throttles, VTEC, the cam phaser, compressor surge, radial turbine flow,
+  the intercooler, nitrous, the active exhaust valve, the engine brake,
+  afterfire, the wet limiter, cycle variation, tyre grip, the automatic
+  gearbox, six two-stroke options, launch control, the overboost cut,
+  anti-lag, and five settings of the app), each with what it does, where it
+  is turned on and its measured cost, dated from the journal. A test fails
+  when an engine file gains an off-by-default switch the list does not
+  name.
 
 ### Removed
 

@@ -24,6 +24,7 @@ target_sources(EngineLabApp PRIVATE
     src/UnitFormat.cpp include/enginelab/app/UnitFormat.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp
+    src/OffByDefaultWindow.cpp include/enginelab/app/OffByDefaultWindow.hpp
     include/enginelab/app/MainComponent.hpp include/enginelab/app/ActionMap.hpp
     include/enginelab/app/AudioWorkshopWindow.hpp
     include/enginelab/app/EcuTunerWindow.hpp

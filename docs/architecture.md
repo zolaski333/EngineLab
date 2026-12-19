@@ -142,6 +142,17 @@ total area kept) and, on a four-stroke, a compression-release engine brake
 engine state of the last tick (`nitrousBlockers`, `exhaustValveOpening`,
 `vtecHighCylinderMask`, the launch-control limit bit).
 
+`OffByDefaultWindow` (*⋯ > Features off by default…*) lists, read-only, every
+feature a new engine has off: its name, what it does, where in the app it is
+turned on, its measured cost with the journal entry's date, and its switch.
+The list is `enginelab::offByDefaultFeatures`
+(`foundation/OffByDefaultFeatures.hpp`), the one place it is written:
+`EngineLab.OffByDefaultFeatures` fails when an engine file gains a switch that
+is off on a catalogue engine and is neither listed there nor named a design
+choice in the test. ECU switches and app settings are listed by hand; the
+test checks that each ECU one is 0 in every default table. Harness-only flags
+are not features of the app and are not listed.
+
 `PassByWindow` sets a pass-by run and its microphone: Start hands the
 settings to `EngineRuntime::startPassByRun`, where a `PassByDriver`
 (runtime, `PassByRun.hpp`) takes the pedals and the gears on the simulation

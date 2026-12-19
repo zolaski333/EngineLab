@@ -5,11 +5,14 @@
 
 #include <enginelab/app/ActionMap.hpp>
 #include <enginelab/app/DashboardModel.hpp>
+#include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ReadoutStrip.hpp>
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/app/TopBar.hpp>
+#include <enginelab/app/TopMenus.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/foundation/OffByDefaultFeatures.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -280,6 +283,48 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+// More > Features off by default: the menu opens it; every listed feature has
+// one block, none overlapping, each as tall as its wrapped text; at the
+// window's narrowest the text wraps (the table grows) instead of running off
+// its right edge.
+void checkOffByDefaultWindow() {
+    using enginelab::OffByDefaultWindow;
+    const auto more = enginelab::ui::menuEntries(enginelab::ui::TopMenu::more, {});
+    require(std::any_of(more.begin(), more.end(), [](const auto& entry) { return entry.id == "window.offByDefault"; }),
+            "the More menu opens the features off by default");
+    OffByDefaultWindow window;
+    const auto check = [&window](const char* when) {
+        const auto rows = window.rows();
+        const auto& table = window.table();
+        require(rows.size() == enginelab::offByDefaultFeatures.size(),
+                std::string("every off-by-default feature has a block ") + when);
+        for (const auto& feature : enginelab::offByDefaultFeatures) {
+            const auto name = juce::String::fromUTF8(feature.name.data(), static_cast<int>(feature.name.size()));
+            require(std::count_if(rows.begin(), rows.end(), [&name](const auto& row) { return row.name == name; }) == 1,
+                    "one block for " + std::string(feature.name));
+        }
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const auto& bounds = rows[index].bounds;
+            require(table.getLocalBounds().contains(bounds),
+                    rows[index].name.toStdString() + "'s block lies inside the table " + when);
+            require(bounds.getHeight() >= rows[index].textHeight + 4 * 13,
+                    rows[index].name.toStdString() + "'s block holds its four lines of text " + when);
+            if (index > 0)
+                require(rows[index - 1].bounds.getBottom() <= bounds.getY(),
+                        rows[index].name.toStdString() + "'s block does not overlap the one above " + when);
+        }
+        require(table.getWidth() <= window.getWidth(), std::string("the table fits the window's width ") + when);
+        return table.getHeight();
+    };
+    window.setSize(1'000, 720);
+    const auto wideHeight = check("at 1,000 px");
+    snapshot(window.table(), "off-by-default.png");
+    window.setSize(OffByDefaultWindow::minimumWidth, 600);
+    const auto narrowHeight = check("at the narrowest window");
+    require(narrowHeight > wideHeight, "at the narrowest window the text wraps onto more lines");
+    snapshot(window.table(), "off-by-default-narrow.png");
+}
+
 } // namespace
 
 int main() {
@@ -296,7 +341,8 @@ int main() {
     checkTopBar();
     checkTelemetry(catalog);
     checkReadouts(catalog);
-    std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
+    checkOffByDefaultWindow();
+    std::cout << "App layout: theme, key map, top bar, telemetry, readouts and features off by default PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     return 0;
 }

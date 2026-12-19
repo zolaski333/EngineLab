@@ -80,6 +80,7 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
     case TopMenu::more: {
         add("settings.keyBindings", utf8("Key bindings…"));
         add("settings.units", utf8("Units")).subMenu = true;
+        add("window.offByDefault", utf8("Features off by default…"));
         auto& full = add("view.fullScreen", utf8("Full screen"));
         full.shortcut = state.fullScreenKey;
         full.ticked = state.fullScreen;

@@ -246,7 +246,8 @@ deterministic harnesses and sanitizer builds are in
 
 ## Controls
 
-Key bindings can be changed from **Key bindings…** in the `⋯` menu of the top bar; `keybindings.json`
+**Features off by default…**, in the same `⋯` menu, lists every feature a new engine has off, where to turn
+each on and what it is known to cost. Key bindings can be changed from **Key bindings…** in the `⋯` menu of the top bar; `keybindings.json`
 rejects unknown actions, duplicates (a binding without Shift also answers its key
 with Shift held, so `Q` and `Shift+Q` count as one) and reserved shortcuts (Escape,
 Return, F1-F12, Ctrl+S and Ctrl+Shift+S). In a tool window (Fuel, Equipment, Pass-by)
