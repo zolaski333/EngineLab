@@ -51,6 +51,39 @@ inline void synchronisePortWindowTimings(TwoStrokeConfig& ports) noexcept {
     ports.transferPortOpenDegrees = earliest(ports.transferWindows, ports.transferPortOpenDegrees);
 }
 
+/** Moves a port group to open `openDegrees` after top dead centre. Its
+ *  windows, if it has any, move together, each keeping its offset from the
+ *  earliest, and the group's angle is then that earliest window's, as
+ *  validation asks (a scalar angle alone would leave the windows where they
+ *  were, and the engine refused). A power valve is not moved. */
+inline void movePortGroup(std::vector<TwoStrokePortWindow>& windows, double& groupOpenDegrees,
+                          double openDegrees) noexcept {
+    if (windows.empty()) {
+        groupOpenDegrees = openDegrees;
+        return;
+    }
+    auto earliest = windows.front().openDegrees;
+    for (const auto& window : windows) earliest = std::min(earliest, window.openDegrees);
+    const auto shift = openDegrees - earliest;
+    for (auto& window : windows)
+        window.openDegrees = window.openDegrees == earliest ? openDegrees : window.openDegrees + shift;
+    groupOpenDegrees = windows.front().openDegrees;
+    for (const auto& window : windows) groupOpenDegrees = std::min(groupOpenDegrees, window.openDegrees);
+}
+
+/** Gives a port group the total width `widthMm`: its windows, if it has any,
+ *  scaled together (their own width must stay 0), else its own width. */
+inline void resizePortGroup(std::vector<TwoStrokePortWindow>& windows, double& groupWidthMm,
+                            double widthMm) noexcept {
+    if (windows.empty()) {
+        groupWidthMm = widthMm;
+        return;
+    }
+    const auto now = portWindowsWidthMm(windows);
+    if (!(now > 0.0)) return;
+    for (auto& window : windows) window.widthMm *= widthMm / now;
+}
+
 [[nodiscard]] inline bool hasPowerValve(const TwoStrokeConfig& ports) noexcept {
     return ports.powerValveClosedExhaustPortOpenDegrees > ports.exhaustPortOpenDegrees
         && ports.powerValveFullyOpenRpm > ports.powerValveOpeningStartRpm;

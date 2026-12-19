@@ -166,6 +166,10 @@ with the valve shut; 0, none), `two_stroke.power_valve_opening_start_rpm` and
 whether the engine breathes through it or through a crankcase reed
 (`intake: crankcase_reed | cylinder_port`, `intake_port_reed`) is set in a
 JSON or YAML engine file or in the designer.
+Over a base engine whose ports are windows (`exhaust_windows`,
+`transfer_windows`), a port timing moves the group's windows together, each
+keeping its offset from the earliest, and a width scales them in proportion,
+as the app's port editor does; no scalar width is written beside them.
 The final validation applies the two-stroke rules (petrol, one cylinder per
 intake path).
 

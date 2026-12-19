@@ -2484,25 +2484,20 @@ void EngineViewport::updateInspector() {
                     if (values.size() < (cylinderPort ? 5U : 3U)) return std::string("The ports changed meanwhile.");
                     auto error = ports(edited, values);
                     // Windows: the timing moves them all, the width scales
-                    // them (a scalar width beside windows is refused).
+                    // them (a scalar width beside windows is refused); the
+                    // same helpers serve engine scripts.
                     if (error.empty()) {
                         auto& edits = edited.twoStroke;
-                        const auto follow = [](std::vector<TwoStrokePortWindow>& windows, double openDegrees) {
-                            if (windows.empty()) return;
-                            auto earliest = windows.front().openDegrees;
-                            for (const auto& window : windows) earliest = std::min(earliest, window.openDegrees);
-                            for (auto& window : windows) window.openDegrees += openDegrees - earliest;
-                        };
-                        follow(edits.exhaustWindows, edits.exhaustPortOpenDegrees);
-                        follow(edits.transferWindows, edits.transferPortOpenDegrees);
-                    }
-                    auto& groupWindows = intake ? edited.twoStroke.transferWindows : edited.twoStroke.exhaustWindows;
-                    if (error.empty() && !groupWindows.empty() && values[2] != widthNow && widthNow > 0.0) {
-                        for (auto& window : groupWindows) window.widthMm *= values[2] / widthNow;
+                        movePortGroup(edits.exhaustWindows, edits.exhaustPortOpenDegrees, edits.exhaustPortOpenDegrees);
+                        movePortGroup(edits.transferWindows, edits.transferPortOpenDegrees,
+                                      edits.transferPortOpenDegrees);
                     }
                     // Unchanged, a width derived from the bore stays derived.
-                    if (error.empty() && groupWindows.empty() && values[2] != widthNow)
-                        (intake ? edited.twoStroke.transferPortWidthMm : edited.twoStroke.exhaustPortWidthMm) = values[2];
+                    if (error.empty() && values[2] != widthNow) {
+                        auto& group = edited.twoStroke;
+                        if (intake) resizePortGroup(group.transferWindows, group.transferPortWidthMm, values[2]);
+                        else resizePortGroup(group.exhaustWindows, group.exhaustPortWidthMm, values[2]);
+                    }
                     if (error.empty() && cylinderPort) {
                         edited.twoStroke.intakePortOpenDegreesBtdc = values[3];
                         if (values[4] != intakeWidthNow) edited.twoStroke.intakePortWidthMm = values[4];
