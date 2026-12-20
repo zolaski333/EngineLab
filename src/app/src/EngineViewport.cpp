@@ -2368,6 +2368,8 @@ void EngineViewport::updateInspector() {
                 add("Width", millimetres(model_.units, intake ? transferPortWidthMm(ports, *cylinder)
                                                               : exhaustPortWidthMm(ports, *cylinder))
                                  + (derived ? " (from the bore)" : ""));
+                const auto radius = portGroupCornerRadiusMm(intake ? ports.transferWindows : ports.exhaustWindows);
+                if (radius > 0.0) add("Corner radius", millimetres(model_.units, radius));
                 // The round hole of the window's full area, the size the
                 // 3-D view draws the port and its pipe is compared with.
                 if (!intake)
@@ -2436,6 +2438,13 @@ void EngineViewport::updateInspector() {
                                   "bore, or 0 for a perfectly mixed cylinder. None of the three is measured on a "
                                   "real engine here.";
                 }
+                // Rounded corners, every window of the group (the exact
+                // uncovered area is in TwoStrokePorts.hpp).
+                const auto radiusNow = portGroupCornerRadiusMm(
+                    intake ? config.twoStroke.transferWindows : config.twoStroke.exhaustWindows);
+                edit->length("Corner radius", radiusNow, 1.0, 0.5, 0.0, 50.0);
+                edit->note += " Corner radius: every window's top and bottom corners, which the piston uncovers "
+                              "more slowly than a square edge; 0 is a square port.";
                 if (!intake && meshCellMm && *meshCellMm > 0.0)
                     edit->note += " The real-time exhaust mesh reads a two-stroke's power low: 18-27 % under a "
                                   "converged mesh on the catalogue, about 45 % on a kart's 21 mm tail of two cells. "
@@ -2470,30 +2479,25 @@ void EngineViewport::updateInspector() {
                     };
                     partChoiceSelects_ = fitted ? render::PartRole::exhaustValve : render::PartRole::powerValve;
                 }
-                partEditor_ = [ports = portTimingEditor(), intake, widthNow, cylinderPort, intakeWidthNow](
+                partEditor_ = [ports = portTimingEditor(), intake, widthNow, cylinderPort, intakeWidthNow, radiusNow](
                                   EngineConfig& edited, const std::vector<double>& values) {
                     if (values.size() < (cylinderPort ? 5U : 3U)) return std::string("The ports changed meanwhile.");
                     auto error = ports(edited, values);
                     // Windows: the timing moves them all, the width scales
-                    // them (a scalar width beside windows is refused).
+                    // them (a scalar width beside windows is refused); the
+                    // same helpers serve engine scripts.
                     if (error.empty()) {
                         auto& edits = edited.twoStroke;
-                        const auto follow = [](std::vector<TwoStrokePortWindow>& windows, double openDegrees) {
-                            if (windows.empty()) return;
-                            auto earliest = windows.front().openDegrees;
-                            for (const auto& window : windows) earliest = std::min(earliest, window.openDegrees);
-                            for (auto& window : windows) window.openDegrees += openDegrees - earliest;
-                        };
-                        follow(edits.exhaustWindows, edits.exhaustPortOpenDegrees);
-                        follow(edits.transferWindows, edits.transferPortOpenDegrees);
-                    }
-                    auto& groupWindows = intake ? edited.twoStroke.transferWindows : edited.twoStroke.exhaustWindows;
-                    if (error.empty() && !groupWindows.empty() && values[2] != widthNow && widthNow > 0.0) {
-                        for (auto& window : groupWindows) window.widthMm *= values[2] / widthNow;
+                        movePortGroup(edits.exhaustWindows, edits.exhaustPortOpenDegrees, edits.exhaustPortOpenDegrees);
+                        movePortGroup(edits.transferWindows, edits.transferPortOpenDegrees,
+                                      edits.transferPortOpenDegrees);
                     }
                     // Unchanged, a width derived from the bore stays derived.
-                    if (error.empty() && groupWindows.empty() && values[2] != widthNow)
-                        (intake ? edited.twoStroke.transferPortWidthMm : edited.twoStroke.exhaustPortWidthMm) = values[2];
+                    if (error.empty() && values[2] != widthNow) {
+                        auto& group = edited.twoStroke;
+                        if (intake) resizePortGroup(group.transferWindows, group.transferPortWidthMm, values[2]);
+                        else resizePortGroup(group.exhaustWindows, group.exhaustPortWidthMm, values[2]);
+                    }
                     if (error.empty() && cylinderPort) {
                         edited.twoStroke.intakePortOpenDegreesBtdc = values[3];
                         if (values[4] != intakeWidthNow) edited.twoStroke.intakePortWidthMm = values[4];
@@ -2503,6 +2507,23 @@ void EngineViewport::updateInspector() {
                         edited.twoStroke.portDischargeCoefficient = values[scavenging];
                         edited.twoStroke.crankcaseCompressionRatio = values[scavenging + 1U];
                         edited.twoStroke.scavengeLoopLengthRatio = values[scavenging + 2U];
+                    }
+                    // The corner radius, last: changed, it rounds every
+                    // window of the group (a plain port becomes one window
+                    // first); unchanged, nothing is converted.
+                    const auto radius = intake ? scavenging + 3U : std::size_t { 3 };
+                    if (error.empty() && values.size() > radius && values[radius] != radiusNow
+                            && !edited.cylinders.empty()) {
+                        auto& group = edited.twoStroke;
+                        const auto& cylinder = edited.cylinders.front();
+                        if (intake)
+                            setPortGroupCornerRadius(group.transferWindows, group.transferPortWidthMm,
+                                group.transferPortOpenDegrees, transferPortWidthMm(group, cylinder), false,
+                                values[radius]);
+                        else
+                            setPortGroupCornerRadius(group.exhaustWindows, group.exhaustPortWidthMm,
+                                group.exhaustPortOpenDegrees, exhaustPortWidthMm(group, cylinder),
+                                hasPowerValve(group), values[radius]);
                     }
                     return error;
                 };

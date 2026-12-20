@@ -200,6 +200,12 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   fill and the cycle's events read it). Assumptions: every window's bottom
   is at bottom dead centre; no bridge flow interaction (Fleck et al. measured
   two adjacent transfers together, not modelled); no jet direction (phase 5).
+  Where they are set: window by window in the file; a group's corner radius
+  in New engine (`port_corner_radius_mm`), the app's port inspector and
+  engine scripts, which make a plain port one window first. The inspector's
+  and a script's timing and width move and scale a group's windows
+  (`movePortGroup`, `resizePortGroup`). The 3-D view still draws each group
+  as one square-cornered window at its earliest angle.
 - **Port discharge maps** (optional, per window): Cd against the area ratio
   (open over fully open) and the static pressure ratio, one table each way,
   bilinear and held at the edges. The pressure ratio is the last exchange's
@@ -224,8 +230,13 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   `EngineLab.TwoStrokePortWindows`). With ducts, the intake path's runner
   length and diameter no longer reach the physics. Not modelled: the ducts'
   bends and their curvature loss, flow between ducts, a duct's own wall heat
-  beyond the runner's law; the flow samples for audio and telemetry read the
-  first duct only.
+  beyond the runner's law. The audio sample and the telemetry see the ducts
+  as one transfer port: the flow and conductance are every duct's sum, and
+  the port's pressure, density and speed of sound every duct's port cell
+  weighted by its windows' open area (equally while all are shut). The
+  physics' own runner state (a window's discharge map without a duct
+  pressure yet, the Helmholtz telemetry, the column velocity) stays the
+  first duct's.
 - **Crankcase pumping**: each cylinder has its own intake path (validation
   enforces one cylinder per path). That path's plenum is the crankcase: its
   volume follows the piston's underside every substep, adiabatically, between

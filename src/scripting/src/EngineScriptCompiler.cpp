@@ -1,5 +1,7 @@
 #include <enginelab/scripting/EngineScriptCompiler.hpp>
 
+#include <enginelab/foundation/TwoStrokePorts.hpp>
+
 #include <enginelab/serialization/EngineFileVersion.hpp>
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
@@ -313,6 +315,11 @@ struct CompilationContext {
     std::map<std::string, Quantity, std::less<>> variables;
     std::vector<std::filesystem::path> includeStack;
     std::filesystem::path rootSource;
+    /** A two-stroke port group's corner radius, applied once the script has
+     *  run (`finishCompilation`), so a later bore, width or timing reaches
+     *  the window it makes of a plain port. */
+    std::optional<double> exhaustPortCornerRadiusMm;
+    std::optional<double> transferPortCornerRadiusMm;
 
     void parseText(std::string_view text, const std::filesystem::path& sourceName,
                    const std::filesystem::path& sourceDirectory);
@@ -471,10 +478,16 @@ const GlobalNumericProperty* findGlobalNumericProperty(std::string_view path) no
         { "forced_induction.compressor_efficiency", Dimension::dimensionless, [](auto& c, double v) { c.forcedInduction.compressorEfficiency = v; } },
         { "forced_induction.charge_temperature_rise_c", Dimension::temperature, [](auto& c, double v) { c.forcedInduction.chargeTemperatureRiseC = v; } },
         { "forced_induction.intercooler_effectiveness", Dimension::dimensionless, [](auto& c, double v) { c.forcedInduction.intercoolerEffectiveness = v; } },
-        { "two_stroke.exhaust_port_open_deg", Dimension::angle, [](auto& c, double v) { c.twoStroke.exhaustPortOpenDegrees = v; } },
-        { "two_stroke.transfer_port_open_deg", Dimension::angle, [](auto& c, double v) { c.twoStroke.transferPortOpenDegrees = v; } },
-        { "two_stroke.exhaust_port_width_mm", Dimension::length, [](auto& c, double v) { c.twoStroke.exhaustPortWidthMm = v; } },
-        { "two_stroke.transfer_port_width_mm", Dimension::length, [](auto& c, double v) { c.twoStroke.transferPortWidthMm = v; } },
+        // A base engine's port windows move and scale with the group, as the
+        // app's port editor does: a scalar beside them would be refused.
+        { "two_stroke.exhaust_port_open_deg", Dimension::angle, [](auto& c, double v) {
+              movePortGroup(c.twoStroke.exhaustWindows, c.twoStroke.exhaustPortOpenDegrees, v); } },
+        { "two_stroke.transfer_port_open_deg", Dimension::angle, [](auto& c, double v) {
+              movePortGroup(c.twoStroke.transferWindows, c.twoStroke.transferPortOpenDegrees, v); } },
+        { "two_stroke.exhaust_port_width_mm", Dimension::length, [](auto& c, double v) {
+              resizePortGroup(c.twoStroke.exhaustWindows, c.twoStroke.exhaustPortWidthMm, v); } },
+        { "two_stroke.transfer_port_width_mm", Dimension::length, [](auto& c, double v) {
+              resizePortGroup(c.twoStroke.transferWindows, c.twoStroke.transferPortWidthMm, v); } },
         { "two_stroke.port_discharge_coefficient", Dimension::dimensionless, [](auto& c, double v) { c.twoStroke.portDischargeCoefficient = v; } },
         { "two_stroke.crankcase_compression_ratio", Dimension::dimensionless, [](auto& c, double v) { c.twoStroke.crankcaseCompressionRatio = v; } },
         { "two_stroke.scavenge_loop_length_ratio", Dimension::dimensionless, [](auto& c, double v) { c.twoStroke.scavengeLoopLengthRatio = v; } },
@@ -773,6 +786,18 @@ private:
         }
         if (path == "forced_induction.enabled") {
             if (const auto value = parseBoolean()) context_.config.forcedInduction.enabled = *value;
+            return;
+        }
+        if (path == "two_stroke.exhaust_port_corner_radius_mm" || path == "two_stroke.transfer_port_corner_radius_mm") {
+            const auto value = parseExpression();
+            if (value && validateNumeric(*value, Dimension::length, false, location)) {
+                if (value->value < 0.0) {
+                    addDiagnostic(context_.diagnostics, "ES243", "A port corner radius is 0 or more.", location);
+                    return;
+                }
+                (path == "two_stroke.exhaust_port_corner_radius_mm" ? context_.exhaustPortCornerRadiusMm
+                                                                     : context_.transferPortCornerRadiusMm) = value->value;
+            }
             return;
         }
         if (path == "ignition.limiter_keeps_fuel") {
@@ -1215,6 +1240,18 @@ EngineScriptCompileResult finishCompilation(CompilationContext context) {
                       return left.rpm < right.rpm;
                   });
         normaliseEngineConfig(context.config);
+        auto& ports = context.config.twoStroke;
+        if ((context.exhaustPortCornerRadiusMm || context.transferPortCornerRadiusMm)
+                && !context.config.cylinders.empty()) {
+            const auto& cylinder = context.config.cylinders.front();
+            if (context.exhaustPortCornerRadiusMm)
+                setPortGroupCornerRadius(ports.exhaustWindows, ports.exhaustPortWidthMm, ports.exhaustPortOpenDegrees,
+                    exhaustPortWidthMm(ports, cylinder), hasPowerValve(ports), *context.exhaustPortCornerRadiusMm);
+            if (context.transferPortCornerRadiusMm)
+                setPortGroupCornerRadius(ports.transferWindows, ports.transferPortWidthMm,
+                    ports.transferPortOpenDegrees, transferPortWidthMm(ports, cylinder), false,
+                    *context.transferPortCornerRadiusMm);
+        }
         if (const auto validationError = validateEngineConfig(context.config)) {
             addDiagnostic(context.diagnostics, "ES400", "Final engine validation failed: " + *validationError,
                           { context.rootSource, 1, 1 });

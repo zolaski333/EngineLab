@@ -235,6 +235,42 @@ void addExhaustBackflowToResidualZone(ScavengeResidualZone& zone,
     return cylinderId + static_cast<std::uint32_t>(duct) * 10'000U;
 }
 
+/** A two-stroke's transfer ducts as one port, for the audio sample and the
+ *  telemetry only: each duct's port cell weighted by its windows' open area
+ *  (what each one passes into the cylinder), or equally while every window
+ *  is shut. Ducts not yet exchanged (no pressure) are left out; none:
+ *  nothing, the first duct's state stands. */
+struct TransferDuctPortMean final {
+    double pressureKpa { 0.0 };
+    double densityKgPerM3 { 0.0 };
+    double speedOfSoundMps { 0.0 };
+};
+[[nodiscard]] std::optional<TransferDuctPortMean> transferDuctPortMean(std::size_t count,
+    const std::array<double, maximumTwoStrokeTransferDucts>& areaM2,
+    const std::array<double, maximumTwoStrokeTransferDucts>& pressureKpa,
+    const std::array<double, maximumTwoStrokeTransferDucts>& densityKgPerM3,
+    const std::array<double, maximumTwoStrokeTransferDucts>& speedOfSoundMps) noexcept {
+    count = std::min(count, maximumTwoStrokeTransferDucts);
+    auto openM2 = 0.0;
+    for (std::size_t duct = 0; duct < count; ++duct)
+        if (pressureKpa[duct] > 0.0) openM2 += std::max(0.0, areaM2[duct]);
+    TransferDuctPortMean mean;
+    auto weights = 0.0;
+    for (std::size_t duct = 0; duct < count; ++duct) {
+        if (!(pressureKpa[duct] > 0.0)) continue;
+        const auto weight = openM2 > 0.0 ? std::max(0.0, areaM2[duct]) : 1.0;
+        mean.pressureKpa += weight * pressureKpa[duct];
+        mean.densityKgPerM3 += weight * densityKgPerM3[duct];
+        mean.speedOfSoundMps += weight * speedOfSoundMps[duct];
+        weights += weight;
+    }
+    if (!(weights > 0.0)) return std::nullopt;
+    mean.pressureKpa /= weights;
+    mean.densityKgPerM3 /= weights;
+    mean.speedOfSoundMps /= weights;
+    return mean;
+}
+
 void accumulateInventoryDelta(GasInventoryDelta& sum, const GasInventoryDelta& delta) noexcept {
     sum.mixture.oxygenMoles += delta.mixture.oxygenMoles;
     sum.mixture.inertMoles += delta.mixture.inertMoles;
@@ -5537,7 +5573,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 config_.ambientTemperatureC + combustion.heatOutput * 175.0
                     + resolvedPulse * 95.0,
                 subDt, 0.22);
-            contribution.intakeRunnerPressure += intakeRunnerPressureKpa_[cylinderIndex];
+            // With its own transfer ducts, every duct's port by its open area
+            // (telemetry only; the physics keeps the first duct's).
+            const auto ductPort = twoStroke && transferDuctCount_[cylinderIndex] > 1
+                ? transferDuctPortMean(transferDuctCount_[cylinderIndex], transferDuctValveAreaM2[cylinderIndex],
+                    transferDuctPortKpa_[cylinderIndex], transferDuctPortDensityKgPerM3_[cylinderIndex],
+                    transferDuctPortSpeedOfSoundMps_[cylinderIndex])
+                : std::nullopt;
+            contribution.intakeRunnerPressure += ductPort ? ductPort->pressureKpa
+                                                          : intakeRunnerPressureKpa_[cylinderIndex];
             const auto breathingQuality = std::clamp(intakeFlowMgPerCycle_[cylinderIndex]
                 / std::max(1.0, combustion.airMassMgPerCycle / static_cast<double>(config_.cylinders.size())),
                 0.45, 1.35);
@@ -6009,6 +6053,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         recordIntakeCylinderExchange(index, boundary, exchanges[duct],
                             network.mixtureModel(), firstHalf, openIntakeValve, advance.completed);
                         transferDuctPortKpa_[index][duct] = exchanges[duct].networkPressurePa * 0.001;
+                        transferDuctPortDensityKgPerM3_[index][duct] = exchanges[duct].networkDensityKgPerM3;
+                        transferDuctPortSpeedOfSoundMps_[index][duct] = exchanges[duct].networkSpeedOfSoundMps;
                     }
                     GasInventoryDelta plenumDelta {};
                     for (const auto& mouth : network.outletSamples())
@@ -6191,6 +6237,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                                     network.mixtureModel(), firstHalf,
                                     ductWholeBoundary.effectiveValveAreaM2 > 0.0, advance.completed);
                                 transferDuctPortKpa_[index][duct] = exchanges[port + duct].networkPressurePa * 0.001;
+                                transferDuctPortDensityKgPerM3_[index][duct] =
+                                    exchanges[port + duct].networkDensityKgPerM3;
+                                transferDuctPortSpeedOfSoundMps_[index][duct] =
+                                    exchanges[port + duct].networkSpeedOfSoundMps;
                             }
                             if (intakePhaseFailed[index] != 0) pathResolutionLimited[path] = 1;
                             continue;
@@ -6482,6 +6532,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         // first duct's port state, every duct's gas.
                         const auto duct = port - intakeRunnerPortIndex_[index];
                         transferDuctPortKpa_[index][duct] = exchanges[port].networkPressurePa * 0.001;
+                        transferDuctPortDensityKgPerM3_[index][duct] = exchanges[port].networkDensityKgPerM3;
+                        transferDuctPortSpeedOfSoundMps_[index][duct] = exchanges[port].networkSpeedOfSoundMps;
                         auto& pending = intakeForwardPendingExchange_[index];
                         if (duct == 0) {
                             pending = exchanges[port];
@@ -8098,12 +8150,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // the intake network advances earlier in this substep.
                 pressureSample.intakeMassFlowKgPerSecond[lane] = static_cast<float>(
                     instantaneousIntakeTransferredMassKg[index] / subDt);
+                // A two-stroke's own transfer ducts: every duct's port by its
+                // open area, as the flow and conductance above sum them all.
+                const auto ductPort = transferDuctCount_[index] > 1
+                    ? transferDuctPortMean(transferDuctCount_[index], transferDuctValveAreaM2[index],
+                        transferDuctPortKpa_[index], transferDuctPortDensityKgPerM3_[index],
+                        transferDuctPortSpeedOfSoundMps_[index])
+                    : std::nullopt;
                 pressureSample.intakeRunnerPressureKpa[lane] = static_cast<float>(
-                    intakeRunnerPressureKpa_[index]);
+                    ductPort ? ductPort->pressureKpa : intakeRunnerPressureKpa_[index]);
                 pressureSample.intakeRunnerDensityKgPerM3[lane] = static_cast<float>(
-                    intakePortDensityKgPerM3_[index]);
+                    ductPort ? ductPort->densityKgPerM3 : intakePortDensityKgPerM3_[index]);
                 pressureSample.intakeRunnerSpeedOfSoundMps[lane] = static_cast<float>(
-                    intakePortSpeedOfSoundMps_[index]);
+                    ductPort ? ductPort->speedOfSoundMps : intakePortSpeedOfSoundMps_[index]);
                 pressureSample.intakeValveConductanceAreaM2[lane] = static_cast<float>(
                     intakeValveAreaM2[index] * intakeValveDischargeCoefficient[index]);
                 pressureSample.intakePathIndex[lane] =
@@ -8726,6 +8785,8 @@ void EngineSimulator::reset() noexcept {
     intakeValveConductanceTimeIntegralM2S_.fill(0.0);
     transferDuctConductanceTimeIntegralM2S_.fill({});
     transferDuctPortKpa_ = {};
+    transferDuctPortDensityKgPerM3_ = {};
+    transferDuctPortSpeedOfSoundMps_ = {};
     intakeCouplingDurationSeconds_ = 0.0;
     intakeSchedulingPhaseSeconds_ = 0.0;
     intakeForwardPendingExchange_.fill({});

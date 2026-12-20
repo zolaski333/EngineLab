@@ -134,6 +134,13 @@ file formats, always with an in-memory migration).
   (the turbo inspector's "Radial turbine flow") passes the turbine's gas
   through a nozzle ring and a rotor in series (Watson & Janota): the same
   flow once choked, up to 12 % less at low pressure ratios. Off by default.
+- **A two-stroke's port corners, in the app and in scripts.** The exhaust
+  and transfer ports' inspector has a "Corner radius" (and lists it when
+  set), and engine scripts take `two_stroke.exhaust_port_corner_radius_mm`
+  and `two_stroke.transfer_port_corner_radius_mm`. A rounded corner opens
+  the port more slowly than a square one; it was only in engine files and
+  in New engine. A plain port becomes one window to take it; left at 0,
+  nothing changes.
 - **Boost creep is named.** A wastegate too small for its exhaust flow lets
   the boost run past its target while wide open (a 900 mm2 gate held 4.5
   for a 3.0 target on a heavily boosted six). The engine panel's limits
@@ -195,6 +202,15 @@ file formats, always with an in-memory migration).
   so the other bank's pipe bypassed it and a second turbocharger never
   turned (a designed twin-turbo V8 held 1.16 at full load, 1.96 now); with
   an X it applied the turbine at the tailpipes instead.
+- **An engine script's port timing and width work on a two-stroke with
+  port windows.** Over a base engine whose ports are windows, the script
+  wrote a scalar the windows masked and the engine was refused; the
+  windows now move and scale with the group, as in the app's port editor.
+
+- **A two-stroke with transfer ducts of its own sounds and reads all of
+  them.** The intake sound and the intake runner's pressure took the
+  first duct's port alone; they now weigh every duct by its open area.
+  Engines without ducts (every built-in one) are unchanged.
 
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.

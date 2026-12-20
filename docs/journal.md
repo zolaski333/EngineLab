@@ -72,6 +72,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Test engines, `--free-run`: V12 1.81-1.83; V16 two-stroke 0.586-0.590 at 5,000 rpm (not real time).
 - App: the V16's 3-D scene builds in 12.6 s on the message thread (pre-existing, `relaxRoutes`), which tripped the OpenGL fallback: fixed, the capture shows 3-D. The V16 at shut throttle misfires 75-85 % after catching; ui-bench releases the starter at 500 rpm, before it catches. Not fixed.
 - VS build green (/m:1); full ctest -j 4: 132/132 in 1,739 s, alone, no rerun. Not merged, not pushed; not heard in the app.
+## 2026-12-19 — Two-stroke loose ends: script port timing, corner radii, transfer ducts (S27b)
+
+- Script timing/width on a two-stroke with port windows: confirmed broken (ES400, the group angle no longer matched its windows). Fixed: `*_port_open_deg` moves every window, `*_width_mm` scales them (same helpers as the app's inspector).
+- Corner radii: already modelled (exact rounded area, phase 4), only not editable. Added: the inspector's "Corner radius" and `two_stroke.*_port_corner_radius_mm`. The 3-D view still draws square windows.
+- Transfer ducts (`transfer_duct_count` > 1): flow and conductance were summed; the medium the audio and telemetry read was duct 0's. Now the open-area-weighted mean; the physics unchanged. Two-duct RD350: sweep CSV identical; clips: idle identical, rev 250 Hz -0.39 dB (`EngineLab-essais/s27b/ab-conduits-transfert`, not listened to).
+- Off = catalogue byte-identical to 2347d73: RD350, the X30 karting single, Blair's 125 racer and TS125 expansion sweeps, six designed two-strokes (H1, RS125, road 125 included), K20A, every AudioRenderHarness WAV and its report but the wall-clock callback lines.
+- Real time (`--free-run`, interleaved, min of rounds 1-4): K20A control 1.593 -> 1.614, RD350 2.229 -> 2.265, X30 2.440 -> 2.407, two-duct RD350 1.910 -> 1.917.
+- The three new tests fail without their change (ES400, ES225, "0 published apart from the first duct's port") and pass with it. Not seen in the app; the intermediate commits not built one by one.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
