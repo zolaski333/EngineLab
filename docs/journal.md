@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The ECU tuner as a calibration tool (S21)
+
+- Built (7 commits on 2347d73): keyboard and clipboard, set to / add / scale, CSV, editable axes (re-interpolate by default, or keep the values), the operating-point trace, comparison with the original or a file, 2-D curve and 3-D surface views. Edits publish through the same `publishEdit` path as before.
+- Untouched physics: `DynoSweepHarness --step 1000` (K20A, 2JZ) CSV and stderr, and `AudioRenderHarness --catalogue-filter` (K20A, 2JZ) WAVs and reports, byte-identical to 2347d73 (base rebuilt, CalibrationEditing.cpp recompiled).
+- Each commit built and passed `EngineLab.CalibrationEditing` and `EngineLab.EcuTuner` alone. "Fails without it" holds at compile level only (each test calls its commit's new API); no behaviour was reverted under a test.
+- Screens checked on offscreen captures (`ENGINELAB_SNAPSHOT_DIR`), not in the running app; no keyboard or clipboard on a real desktop.
+- VS build green; full ctest -j 4: 132/132 in 2,062 s, alone.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
