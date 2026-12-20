@@ -338,6 +338,49 @@ void checkAxes(const enginelab::EngineConfig& config) {
     snapshot(tuner, "ecu-tuner-axes.png");
 }
 
+[[nodiscard]] juce::TextEditor& cell(juce::Component& tuner, std::size_t index) {
+    std::vector<juce::TextEditor*> cells;
+    for (auto* component : tuner.getChildren())
+        if (auto* editor = dynamic_cast<juce::TextEditor*>(component); editor != nullptr && editor->getName() != "amount")
+            cells.push_back(editor);
+    require(index < cells.size(), "the grid has the cell");
+    return *cells[index];
+}
+
+void checkTrace(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    const auto& xs = table.xAxis.breakpoints;
+    const auto& ys = table.yAxis.breakpoints;
+    const auto columns = xs.size();
+    require(tuner.traceShown() && tuner.traceLength() == 0 && !tuner.tracePosition(), "no trace before the engine runs");
+
+    // On a breakpoint the dot is on its cell's centre.
+    tuner.setOperatingPoint(xs[2], ys[1]);
+    const auto onCell = tuner.tracePosition();
+    const auto centre = cell(tuner, columns + 2).getBounds().toFloat().getCentre();
+    require(onCell && onCell->getDistanceFrom(centre) < 2.5F, "on a breakpoint the dot is on its cell");
+    // Halfway between two speeds, halfway between their cells.
+    tuner.setOperatingPoint((xs[2] + xs[3]) / 2.0, ys[1]);
+    const auto between = tuner.tracePosition();
+    const auto next = cell(tuner, columns + 3).getBounds().toFloat().getCentre();
+    require(between && std::abs(between->x - (centre.x + next.x) / 2.0F) < 2.5F && std::abs(between->y - centre.y) < 2.5F,
+            "between two speeds the dot is between their cells, where the ECU reads the map");
+    require(tuner.traceLength() == 2, "each move is kept");
+    snapshot(tuner, "ecu-tuner-trace.png");
+    for (int step = 0; step < 200; ++step)
+        tuner.setOperatingPoint(xs.front() + (xs.back() - xs.front()) * step / 200.0, ys[step % ys.size()]);
+    require(tuner.traceLength() == 90, "the trace holds the last 90 moves");
+    tuner.setOperatingPoint(xs.back() * 3.0, ys.back() * 3.0);
+    require(tuner.tracePosition() && tuner.gridArea().toFloat().contains(*tuner.tracePosition()),
+            "past the map's ends the dot stays on its edge, as the ECU reads it clamped");
+    button(tuner, "Trace on").onClick();
+    require(!tuner.traceShown() && !tuner.tracePosition(), "Trace off hides it");
+    button(tuner, "Trace off").onClick();
+    require(tuner.tracePosition().has_value(), "and Trace on shows it again");
+}
+
 } // namespace
 
 int main() {
@@ -350,6 +393,7 @@ int main() {
     checkSetTo(ls3->config);
     checkCsv(ls3->config);
     checkAxes(ls3->config);
+    checkTrace(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

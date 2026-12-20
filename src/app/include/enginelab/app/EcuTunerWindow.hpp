@@ -8,9 +8,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace enginelab {
@@ -104,6 +107,15 @@ public:
     bool commitBreakpoint(bool yAxis, std::size_t index, const juce::String& text);
     void setAxisEditKeepsValues(bool keep);
     [[nodiscard]] bool axisEditKeepsValues() const noexcept { return axisEditKeepsValues_; }
+    /** The operating point's trace on the map: shown or not, how many
+     *  points it holds (the last 90 moves), and where the latest is drawn
+     *  (nothing on a page whose axes are not speed and load). */
+    void setTraceShown(bool shown);
+    [[nodiscard]] bool traceShown() const noexcept { return traceShown_; }
+    [[nodiscard]] std::size_t traceLength() const noexcept { return trace_.size(); }
+    [[nodiscard]] std::optional<juce::Point<float>> tracePosition() const;
+    /** The grid's area on screen (empty on a page of single values). */
+    [[nodiscard]] juce::Rectangle<int> gridArea() const noexcept { return gridArea_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -151,6 +163,7 @@ private:
     void chooseCalibrationToSave();
     void showCsvMenu();
     void updateAxisModeButton();
+    [[nodiscard]] std::optional<juce::Point<float>> traceAt(double rpm, double load) const;
     void chooseCsvToImport();
     void chooseCsvToExport();
     void showIssues(const calibration::PublishResult&, const juce::String& title);
@@ -209,6 +222,12 @@ private:
     juce::TextButton refreshButton_ { "Reload" };
     juce::TextButton csvButton_ { "CSV" };
     juce::TextButton axisModeButton_;
+    juce::TextButton traceButton_;
+    static constexpr std::size_t traceCapacity = 90;
+    /** The operating point's last moves, (rpm, normalised load), oldest first. */
+    std::deque<std::pair<double, double>> trace_;
+    bool traceShown_ { true };
+    juce::Rectangle<int> gridArea_;
     bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };

@@ -3,6 +3,7 @@
 #include <enginelab/calibration/CalibrationTypes.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -123,5 +124,18 @@ enum class AxisEdit {
  *  why when it was refused (empty when the value was already there). */
 bool setBreakpoint(CalibrationEntry& entry, AxisSide side, std::size_t index, double value, AxisEdit mode,
                    std::string& error);
+
+/** Where an operating point falls on an entry's grid, in cells: column 2.3
+ *  is 30 % of the way from column 2's breakpoint to column 3's, clamped at
+ *  the ends as the ECU reads the map. */
+struct GridPoint final {
+    double column { 0.0 };
+    double row { 0.0 };
+};
+
+/** The engine's speed and load on `entry`'s grid: a table on engine speed
+ *  and normalised load, or a curve on either. Nothing for another axis (a
+ *  coolant temperature, a time) or a single value. */
+[[nodiscard]] std::optional<GridPoint> operatingCell(const CalibrationEntry& entry, double rpm, double normalizedLoad);
 
 } // namespace enginelab::calibration

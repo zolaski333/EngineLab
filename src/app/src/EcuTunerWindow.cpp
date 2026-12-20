@@ -78,6 +78,10 @@ EcuTunerComponent::EcuTunerComponent(
                                "read at the new breakpoints, so the engine runs as before at every breakpoint. Keep "
                                "values: the cells keep their numbers and now stand at the new speed or load.");
     updateAxisModeButton();
+    traceButton_.setTooltip("The engine's operating point on the map: where the ECU reads it now (the dot) and its "
+                            "last moves (the fading line).");
+    traceButton_.onClick = [this] { setTraceShown(!traceShown_); };
+    setTraceShown(true);
     csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
                           "and values).");
     showWarning = [this](const juce::String& title, const juce::String& message) {
@@ -122,11 +126,11 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 21> components {
+    const std::array<juce::Component*, 22> components {
         &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
         &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
-        &redoButton_, &selectionLabel_, &axisModeButton_
+        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
@@ -157,6 +161,8 @@ void EcuTunerComponent::setOperatingPoint(double rpm, double normalizedLoad) {
     if (std::abs(nextRpm - operatingRpm_) < 1.0 && std::abs(nextLoad - operatingLoad_) < 0.002) return;
     operatingRpm_ = nextRpm;
     operatingLoad_ = nextLoad;
+    trace_.emplace_back(nextRpm, nextLoad);
+    while (trace_.size() > traceCapacity) trace_.pop_front();
     updateActiveCellHighlight();
     repaint();
 }
@@ -993,11 +999,53 @@ bool EcuTunerComponent::pasteText(const juce::String& text) {
     return true;
 }
 
+std::optional<juce::Point<float>> EcuTunerComponent::traceAt(double rpm, double load) const {
+    if (gridArea_.isEmpty() || xCount_ == 0 || yCount_ == 0) return std::nullopt;
+    const auto* entry = draft_.find(selectedCalibrationId().toStdString());
+    if (entry == nullptr) return std::nullopt;
+    const auto cell = calibration::operatingCell(*entry, rpm, load);
+    if (!cell) return std::nullopt;
+    const auto width = static_cast<double>(gridArea_.getWidth()) / static_cast<double>(xCount_);
+    const auto height = static_cast<double>(gridArea_.getHeight()) / static_cast<double>(yCount_);
+    return juce::Point<float>(static_cast<float>(gridArea_.getX() + (cell->column + 0.5) * width),
+                              static_cast<float>(gridArea_.getY() + (cell->row + 0.5) * height));
+}
+
+std::optional<juce::Point<float>> EcuTunerComponent::tracePosition() const {
+    if (!traceShown_ || trace_.empty()) return std::nullopt;
+    return traceAt(trace_.back().first, trace_.back().second);
+}
+
+void EcuTunerComponent::setTraceShown(bool shown) {
+    traceShown_ = shown;
+    traceButton_.setButtonText(shown ? "Trace on" : "Trace off");
+    repaint();
+}
+
 void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
     graphics.setColour(ui::colours::intake);
     for (const auto index : selection_)
         if (index < valueEditors_.size())
             graphics.drawRect(valueEditors_[index]->getBounds().expanded(2), 2);
+    if (!traceShown_ || trace_.empty()) return;
+    // The last seconds of the operating point, fading with age, and where
+    // it is now: read where the ECU reads the map, between the cells.
+    std::optional<juce::Point<float>> previous;
+    for (std::size_t index = 0; index < trace_.size(); ++index) {
+        const auto point = traceAt(trace_[index].first, trace_[index].second);
+        if (!point) return;
+        if (previous) {
+            const auto age = static_cast<float>(index + 1) / static_cast<float>(trace_.size());
+            graphics.setColour(ui::colours::accent.withAlpha(0.15F + 0.75F * age));
+            graphics.drawLine({ *previous, *point }, 2.0F);
+        }
+        previous = point;
+    }
+    const auto now = juce::Rectangle<float>(12.0F, 12.0F).withCentre(*previous);
+    graphics.setColour(ui::colours::accent);
+    graphics.fillEllipse(now);
+    graphics.setColour(juce::Colours::white);
+    graphics.drawEllipse(now, 2.0F);
 }
 
 void EcuTunerComponent::showIssues(const calibration::PublishResult& result,
@@ -1237,6 +1285,9 @@ void EcuTunerComponent::resized() {
     axisModeButton_.setVisible(cellIds_.empty() && !xLabels_.empty());
     axisModeButton_.setBounds(mapRow.removeFromLeft(136));
     mapRow.removeFromLeft(8);
+    traceButton_.setVisible(axisModeButton_.isVisible());
+    traceButton_.setBounds(mapRow.removeFromLeft(76));
+    mapRow.removeFromLeft(8);
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
     // The tool row fits the window's narrowest content (680 px) exactly;
     // the selection's line goes beside the status when it has no room left.
@@ -1263,6 +1314,7 @@ void EcuTunerComponent::resized() {
         selectionLabel_.setBounds(status);
     }
 
+    gridArea_ = {};
     if (!cellIds_.empty()) {
         // A group page: one row per setting, its name then its value, between
         // the description and the tool row. Rows that do not fit at 30 px go
@@ -1295,6 +1347,7 @@ void EcuTunerComponent::resized() {
     const auto gridWidth = cellWidth * static_cast<int>(xCount_);
     const auto originX = 108 + std::max(0, (availableWidth - gridWidth) / 2);
     const auto originY = 116;
+    gridArea_ = { originX, originY, gridWidth, cellHeight * static_cast<int>(std::max<std::size_t>(1, yCount_)) };
     for (std::size_t x = 0; x < xLabels_.size(); ++x)
         xLabels_[x]->setBounds(originX + static_cast<int>(x) * cellWidth, 92, cellWidth, 22);
     for (std::size_t y = 0; y < yLabels_.size(); ++y)

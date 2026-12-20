@@ -458,4 +458,33 @@ bool setBreakpoint(CalibrationEntry& entry, AxisSide side, std::size_t index, do
     return true;
 }
 
+
+std::optional<GridPoint> operatingCell(const CalibrationEntry& entry, double rpm, double normalizedLoad) {
+    const auto coordinate = [&](const CalibrationAxis& axis) -> std::optional<double> {
+        if (axis.breakpoints.empty()) return std::nullopt;
+        double value = 0.0;
+        if (axis.metadata.quantity == AxisQuantity::engineSpeed) value = rpm;
+        else if (axis.metadata.quantity == AxisQuantity::normalizedLoad) value = normalizedLoad;
+        else return std::nullopt;
+        if (!std::isfinite(value)) return std::nullopt;
+        const auto interval = axis.locateClamped(value);
+        return static_cast<double>(interval.lowerIndex)
+            + (interval.upperIndex > interval.lowerIndex ? interval.fraction : 0.0);
+    };
+    if (const auto* curve = std::get_if<CalibrationCurve1D>(&entry)) {
+        const auto column = coordinate(curve->axis);
+        if (!column) return std::nullopt;
+        return GridPoint { *column, 0.0 };
+    }
+    if (const auto* table = std::get_if<CalibrationTable2D>(&entry)) {
+        if (table->xAxis.metadata.quantity != AxisQuantity::engineSpeed
+            || table->yAxis.metadata.quantity != AxisQuantity::normalizedLoad) return std::nullopt;
+        const auto column = coordinate(table->xAxis);
+        const auto row = coordinate(table->yAxis);
+        if (!column || !row) return std::nullopt;
+        return GridPoint { *column, *row };
+    }
+    return std::nullopt;
+}
+
 } // namespace enginelab::calibration

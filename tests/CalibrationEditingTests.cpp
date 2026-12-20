@@ -169,6 +169,20 @@ int main() {
     require(setBreakpoint(line2, AxisSide::x, 3, 3.5, AxisEdit::reinterpolate, error)
                 && near(std::get<CalibrationCurve1D>(line2).values[3], 35.0), "a curve re-interpolates too");
     require(!setBreakpoint(line2, AxisSide::y, 0, 0.5, AxisEdit::reinterpolate, error), "a curve has no Y axis");
+
+    // The operating point on the grid, in cells, on speed and load axes only.
+    entry = table();
+    auto& speedLoad = std::get<CalibrationTable2D>(entry);
+    speedLoad.xAxis.metadata.quantity = AxisQuantity::engineSpeed;
+    speedLoad.yAxis.metadata.quantity = AxisQuantity::normalizedLoad;
+    speedLoad.xAxis.breakpoints = { 1000.0, 2000.0, 4000.0 };
+    speedLoad.yAxis.breakpoints = { 0.2, 0.6, 1.0 };
+    const auto point = operatingCell(entry, 3000.0, 0.3);
+    require(point && near(point->column, 1.5) && near(point->row, 0.25), "the point falls between the breakpoints");
+    const auto clamped = operatingCell(entry, 9000.0, 0.0);
+    require(clamped && near(clamped->column, 2.0) && near(clamped->row, 0.0), "outside the map it clamps to its edge");
+    require(!operatingCell(table(), 3000.0, 0.3), "a grid on other axes has no operating point");
+    require(!operatingCell(scalarEntry, 3000.0, 0.3), "nor has a single value");
     std::cout << "calibration editing: ok\n";
     return 0;
 }
