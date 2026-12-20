@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — Integration of the review's group 1 (17 branches), on its own branch
+
+- Merged onto main 2347d73 in order: S07, S33, S34, S31, S26, S30, S13, S29b, S12, S27, S11, small leads, S21, S24, S35, S40, S39. Resolved by hand: menus and windows (all kept), the path editor (S12's cap lifted, S13's turbo split kept), S27's transfer-duct mean on S12's per-lane telemetry, S21's tuner layout with S07's number format, S30's turbine inlet with S07's format; journal sorted by date, one CHANGELOG section a heading.
+- First full ctest: 137/138, `OffByDefaultFeatures` failing on the sequential turbos' keys (S29b came before S24's list). Listed with the fine outlet mesh and the listening room; a feature may name eight keys.
+- VS build green (the first /m:4 build hit C1060, the /m:1 retry built). Full ctest -j 4: 138/138 in 1,685 s, alone. `scripts/accuracy-sheet.ps1 -Check`: the committed sheet matches a fresh run.
+- Not measured: the app by hand, the 24 WAVs or the dyno against each branch (each branch measured its own); main not moved.
+
 ## 2026-12-20 — Small leads: build and ctest
 
 - VS build green; full ctest -j 4: 131/131 in 1,808 s, alone under the lock. Catalogue `DynoSweepHarness --step 1000`, same binary, old and new `direct_injection` part: byte-identical (SHA-256 7B1CC788...).
