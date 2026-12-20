@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <iostream>
 #include <memory>
@@ -475,6 +476,66 @@ int main() {
     const auto snapshot = designerContent->createComponentSnapshot(
         designerContent->getLocalBounds());
     require(snapshot.isValid(), "exhaust designer paints a rotary");
+    // Its path list counts rotors, not faces: the 13B's path read "6 cyl."
+    // (screen tour 2026-12-11).
+    {
+        juce::StringArray pathItems;
+        std::function<void(juce::Component&)> findPaths = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* box = dynamic_cast<juce::ComboBox*>(child))
+                    for (int item = 0; item < box->getNumItems(); ++item)
+                        if (box->getItemText(item).startsWith("Path #")) pathItems.add(box->getItemText(item));
+                findPaths(*child);
+            }
+        };
+        findPaths(*designerContent);
+        require(!pathItems.isEmpty(), "the rotary's exhaust designer lists its paths");
+        for (const auto& item : pathItems)
+            require(item.contains("rotor") && !item.contains("cyl."),
+                    "a rotary's path counts rotors, not \"" + item.toStdString() + "\"");
+    }
+
+    // The flow view draws a V8's eight primaries in one column: at a fixed
+    // 48 px each box covered the next (screen tour 2026-12-11).
+    {
+        const auto v8 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [](const auto& entry) { return entry.config.name.find("LS3") != std::string::npos; });
+        require(v8 != catalog.entries.end(), "catalog has the LS3");
+        enginelab::ExhaustDesignerWindow v8Designer(v8->config, [](const enginelab::EngineConfig&) { return true; });
+        auto* v8Content = v8Designer.getContentComponent();
+        require(v8Content != nullptr, "the LS3's exhaust designer lays out");
+        (void)v8Content->createComponentSnapshot(v8Content->getLocalBounds());
+        const enginelab::ExhaustFlowView* flow = nullptr;
+        std::function<void(juce::Component&)> findFlow = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (child->getComponentID() == "exhaust-flow") flow = dynamic_cast<enginelab::ExhaustFlowView*>(child);
+                findFlow(*child);
+            }
+        };
+        findFlow(*v8Content);
+        require(flow != nullptr, "the exhaust designer has its flow view");
+        const auto boxes = flow->nodeBoxes();
+        require(boxes.size() >= 8U, "the LS3's flow view draws its eight primaries");
+        for (std::size_t a = 0; a < boxes.size(); ++a)
+            for (std::size_t b = a + 1; b < boxes.size(); ++b)
+                require(!boxes[a].intersects(boxes[b]),
+                        "two parts of the LS3's flow view overlap: " + boxes[a].toString().toStdString() + " and "
+                            + boxes[b].toString().toStdString());
+        // At its smallest size no two of its controls overlap: the last
+        // property fields ran under the packing buttons at 1,280 x 720.
+        for (const auto height : { 880, 669 }) {
+            v8Content->setSize(1'100, height);
+            std::vector<juce::Component*> parts;
+            for (auto* child : v8Content->getChildren())
+                if (child->isVisible() && dynamic_cast<juce::GroupComponent*>(child) == nullptr) parts.push_back(child);
+            for (std::size_t a = 0; a < parts.size(); ++a)
+                for (std::size_t b = a + 1; b < parts.size(); ++b)
+                    require(!parts[a]->getBounds().intersects(parts[b]->getBounds()),
+                            "at " + std::to_string(height) + " px the exhaust designer's controls "
+                                + parts[a]->getBounds().toString().toStdString() + " and "
+                                + parts[b]->getBounds().toString().toStdString() + " overlap");
+        }
+    }
 
     // Owner report 2026-11-11: with a cylinder's default pipe deleted,
     // nothing else could be put in its place. A cylinder is a source in From.
@@ -788,6 +849,61 @@ int main() {
         equipment.setVisible(false);
     }
 
+    // VTEC's "Engages at" starts at a -1 sentinel ("each camshaft's own")
+    // and steps 50 rpm: the steps fell on -1 + 50 k, so the K20A's 5,800 rpm
+    // read 5,799 and + made it 5,849 (screen tour 2026-12-11).
+    {
+        const auto k20 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [](const auto& entry) { return entry.config.name.find("K20") != std::string::npos; });
+        require(k20 != catalog.entries.end(), "catalog has the K20A");
+        namespace calibration = enginelab::calibration;
+        auto store = std::make_shared<calibration::CalibrationStore>();
+        require(store->publish(calibration::makeDefaultEcuCalibration(k20->config), { 0, "engine-default" }).published,
+                "the K20A's tables publish");
+        const auto engage = store->snapshot()->scalar(calibration::keys::vtecEngage);
+        require(engage.has_value() && *engage > 1'000.0, "the K20A's tables carry VTEC's engage speed");
+        enginelab::EquipmentWindow equipment(k20->config, store, {});
+        equipment.setVisible(true);
+        equipment.setEngine(k20->config, store);
+        juce::Slider* field = nullptr;
+        std::function<void(juce::Component&)> walk = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* slider = dynamic_cast<juce::Slider*>(child);
+                    slider != nullptr && slider->isShowing() && slider->getTextValueSuffix() == " rpm"
+                    && std::abs(slider->getValue() - *engage) < 25.0)
+                    field = slider;
+                walk(*child);
+            }
+        };
+        walk(*equipment.content());
+        require(field != nullptr, "the Equipment window shows VTEC's engage speed");
+        require(std::fmod(field->getValue(), 50.0) == 0.0,
+                "VTEC engages at " + field->getTextFromValue(field->getValue()).toStdString()
+                    + ", a whole 50 rpm step");
+        field->setValue(field->getValue() + 50.0);
+        require(std::fmod(field->getValue(), 50.0) == 0.0, "one step up stays on a whole 50 rpm");
+        field->setValue(-1.0);
+        require(field->getValue() == -1.0, "the -1 sentinel stays reachable");
+        // A figure meant without decimals is printed without them:
+        // juce::String(x, 0) prints every digit ("758.333 rpm" in the ECU
+        // tuner, screen tour 2026-12-11).
+        enginelab::EngineState vtecState {};
+        vtecState.vtecEnabled = true;
+        vtecState.vtecEngageRpm = 5'812.5;
+        equipment.setState(vtecState);
+        juce::String status;
+        std::function<void(juce::Component&)> findStatus = [&](juce::Component& node) {
+            for (auto* child : node.getChildren()) {
+                if (auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->getText().contains("high cam above"))
+                    status = label->getText();
+                findStatus(*child);
+            }
+        };
+        findStatus(*equipment.content());
+        require(status.contains("above 5813 rpm"), "VTEC's status reads a whole rpm, not \"" + status.toStdString() + "\"");
+        equipment.setVisible(false);
+    }
+
     // The Fuel window (top bar): a listed fuel goes in the tank as listed,
     // an edited value renames it, and a diesel shows a cetane number.
     {
@@ -814,6 +930,34 @@ int main() {
         require(fuelBox != nullptr && applyButton != nullptr && fuelFields.size() == 5U,
                 "fuel window shows a fuel list, five petrol fields and Apply");
         require(!applyButton->isEnabled(), "nothing to apply before an edit");
+        // The note under the fields is drawn whole, as the label draws it: its
+        // last sentence ended in an ellipsis (screen tour 2026-12-11).
+        {
+            juce::Label* note = nullptr;
+            for (auto* child : fuelContent->getChildren())
+                if (auto* label = dynamic_cast<juce::Label*>(child);
+                    label != nullptr && label->getText().startsWith("The knock model"))
+                    note = label;
+            require(note != nullptr, "the fuel window shows its note");
+            auto& noteLook = note->getLookAndFeel();
+            const auto font = noteLook.getLabelFont(*note);
+            const auto area = noteLook.getLabelBorderSize(*note).subtractedFrom(note->getLocalBounds());
+            juce::GlyphArrangement glyphs;
+            glyphs.addFittedText(font, note->getText(), static_cast<float>(area.getX()),
+                static_cast<float>(area.getY()), static_cast<float>(area.getWidth()),
+                static_cast<float>(area.getHeight()), note->getJustificationType(),
+                std::max(1, static_cast<int>(static_cast<float>(area.getHeight()) / font.getHeight())),
+                note->getMinimumHorizontalScale());
+            auto drawn = 0;
+            for (int index = 0; index < glyphs.getNumGlyphs(); ++index)
+                if (!glyphs.getGlyph(index).isWhitespace()) ++drawn;
+            auto written = 0;
+            for (const auto character : note->getText())
+                if (!juce::CharacterFunctions::isWhitespace(character)) ++written;
+            require(drawn == written, "the fuel note is drawn whole (" + std::to_string(drawn) + " of "
+                                          + std::to_string(written) + " characters)");
+            require(note->getBottom() <= fuelContent->getHeight(), "the fuel note stays in the window");
+        }
         const auto snapshotFile = juce::SystemStats::getEnvironmentVariable("ENGINELAB_FUEL_SNAPSHOT", {});
         if (snapshotFile.isNotEmpty()) {
             juce::FileOutputStream stream { juce::File(snapshotFile) };
@@ -1190,6 +1334,14 @@ int main() {
             enginelab::ExhaustDesignerWindow toolExhaust(engine, {});
             require(hasTooltips(toolTuner) && hasTooltips(toolFuel) && hasTooltips(toolExhaust),
                     "each tool window shows its own tooltips");
+            // One title form for every tool window: three were "Equipment",
+            // "Pass-by" and "EngineLab · ECU tuner" (screen tour 2026-12-11).
+            enginelab::EquipmentWindow toolEquipment(engine, toolStore, {});
+            enginelab::PassByWindow toolPassBy(engine, {});
+            for (const auto* titled : std::initializer_list<const juce::Component*> {
+                     &toolTuner, &toolFuel, &toolExhaust, &toolEquipment, &toolPassBy })
+                require(titled->getName().startsWith("EngineLab - "),
+                        "the tool window \"" + titled->getName().toStdString() + "\" is titled EngineLab - ...");
         }
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }

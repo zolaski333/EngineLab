@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -177,6 +178,40 @@ void checkTheme() {
             "a grouped figure is as wide as with the system's own fallback");
 }
 
+// A heading in capitals is drawn in sentence case, but an acronym keeps its
+// capitals: the Equipment window's "VTEC" read "Vtec" (screen tour
+// 2026-12-11). Each heading is drawn pixel for pixel as its intended text.
+void checkSectionHeadings() {
+    const juce::Rectangle<float> area { 0.0F, 0.0F, 240.0F, 24.0F };
+    const auto render = [&area](const std::function<void(juce::Graphics&)>& paint) {
+        juce::Image image(juce::Image::ARGB, static_cast<int>(area.getWidth()), static_cast<int>(area.getHeight()), true);
+        juce::Graphics g(image);
+        paint(g);
+        return image;
+    };
+    const auto same = [](const juce::Image& left, const juce::Image& right) {
+        for (int y = 0; y < left.getHeight(); ++y)
+            for (int x = 0; x < left.getWidth(); ++x)
+                if (left.getPixelAt(x, y) != right.getPixelAt(x, y)) return false;
+        return true;
+    };
+    const auto heading = [&](const juce::String& text) {
+        return render([&](juce::Graphics& g) { enginelab::ui::drawSectionLabel(g, area, text); });
+    };
+    const auto plain = [&](const juce::String& text) {
+        return render([&](juce::Graphics& g) {
+            g.setColour(enginelab::ui::colours::label);
+            g.setFont(enginelab::ui::sectionFont());
+            g.drawText(text, area, juce::Justification::centredLeft, true);
+        });
+    };
+    require(!same(plain("VTEC"), plain("Vtec")), "the comparison tells capitals apart");
+    require(same(heading("VTEC"), plain("VTEC")), "the VTEC heading keeps its capitals");
+    require(same(heading("FUEL IN THE TANK"), plain("Fuel in the tank")), "a heading in capitals reads in sentence case");
+    require(same(heading("ANTI-LAG"), plain("Anti-lag")), "a hyphenated heading reads in sentence case");
+    require(same(heading("Saved runs"), plain("Saved runs")), "a sentence-case heading is drawn as written");
+}
+
 // Every command the top bar of 0.13.0 offered (tests/data/ui/commands.txt,
 // "top bar") is in one of the Test cell menus, and only once.
 void checkMenusCoverCommands() {
@@ -253,6 +288,37 @@ void checkTelemetry(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(vtecPanel, "telemetry-vtec.png");
 }
 
+// The telemetry's layout row counts a rotary's rotors, not its faces: the
+// 13B read "INLINE  ·  6 cyl" (screen tour 2026-12-11).
+void checkLayoutSummary(const enginelab::EngineCatalogLoadResult& catalog) {
+    const auto named = [&catalog](const char* name) {
+        const auto found = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [name](const auto& entry) { return entry.config.name.find(name) != std::string::npos; });
+        require(found != catalog.entries.end(), std::string("catalog has the ") + name);
+        return found->config;
+    };
+    const auto rotary = enginelab::ui::layoutSummary(named("13B"));
+    require(rotary.startsWith("ROTARY") && rotary.endsWith("2 rotors"),
+            "the 13B's layout row reads its two rotors, not \"" + rotary.toStdString() + "\"");
+    const auto v8 = enginelab::ui::layoutSummary(named("LS3"));
+    require(v8.startsWith("V") && v8.endsWith("8 cyl"), "the LS3's layout row reads V, 8 cylinders");
+
+    // A carburetted engine has no injectors to list: a designed one read
+    // "Port  ·  4 injectors", with a rail pressure and a duty cycle.
+    const auto injected = named("K20");
+    auto carburetted = injected;
+    require(!carburetted.intakePaths.empty(), "the K20A has an intake path");
+    for (auto& path : carburetted.intakePaths) path.geometry.carburettor.enabled = true;
+    require(enginelab::ui::fuelSystemSummary(injected).endsWith("4 injectors"), "the K20A lists its injectors");
+    require(enginelab::ui::fuelSystemSummary(carburetted) == "Carburettors", "carburettors are named as such");
+    const auto injectedModel = std::make_unique<enginelab::DashboardModel>(injected);
+    const auto carburettedModel = std::make_unique<enginelab::DashboardModel>(carburetted);
+    enginelab::ui::TelemetryPanel injectedPanel(*injectedModel);
+    enginelab::ui::TelemetryPanel carburettedPanel(*carburettedModel);
+    require(injectedPanel.preferredHeight() - carburettedPanel.preferredHeight() == 2 * 24,
+            "a carburetted engine shows no injector flow or duty cycle");
+}
+
 void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     const auto model = std::make_unique<enginelab::DashboardModel>(catalog.entries.front().config);
     model->state.rpm = 3250.0;
@@ -287,6 +353,7 @@ int main() {
     enginelab::ui::LookAndFeel lookAndFeel;
     juce::LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
     checkTheme();
+    checkSectionHeadings();
     checkScreenFit();
     const auto catalog = enginelab::loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
     require(!catalog.entries.empty(), "catalog loads");
@@ -295,6 +362,7 @@ int main() {
     checkMenusCoverCommands();
     checkTopBar();
     checkTelemetry(catalog);
+    checkLayoutSummary(catalog);
     checkReadouts(catalog);
     std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);

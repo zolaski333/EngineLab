@@ -51,7 +51,7 @@ public:
             field.label.setText(utf8(spec.label), juce::dontSendNotification);
             field.label.setColour(juce::Label::textColourId, ui::colours::text);
             field.label.setTooltip(utf8(spec.tooltip));
-            field.slider.setRange(spec.minimum, spec.maximum, spec.step);
+            field.slider.setNormalisableRange(ui::steppedRange(spec.minimum, spec.maximum, spec.step));
             field.slider.setNumDecimalPlacesToDisplay(spec.decimals);
             field.slider.setTextValueSuffix(utf8(spec.unit));
             field.slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 130, rowHeight);
@@ -153,7 +153,7 @@ private:
     juce::String title_;
 };
 
-[[nodiscard]] juce::String rpmText(double rpm) { return juce::String(rpm, 0) + utf8(" rpm"); }
+[[nodiscard]] juce::String rpmText(double rpm) { return ui::fixed(rpm, 0) + utf8(" rpm"); }
 
 // --------------------------------------------------------------------------
 
@@ -166,8 +166,8 @@ public:
               "The power the kit's jets are sized to add: a 100 hp shot passes 2.27 kg/min of nitrous at "
               "900 psi into the atmosphere." },
             { "Bottle", " kg", 0.0, 100000.0, 0.1, 2, "Nitrous in a full bottle (a 10 lb bottle holds 4.54 kg)." },
-            { "Bottle temperature", " C", -40.0, 150.0, 1.0, 0,
-              "The bottle's temperature when full, which sets its pressure (30 C: 62 bar). The heater holds it." },
+            { "Bottle temperature", " \xc2\xb0""C", -40.0, 150.0, 1.0, 0,
+              "The bottle's temperature when full, which sets its pressure (30 \xc2\xb0""C: 62 bar). The heater holds it." },
             { "Minimum throttle", " %", 0.0, 100.0, 1.0, 0, "It sprays only past this throttle opening." },
             { "Minimum speed", " rpm", 0.0, 100000.0, 100.0, 0, "It sprays only above this engine speed." },
             { "Maximum speed", " rpm", 0.0, 100000.0, 100.0, 0,
@@ -243,14 +243,14 @@ public:
         juce::String text;
         if (state.nitrousSpraying)
             text << utf8("Spraying ") << juce::String(state.nitrousMassFlowKgPerSecond * 60.0, 2)
-                 << utf8(" kg/min, ") << juce::String(state.nitrousOxygenShare * 100.0, 0)
+                 << utf8(" kg/min, ") << ui::fixed(state.nitrousOxygenShare * 100.0, 0)
                  << utf8(" % of the oxygen.  ");
         else
             text << describeNitrousBlockers(state.nitrousBlockers, kit_) << utf8("  ");
         if (kit_.unlimitedBottle) text << utf8("Unlimited bottle");
         else text << utf8("Bottle ") << juce::String(state.nitrousBottleMassKg, 2) << utf8(" kg");
         text << utf8(", ") << juce::String(state.nitrousBottlePressureKpa / 100.0, 1) << utf8(" bar, ")
-             << juce::String(state.nitrousBottleTemperatureC, 0) << utf8(" C");
+             << ui::fixed(state.nitrousBottleTemperatureC, 0) << utf8(" \xc2\xb0""C");
         setStatus(text);
     }
 
@@ -404,7 +404,7 @@ public:
 
     void setState(const EngineState& state) override {
         if (!fitted_) return;
-        setStatus(utf8("Valve ") + juce::String(state.exhaustValveOpening * 100.0, 0) + utf8(" % open. Drive "
+        setStatus(utf8("Valve ") + ui::fixed(state.exhaustValveOpening * 100.0, 0) + utf8(" % open. Drive "
                   "switches it too (key -)."));
     }
 
@@ -588,7 +588,7 @@ public:
         const auto layout = throttleLayoutOf(config);
         const auto individual = layout == ThrottleLayout::individual;
         layout_.setSelected(indexOf(layout));
-        const auto bore = juce::String(intake.throttleDiameterMm, 0) + utf8(" mm");
+        const auto bore = ui::fixed(intake.throttleDiameterMm, 0) + utf8(" mm");
         setStatus(individual ? juce::String(intake.throttleCount) + utf8(" plates of ") + bore
                                    + utf8(", one in each runner. The engine restarts on a change.")
                              : (intake.throttleCount > 1 ? juce::String(intake.throttleCount) + utf8(" bodies of ")
@@ -804,7 +804,7 @@ public:
                 "The share of firings whose spark is cut, fuel kept: that charge goes to the exhaust." },
               { "Maximum time", " s", 0.0, calibration::ecuLimits::maximumAntiLagSeconds, 0.5, 1,
                 "It lets go after this long on one lift, until you press the throttle again (0: no limit)." },
-              { "Exhaust limit", " C", 0.0, calibration::ecuLimits::maximumAntiLagExhaustLimitC,
+              { "Exhaust limit", " \xc2\xb0""C", 0.0, calibration::ecuLimits::maximumAntiLagExhaustLimitC,
                 10.0, 0, "Above this exhaust temperature it lets go (0: no limit)." },
           }),
           mode_(juce::StringArray { "Rally", "Launch" }) {
@@ -948,8 +948,8 @@ juce::String describeAntiLag(const EngineState& state, double minimumRpm, double
             ? utf8("Working on the line.")
             // The lower half of its authority opens the air, the upper half
             // gives cut firings back with all of it open.
-            : utf8("Working: ") + juce::String(std::min(1.0, 2.0 * state.antiLagAuthority) * 100.0, 0)
-                + utf8(" % of its air, holding the engine to ") + juce::String(state.antiLagTargetTorqueNm, 0)
+            : utf8("Working: ") + ui::fixed(std::min(1.0, 2.0 * state.antiLagAuthority) * 100.0, 0)
+                + utf8(" % of its air, holding the engine to ") + ui::fixed(state.antiLagTargetTorqueNm, 0)
                 + utf8(" N.m.");
     const auto has = [&state](AntiLagBlocker blocker) {
         return (state.antiLagBlockers & static_cast<std::uint32_t>(blocker)) != 0U;
@@ -979,7 +979,7 @@ juce::String describeNitrousBlockers(std::uint32_t blockers, const NitrousConfig
     if (has(NitrousBlocker::ignitionOff)) waits.add(utf8("the ignition"));
     if (has(NitrousBlocker::pushButton)) waits.add(utf8("its key (=) held"));
     if (has(NitrousBlocker::throttle))
-        waits.add(juce::String(kit.minimumThrottle * 100.0, 0) + utf8(" % throttle"));
+        waits.add(ui::fixed(kit.minimumThrottle * 100.0, 0) + utf8(" % throttle"));
     if (has(NitrousBlocker::belowMinimumRpm)) waits.add(utf8("over ") + rpmText(kit.minimumRpm));
     if (has(NitrousBlocker::aboveMaximumRpm)) waits.add(utf8("under ") + rpmText(kit.maximumRpm));
     return utf8("Armed, waiting for ") + waits.joinIntoString(utf8(", ")) + utf8(".");
@@ -1051,7 +1051,7 @@ private:
 
 EquipmentWindow::EquipmentWindow(const EngineConfig& config, std::shared_ptr<calibration::CalibrationStore> store,
                                  Callbacks callbacks)
-    : juce::DocumentWindow(utf8("Equipment"), ui::colours::panel, juce::DocumentWindow::closeButton) {
+    : juce::DocumentWindow(utf8("EngineLab - Equipment"), ui::colours::panel, juce::DocumentWindow::closeButton) {
     content_ = new Content(config, std::move(store), std::move(callbacks));
     setContentOwned(content_, false);
     ui::enableKeyboardNavigation(*content_);

@@ -776,7 +776,7 @@ void EcuTunerComponent::paint(juce::Graphics& graphics) {
     graphics.setColour(ui::colours::label);
     graphics.setFont(11.0F);
     if (cellIds_.empty()) graphics.drawText("Load / rpm", 12, 76, 96, 18, juce::Justification::centredLeft);
-    graphics.drawText("Operating point  " + juce::String(operatingRpm_, 0) + utf8(" rpm  ·  ")
+    graphics.drawText("Operating point  " + ui::fixed(operatingRpm_, 0) + utf8(" rpm  ·  ")
         + juce::String(operatingLoad_ * 100.0, 1) + " %", getWidth() - 270, 76, 255, 18,
         juce::Justification::centredRight);
 }
@@ -856,7 +856,7 @@ void EcuTunerComponent::resized() {
 }
 
 EcuTunerWindow::EcuTunerWindow(std::shared_ptr<calibration::CalibrationStore> store)
-    : juce::DocumentWindow(utf8("EngineLab · ECU tuner"), ui::colours::panel,
+    : juce::DocumentWindow(utf8("EngineLab - ECU tuner"), ui::colours::panel,
                            juce::DocumentWindow::closeButton, true) {
     tuner_ = new EcuTunerComponent(std::move(store));
     setContentOwned(tuner_, true);

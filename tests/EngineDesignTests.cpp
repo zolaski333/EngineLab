@@ -170,6 +170,10 @@ void inlineSevenFromNothing() {
     const auto best = inlineFiringOrders(7, EngineCycle::fourStroke, 36.0 / 115.2, 1).front();
     require(config.firingOrder == best.order, "it is the best balanced order");
     evenlySpaced(config);
+    // The table shows the engine's own bore / stroke, not the use's 1.00
+    // beside a given 84 x 72 mm (screen tour 2026-12-11).
+    const auto* ratio = valueOf(engine, "bore_stroke_ratio");
+    require(ratio && std::abs(ratio->value - 84.0 / 72.0) < 1.0e-9, "the bore / stroke row is the given 84 / 72");
     const auto* redline = valueOf(engine, "redline_rpm");
     require(redline && !redline->overridden && !redline->rule.empty(), "the redline is derived, with its rule");
     require(redline->value > 7'500.0 && redline->value < 9'500.0, "a 72 mm stroke revs to 8,000-9,000 rpm");

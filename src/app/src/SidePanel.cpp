@@ -79,8 +79,7 @@ void drawRows(juce::Graphics& g, juce::Rectangle<float>& area, const Rows& rows,
     Rows rows {
         { "State", runningStateName(state.runningState) },
         { "Limits", activeLimitsText(state.activeLimits) },
-        { "Layout", juce::String(layoutName(model.config.layout)) + dot
-              + juce::String(static_cast<int>(model.config.cylinders.size())) + " cyl" },
+        { "Layout", layoutSummary(model.config) },
         { "Volumetric efficiency", juce::String(state.volumetricEfficiency * 100.0, 1) + " %" },
         { "Air / fuel flow", unit.value(Quantity::airFlow, state.airFlowGramsPerSecond) + " / "
               + unit.text(Quantity::airFlow, state.fuelFlowGramsPerSecond, 2) },
@@ -112,12 +111,19 @@ void drawRows(juce::Graphics& g, juce::Rectangle<float>& area, const Rows& rows,
         fuel = std::max(fuel, state.cylinderStates[index].meteredFuelMgPerCycle);
     }
     const auto& config = model.config;
+    const auto fuelRow = std::pair<juce::String, juce::String> { "Fuel",
+        juce::String::fromUTF8(config.fuelProperties.name.c_str())
+            + (config.fuel == FuelType::diesel ? juce::String()
+                   : utf8("  \xc2\xb7  ") + juce::String(config.octaneRating, 1) + " RON") };
+    // Carburettors meter every cylinder: no injector, no rail, no duty
+    // cycle. A designed carburetted engine read "Port  ·  4 injectors"
+    // (screen tour 2026-12-11).
+    if (fuelSystemSummary(config) == "Carburettors")
+        return { fuelRow, { "Fuel system", "Carburettors" },
+                 { "Fuel per cycle (highest)", juce::String(fuel, 1) + " mg" } };
     return {
-        { "Fuel", juce::String::fromUTF8(config.fuelProperties.name.c_str())
-              + (config.fuel == FuelType::diesel ? juce::String()
-                     : utf8("  \xc2\xb7  ") + juce::String(config.octaneRating, 1) + " RON") },
-        { "Injection", juce::String(direct ? "Direct" : "Port") + utf8("  \xc2\xb7  ")
-              + juce::String(static_cast<int>(model.config.cylinders.size())) + " injectors" },
+        fuelRow,
+        { "Injection", fuelSystemSummary(config) },
         { "Flow / pressure", fixed(injection.injectorFlowMgPerSecond * 0.06, 0) + " g/min / "
               + model.units.pressureDifference(injection.railPressureBar * 100.0, direct ? 0 : 1) },
         { "Duty cycle (highest)", juce::String(duty * 100.0, 1) + " %" },

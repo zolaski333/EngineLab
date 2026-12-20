@@ -115,6 +115,12 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 };
 
+/** A number field's range whose steps fall on whole multiples of `step`,
+ *  not on `minimum` plus multiples: a field that starts at a -1 sentinel
+ *  showed 5,800 rpm as 5,799 and stepped to 5,849. The minimum itself stays
+ *  reachable. */
+[[nodiscard]] juce::NormalisableRange<double> steppedRange(double minimum, double maximum, double step);
+
 /** Configures a slider for the main window: no text box, no keyboard focus. */
 void prepareSlider(juce::Slider&, double minimum, double maximum, double interval, double value);
 
