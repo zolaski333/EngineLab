@@ -5,6 +5,7 @@
 
 #include <enginelab/app/ActionMap.hpp>
 #include <enginelab/app/DashboardModel.hpp>
+#include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/ReadoutStrip.hpp>
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/Theme.hpp>
@@ -203,6 +204,34 @@ void checkMenusCoverCommands() {
     require(topBarCommands >= 20, "the inventory lists the top bar's commands");
 }
 
+// The listening room: off by default with no file, said so in the More menu;
+// its settings survive a save and a load; a damaged or partial file keeps
+// the defaults, and a room without a file cannot be on.
+void checkListeningRoomSettings() {
+    using enginelab::ui::ListeningRoomSettings;
+    const ListeningRoomSettings defaults;
+    require(!defaults.enabled && defaults.file.isEmpty(), "the listening room is off by default, with no file");
+    require(enginelab::ui::listeningRoomLabel(defaults, false) == "Listening room: off", "off says off");
+    const auto more = enginelab::ui::menuEntries(enginelab::ui::TopMenu::more, {});
+    const auto entry = std::find_if(more.begin(), more.end(),
+        [](const auto& item) { return item.id == "settings.listeningRoom"; });
+    require(entry != more.end() && entry->subMenu && entry->label == "Listening room: off",
+            "the More menu shows the listening room, off");
+
+    ListeningRoomSettings chosen;
+    chosen.enabled = true;
+    chosen.file = "C:/rooms/small hall.wav";
+    chosen.wetMix = 0.5F;
+    require(ListeningRoomSettings::fromJson(chosen.toJson()) == chosen, "the settings survive a save and a load");
+    require(enginelab::ui::listeningRoomLabel(chosen, true) == "Listening room: small hall.wav, 50 % wet",
+            "on says which room and how wet");
+    require(enginelab::ui::listeningRoomLabel(chosen, false) == "Listening room: off",
+            "a file that did not load leaves the room off");
+    require(ListeningRoomSettings::fromJson("{ not json") == defaults, "a damaged file keeps the defaults");
+    const auto noFile = ListeningRoomSettings::fromJson(R"({"enabled": true, "wet_mix": 7})");
+    require(!noFile.enabled && noFile.wetMix == 1.0F, "no file is off, and the mix is clamped to 0-1");
+}
+
 void checkTopBar() {
     enginelab::ui::TopBar bar;
     // 1024 is a 1280 px window at 125 %.
@@ -293,6 +322,7 @@ int main() {
     checkActionMap();
     checkKeymapUnchanged();
     checkMenusCoverCommands();
+    checkListeningRoomSettings();
     checkTopBar();
     checkTelemetry(catalog);
     checkReadouts(catalog);

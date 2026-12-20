@@ -543,6 +543,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"

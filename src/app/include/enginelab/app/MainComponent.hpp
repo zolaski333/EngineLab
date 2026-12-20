@@ -7,6 +7,7 @@
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
+#include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/PassByWindow.hpp>
 #include <enginelab/app/WavRecorder.hpp>
 #include <enginelab/app/EngineViewport.hpp>
@@ -234,6 +235,13 @@ private:
     void applyExhaustPreset(int presetIndex);
     void updateAudioControlAvailability();
     void configureImpulseResponse();
+    /** The listening room (ListeningRoom), applied to the running sound;
+        `withImpulse` hands it the decoded file too (a new engine, a new file). */
+    void applyListeningRoom(bool withImpulse);
+    /** Decodes the room's file (the message thread, never the audio one). */
+    [[nodiscard]] bool loadListeningRoomFile(const juce::File& file);
+    void addListeningRoomMenu(juce::PopupMenu& menu);
+    void chooseListeningRoomFile();
     void refreshKeyCaps();
     void refreshAudioView();
     void refreshRuntimeHealth();
@@ -334,6 +342,11 @@ private:
     bool impulseResponseLoadError_ { false };
     juce::String impulseResponseStatus_ { "IR free field" };
     std::unique_ptr<juce::FileChooser> fileChooser_;
+    ui::ListeningRoomSettings listeningRoom_;
+    /** The decoded room, kept to hand to each new engine's audio. */
+    std::optional<ListeningRoomImpulse> listeningRoomImpulse_;
+    /** Why the saved file did not load, for the menu; empty when it did. */
+    juce::String listeningRoomError_;
     std::unique_ptr<juce::AlertWindow> configEditor_;
     std::unique_ptr<juce::AlertWindow> keyBindingsEditor_;
     std::unique_ptr<juce::AlertWindow> saveDialog_;
