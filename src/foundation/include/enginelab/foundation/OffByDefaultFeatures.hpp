@@ -39,7 +39,7 @@ struct OffByDefaultFeature final {
     /** Its switch: engine-file key paths (`[]` for every element of an
      *  array, a block's own path when the block is written only once it is
      *  fitted), an ECU key, or the app setting's name. Unused slots empty. */
-    std::array<std::string_view, 3> keys;
+    std::array<std::string_view, 8> keys;
 };
 
 inline constexpr std::array offByDefaultFeatures {
@@ -224,7 +224,34 @@ inline constexpr std::array offByDefaultFeatures {
         "fuel burns before the turbine. Real time and the bangs' sound not measured.",
         "journal 2026-11-12, 2026-11-14", FeatureSwitch::ecuTable,
         { "antilag.enabled", "", "" } },
+    OffByDefaultFeature {
+        "Sequential twin turbochargers",
+        "Two turbos where the second joins above a speed and a boost share, with valves and hysteresis.",
+        "Design > New engine > Turbochargers: 2, sequential, or the turbocharger's inspector",
+        "Off is byte-identical; a designed I6 3.0 L: +20 % torque at 2,000 rpm, a -14 % dip at the switch "
+        "(-10 % with pre-spool); real time 1.488 against 1.482 parallel. Sound not measured.",
+        "journal 2026-12-13", FeatureSwitch::engineFile,
+        { "engine.forced_induction.sequential", "engine.forced_induction.sequential_switch_rpm",
+          "engine.forced_induction.sequential_switch_boost_share", "engine.forced_induction.sequential_hysteresis_rpm",
+          "engine.forced_induction.sequential_return_boost_share", "engine.forced_induction.sequential_pre_spool_rpm",
+          "engine.forced_induction.sequential_pre_spool_area_share", "engine.forced_induction.sequential_valve_s" } },
+    OffByDefaultFeature {
+        "Fine outlet mesh",
+        "Cuts the last 300 mm before each exhaust outlet into the network's finest cells.",
+        "Design > Exhaust designer: Fine outlet mesh, or an engine file's solver block",
+        "Off is byte-identical; on, catalogue idles within 1 rpm, full-load torque 0.08-3.4 % (sport 125 up to "
+        "-8 %), the sport 125's real time 2.17 -> 1.54, idle bands up to -9.5 dB.",
+        "journal 2026-12-19", FeatureSwitch::engineFile,
+        { "engine.solver.exhaust_outlet_refinement_mm", "", "" } },
     // ---- App settings ----
+    OffByDefaultFeature {
+        "Listening room",
+        "Your own room's impulse response (a WAV) applied after the radiation, as the last stage of the sound.",
+        "More > Listening room",
+        "Off is byte-identical; on, the K20A and LS3 hold real time, the audio callback about 4 points "
+        "dearer (8-15 on its slowest blocks); responses cut to 3 s.",
+        "journal 2026-12-20", FeatureSwitch::appSetting,
+        { "listeningRoom", "", "" } },
     OffByDefaultFeature {
         "Fine exhaust waves",
         "Remeshes the running exhaust from 360 to 180 mm cells (four-strokes only).",
