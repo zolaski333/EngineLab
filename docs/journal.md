@@ -5,6 +5,12 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — AbClipRenderer's redline x 1.03: intended
+
+- The target is the designer's limiter (3 % over the redline) and the export's showcase target; AbClipRenderer and `makeDefaultOfflineAudioScenario` share it. It sits above every catalogue engine's soft limiter start (cut - 220 rpm), so the brake lets go there: by 5-20 rpm only on the CP2 family and RD350.
+- `OfflineAudioExporter` stage speeds, limiter stage (max / mean against the cut): K20A 8,508 / 8,442 (8,700), LS3 6,499 / 6,474 (6,700), CP3 11,311 / 11,107 (11,500), Big Twin 5,701 / 5,498 (5,900): all hold in the soft band, none reaches the hard cut, the brake is off.
+- Not a bug; a comment says so at the factor. Following the ECU's own limit is S03's D04, which waits on the owner (it changes the export's sound). Not measured: the CP2 family and RD350 stages.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
