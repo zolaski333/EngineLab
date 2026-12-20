@@ -22,7 +22,8 @@ in the app first; a release is the owner's call. Old experiments are
 `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
 
 **Next, in order (owner 2026-11-27)**: (1) petrol efficiency, one step at a
-time: the RC8's lean BSFC (not the ignition delay, journal 2026-12-05); (2) the
+time: the RC8's lean BSFC is closed (its spark map and turbine, not the
+combustion; journal 2026-12-05, S19), the next step is the owner's; (2) the
 exhaust network's single time step (a two-stroke's finer mesh is not real
 time; local stepping refuted); (3) the message thread (10-15 ms/s left).
 Waiting on the owner: the Hayabusa 4-2-1 report (the owner re-checks), the
