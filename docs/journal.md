@@ -10,7 +10,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - `offByDefaultFeatures` (`OffByDefaultFeatures.hpp`) lists 28: 14 engine-file features, 6 two-stroke options, 3 ECU switches (launch control, overboost cut, anti-lag), 5 app settings; each cost quoted from this journal with its date, or "not measured" (11 have no real-time figure). Shown read-only by *⋯ > Features off by default…*.
 - `EngineLab.OffByDefaultFeatures`: across the catalogue, every boolean written false and every key the decoder reads but the encoder leaves out must be listed or a named design choice (22). Its first run found 8 unclassified, among them the valve's real path (`graph.components[].inlet_valve`, not `network`).
 - Fails without an entry: the Compressor surge entry removed, rebuilt (exe 18:55:38), FAIL on `engine.forced_induction.compressor_surge`; restored (18:55:46), PASS.
-- Physics and sound untouched: no file under the simulation, physics, audio or runtime changed (a header-only list, app and tests). Full ctest -j 4: 131/132, the failure my own AppLayout assertion (it counted the name row twice); fixed, `AppLayout` passes alone. Window seen in the test's snapshot, not in the running app.
+- Physics and sound untouched: no file under the simulation, physics, audio or runtime changed (a header-only list, app and tests). Full ctest -j 4: 131/132, the failure my own AppLayout assertion (it counted the name row twice); fixed, `AppLayout` passes alone; rerun on c6f242c: 132/132 (1,642 s, 2026-12-20). Window seen in the test's snapshot, not in the running app.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
