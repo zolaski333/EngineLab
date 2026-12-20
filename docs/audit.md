@@ -47,7 +47,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner: ke
 | [PH-02](#ph-02) | P1 | A malformed knock-limit curve is accepted and can produce NaN ignition commands | fixed 2f1fe31 |
 | [PH-03](#ph-03) | P2 | ECU reset leaves anti-lag timeout and feedback state from the preceding run | fixed 119deb7 |
 | [PH-04](#ph-04) | P2 | Road aerodynamic drag ignores the configured atmosphere | fixed a3c79b4 |
-| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner: kept as is (2026-11-17) |
+| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner: kept as is (2026-11-17); paths lifted by S12 (2026-12-06), the other bounds remain |
 | [PH-06](#ph-06) | P2 | Live ambient-temperature edits leave retained thermal boundaries on the old atmosphere | fixed a3c79b4 |
 | [DR-01](#dr-01) | P1 | A new engine design can overwrite another saved engine through a filename collision | fixed b144b8a |
 | [DR-02](#dr-02) | P2 | A successful save can produce a file the application refuses to read | fixed b144b8a |
@@ -272,6 +272,7 @@ its published validation ranges, to expose the sign error clearly.
 - **Observed:** eight cylinders succeeds; nine returns `Exhaust topology may contain at most 8 paths supported by audio`. The nominal designer input admits 1–32 cylinders (`src/catalog/src/EngineDesign.cpp:944`), but the designer gives each two-stroke cylinder a separate exhaust path (`:1460`, `:1601`), and validation caps exhaust paths at eight (`src/foundation/src/EngineTypes.cpp:1492`).
 - **Broader bounds:** the designer refuses more than 32 piston cylinders or ten rotary rotors (`EngineDesign.cpp:944-953`); the foundation caps redline at 20,000 rpm (`EngineTypes.cpp:919-922`) and crankshafts at eight (`:1248-1249`). These refusals occur before a capacity probe can establish whether a particular computer can run the engine.
 - **Impact/limits:** a supported-looking combination cannot be built, and hard bounds remain despite the standing rule in `.claude/CLAUDE.md` that there is no limit on what a user may build. No assertion is made that larger engines would run in real time. The nine-cylinder failure and broader exhaust-path bound are counted together, not as two independent defects.
+- **S12 (2026-12-06):** the eight-path bound is gone from validation, the path editor and audio (buffers sized at load); a designed V16 two-stroke (16 paths) and a V12 with one path a cylinder build, save and render (`EngineLab.LargeEngines`). Still bounded: 32 piston cylinders (the simulator's fixed per-cylinder state), ten rotors, eight crankshafts, 20,000 rpm, eight terminal resonators.
 
 <a id="ph-06"></a>
 

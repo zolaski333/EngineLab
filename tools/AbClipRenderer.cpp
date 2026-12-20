@@ -673,9 +673,7 @@ Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
     auto& renderer = *rendererPtr;
     renderer.setValveTurbulenceNoiseEnabled(options.valveTurbulenceNoise);
     if (!options.impulseResponse.empty()) {
-        const auto paths = std::min<std::size_t>(
-            std::max<std::size_t>(config.exhaustPaths.size(), 1U),
-            RealtimeConvolutionBank::maximumPaths);
+        const auto paths = std::max<std::size_t>(config.exhaustPaths.size(), 1U);
         for (std::size_t path = 0; path < paths; ++path) {
             auto decoded = loadImpulseResponseFile(
                 juce::File(juce::String(options.impulseResponse.string())));

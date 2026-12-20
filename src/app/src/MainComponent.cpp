@@ -841,11 +841,6 @@ void MainComponent::configureImpulseResponse() {
         const auto& path = config_.exhaustPaths[pathIndex];
         if (path.impulseResponsePath.empty()) continue;
         ++authoredCount;
-        if (pathIndex >= RealtimeConvolutionBank::maximumPaths) {
-            errors.add("Path " + juce::String(static_cast<int>(pathIndex + 1))
-                + utf8(": more than eight impulse responses."));
-            continue;
-        }
         const auto configuredPath = juce::String::fromUTF8(
             path.impulseResponsePath.c_str());
         const auto file = juce::File::isAbsolutePath(configuredPath)

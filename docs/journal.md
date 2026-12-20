@@ -62,6 +62,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Steady dyno: below the switch -3 to -5 % torque against one big turbo (half the turbine area, more back pressure); above it identical. held_rpm_stddev 0.3-1.0. A common gate sized for both turbines gave the lone primary double authority and a limit cycle (gate 0.07-0.78, stddev 14-23): each turbine now has its gate share.
 - Real time (`--free-run`, 5,000 rpm, interleaved, min of rounds 1-5): designed I6 parallel 1.482, sequential 1.488, pre-spool 1.464; 2JZ main 1.454 -> 1.485; K20A control 1.575.
 - `EngineLabTurbochargerTests`: the sequential test fails with the feature forced off. VS build green; full ctest -j 4: 131/131 in 2,027 s, alone. Not measured: sound and the 3-D view per unit (they draw a parallel pair), a shut compressor's recirculation work, the app, any A/B. Seen in passing on main: a designed parallel pair on one exhaust path drives only one turbine (I6 6,000 rpm 210 N.m against 407 single).
+## 2026-12-19 — More than eight exhaust paths (S12, started 2026-12-06)
+
+- Lifted: validation's 8 exhaust paths, the path editor's 8, audio's 8 paths; per-path and per-cylinder buffers sized to the engine at load (floors 32 cylinders, 8 paths), telemetry in chunks. Still bounded: 32 piston cylinders, 10 rotors, 8 crankshafts, 8 terminal resonators, 8 flame lights.
+- Catalogue bit-exact: dyno sweep CSV md5-identical (214 rows), 24 `AudioRenderHarness` WAVs identical.
+- `EngineLab.LargeEngines` (V16 two-stroke 16 paths, V12 12 stacks): crank, rise, hold, audible; settled 7,084 / 2,380 rpm. Fails on main's validation cap and on its editor cap.
+- `--free-run`, worst-row factor, best of rounds 1-4, base -> new: 13B 1.763 -> 1.779, 2JZ 1.548 -> 1.542, CP4 1.983 -> 1.999 (medians -0.3..+0.6 %).
+- `--with-audio`, callback mean, medians of 1-4: 13B 24.9 -> 26.3 %, 2JZ 30.4 -> 31.5 %, CP4 24.8 -> 26.1 % (+4-6 %); K20A control 23.9-24.4 %; no drop, miss or late. Cause not located (no profiler); inline scratch refuted (`refuted.md`).
+- Test engines, `--free-run`: V12 1.81-1.83; V16 two-stroke 0.586-0.590 at 5,000 rpm (not real time).
+- App: the V16's 3-D scene builds in 12.6 s on the message thread (pre-existing, `relaxRoutes`), which tripped the OpenGL fallback: fixed, the capture shows 3-D. The V16 at shut throttle misfires 75-85 % after catching; ui-bench releases the starter at 500 rpm, before it catches. Not fixed.
+- VS build green (/m:1); full ctest -j 4: 132/132 in 1,739 s, alone, no rerun. Not merged, not pushed; not heard in the app.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

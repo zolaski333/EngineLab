@@ -1616,8 +1616,10 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
             return "Only articulated rods may define a master cylinder or articulation radius";
         }
     }
-    if (config.intakePaths.empty() || config.intakePaths.size() > 32)
-        return "Intake topology must contain between 1 and 32 paths";
+    // Every path holds at least one cylinder and each cylinder sits on one
+    // path, so the cylinder count bounds the paths: no cap of their own.
+    if (config.intakePaths.empty())
+        return "Intake topology must contain at least one path";
     std::unordered_set<std::uint32_t> intakePathIds;
     std::unordered_set<std::uint32_t> assignedIntakeCylinders;
     for (const auto& path : config.intakePaths) {
@@ -1681,7 +1683,6 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
     }
     if (!config.banks.empty() && assignedBankCylinders != cylinderIds)
         return "Configured banks must assign every cylinder exactly once";
-    if (config.exhaustPaths.size() > 8) return "Exhaust topology may contain at most 8 paths supported by audio";
     std::unordered_set<std::uint32_t> exhaustPathIds;
     std::unordered_set<std::uint32_t> assignedExhaustCylinders;
     std::size_t exhaustAcousticSideBranchCount = 0;

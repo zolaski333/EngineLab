@@ -19,6 +19,17 @@ Three SPSC queues separate the responsibilities:
 - `FiringEvent` carries the combustion phasing, misfires, knock and the sources
   not tied to the physical exhaust.
 
+The two samples are fixed-size chunks (the queues copy them by value): a
+`CylinderPressureSample` carries 32 cylinders, 8 intake paths and 16 outlets,
+an `ExhaustAcousticSample` 64 ducts and 32 outlets. An engine with more
+pushes several chunks back to back, each with the engine's totals and its
+`chunkIndex`/`chunkCount`; `TelemetryFrameReader` joins them into one frame
+sized when the engine loads and drops a frame whose chunks are not all there.
+Every catalogue engine fits one chunk, so its copies and its sound are those
+of before the chunks; a V16 two-stroke (16 intake paths) pushes two a
+sub-step. The runtime's decimation decides on a frame's first chunk and
+forwards the rest with it.
+
 Flows are signed, in kg/s. A negative value represents a real reversion from
 the network back into the cylinder. Each physics frame maps its simulation
 times onto a wall-clock window that starts when the frame starts, windows never
@@ -204,8 +215,9 @@ from panning. A measured stereo IR can add the room or cabin downstream.
 
 ## Impulse responses
 
-`RealtimeConvolutionBank` holds up to eight partitioned convolutions,
-preallocated outside the callback. The application loads an IR only if the path
+`RealtimeConvolutionBank` holds one partitioned convolution per exhaust path
+(never fewer than eight), preallocated outside the callback when the engine
+loads. The application loads an IR only if the path
 explicitly declares `impulse_response` in JSON/YAML. Without a declared file,
 the result is the computed free field.
 
@@ -401,7 +413,10 @@ during the shift and would fail a continuous signal.
 
 ## Known limitations
 
-- eight paths and 32 cylinders maximum;
+- 32 cylinders maximum (the simulator's limit, not audio's); paths are not
+  capped: every per-path and per-cylinder buffer of the renderer is sized
+  when the engine loads, never fewer than 8 paths and 32 cylinders, so a
+  catalogue engine runs the arrays it always did;
 - plane, linear acoustics for the audio band;
 - no mean-flow correction of radiation;
 - estimated structural modes when no sourced NVH section is provided;

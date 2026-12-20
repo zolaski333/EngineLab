@@ -122,7 +122,8 @@ Metrics runScenario(enginelab::EngineConfig config, const std::filesystem::path&
             if (pressureSample.cylinderCount == 0) continue;
             float chamberGauge = 0.0F;
             float exhaustGauge = 0.0F;
-            for (std::size_t index = 0; index < pressureSample.cylinderCount; ++index) {
+            const auto lanes = std::min(pressureSample.cylinderCount, pressureSample.pressureBar.size());
+            for (std::size_t index = 0; index < lanes; ++index) {
                 chamberGauge += pressureSample.pressureBar[index] - 1.01325F;
                 exhaustGauge += (pressureSample.exhaustRunnerPressureKpa[index] - 101.325F) * 0.01F;
             }
@@ -506,8 +507,9 @@ bool runCatalogAcceptance(const std::filesystem::path& root, const std::string& 
                     : 0.0;
                 previousPressureSampleTime = pressureSample.timeSeconds;
                 if (pressureSample.timeSeconds < 4.0) continue;
-                for (std::size_t cylinderIndex = 0;
-                     cylinderIndex < pressureSample.cylinderCount; ++cylinderIndex) {
+                const auto lanes = std::min(pressureSample.cylinderCount,
+                    pressureSample.exhaustMassFlowKgPerSecond.size());
+                for (std::size_t cylinderIndex = 0; cylinderIndex < lanes; ++cylinderIndex) {
                     const auto massFlow = static_cast<double>(
                         pressureSample.exhaustMassFlowKgPerSecond[cylinderIndex]);
                     sampledForwardMassKg[cylinderIndex] += std::max(0.0, massFlow) * sampleDt;

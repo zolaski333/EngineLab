@@ -687,10 +687,12 @@ private:
      * refreshed at the 240 Hz product-frame cadence: the audio renderer applies
      * boundaries once per 187.5 Hz block, so copying them at ~8 kHz discarded
      * CPU without increasing the delivered temporal resolution. */
-    std::array<float, ExhaustAcousticSample::maximumDucts>
-        exhaustDuctDensityKgPerM3_ {};
-    std::array<float, ExhaustAcousticSample::maximumDucts>
-        exhaustDuctSpeedOfSoundMps_ {};
+    // One entry per duct of the network, sized when it is built (never fewer
+    // than one ExhaustAcousticSample chunk carries).
+    std::vector<float> exhaustDuctDensityKgPerM3_ =
+        std::vector<float>(ExhaustAcousticSample::maximumDucts, 0.0F);
+    std::vector<float> exhaustDuctSpeedOfSoundMps_ =
+        std::vector<float>(ExhaustAcousticSample::maximumDucts, 0.0F);
     std::size_t exhaustDuctMediumCount_ { 0 };
     double lastExhaustAcousticStatePublishSeconds_ { -1.0 };
     bool exhaustAcousticEveryCoupling_ { false };

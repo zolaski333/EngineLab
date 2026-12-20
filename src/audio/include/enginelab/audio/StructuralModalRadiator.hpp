@@ -1,6 +1,8 @@
 #pragma once
 
 #include <enginelab/events/StructuralExcitationSample.hpp>
+#include <enginelab/events/TelemetryFrames.hpp>
+#include <enginelab/foundation/SizedArray.hpp>
 #include <enginelab/foundation/EngineTypes.hpp>
 
 #include <array>
@@ -58,6 +60,8 @@ public:
 
     /** Return signed far-field structure pressure at the observer, Pa. */
     [[nodiscard]] float process(const StructuralExcitationSample& excitation) noexcept;
+    /** The same over every cylinder of the engine (RealtimeEngineAudio). */
+    [[nodiscard]] float process(const StructuralExcitationFrame& excitation) noexcept;
 
     [[nodiscard]] bool valid() const noexcept { return !modes_.empty(); }
     [[nodiscard]] std::size_t modeCount() const noexcept { return modes_.size(); }
@@ -69,8 +73,9 @@ private:
     struct Mode final {
         ModeInfo info;
         StructuralModeDrive drive { StructuralModeDrive::headGas };
-        std::array<float, 32> participation {};
-        std::array<float, 32> legacyFlatIndexParticipation {};
+        // One lane per cylinder, never fewer than 32 (participationLanes_).
+        SizedArray<float> participation;
+        SizedArray<float> legacyFlatIndexParticipation;
         double torqueRadiusM { 0.05 };
         double angularFrequencyRadPerSecond {};
         double dampedFrequencyRadPerSecond {};
@@ -85,7 +90,12 @@ private:
         double surfaceVelocityRmsScale { 1.0 };
     };
 
+    template <typename Excitation>
+    [[nodiscard]] float processExcitation(const Excitation& excitation) noexcept;
+    [[nodiscard]] Mode makeMode() const;
+
     std::vector<Mode> modes_;
+    std::size_t participationLanes_ { 32 };
     Provenance provenance_ { Provenance::estimatedFamily };
     std::string source_;
     double sampleRateHz_ { 48'000.0 };

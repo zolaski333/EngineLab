@@ -14,7 +14,6 @@
 
 namespace enginelab {
 namespace {
-constexpr std::size_t maximumPaths = 8;
 constexpr std::size_t maximumComponents = 256;
 constexpr std::size_t maximumConnections = 1'024;
 
@@ -725,8 +724,6 @@ void bypassJunction(ExhaustNetworkConfig& network, std::uint32_t id) {
 ExhaustPathEditResult ExhaustPathTopologyEditor::createPathFromCylinder(
     EngineConfig& config, std::uint32_t sourcePathId, std::uint32_t cylinderId) {
     if (const auto error = validateStartingPoint(config)) return reject(*error);
-    if (config.exhaustPaths.size() >= maximumPaths)
-        return reject("Audio supports at most eight exhaust paths");
 
     auto candidate = config;
     const auto source = findPath(candidate, sourcePathId);
@@ -1451,8 +1448,7 @@ ExhaustPathEditResult ExhaustPathTopologyEditor::removeCrossover(
     for (const auto& component : network.components) everyPieceFed = everyPieceFed && cylindersOf.contains(root(component.id));
     const auto& induction = candidate.forcedInduction;
     const auto turbo = induction.enabled && induction.type == ForcedInductionType::turbocharger;
-    if (pieces.size() < 2U || !everyPieceFed
-        || candidate.exhaustPaths.size() + pieces.size() - 1U > maximumPaths)
+    if (pieces.size() < 2U || !everyPieceFed)
         return commitIfValid(config, std::move(candidate), pathId);
     // Each piece keeps the turbine it drove: the path's own for the first,
     // the next units for the next (as the simulator gave them, in the order

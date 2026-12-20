@@ -30,7 +30,11 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   local time stepping of the exhaust network (subcycling with refluxing:
   conservative and passive, but the frame gains -2 to +10 %, the 25 mm
   RD350 stays at 0.55 real time, and torque moves 0.5-3.3 % on four-strokes,
-  22 % on the RD350; journal 2026-12-04).
+  22 % on the RD350; journal 2026-12-04); storing the audio callback's
+  per-sample scratch, the structural frame and the modes' participation
+  inside their objects (an inline array up to the old 8 / 32 caps) to win
+  back the ~6 % the engine-sized buffers cost the callback: the gap stayed
+  (+1.8 points against +1.6, journal 2026-12-19).
 - **Two-stroke**: a 50 mm mesh; coupling the exhaust every substep beyond
   BDC-to-transfer-close, a characteristic valve, finer transfer coupling (none
   of them real time); un-gating exhaust oxidation before scavenging is right

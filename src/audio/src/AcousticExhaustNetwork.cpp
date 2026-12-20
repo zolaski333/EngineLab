@@ -225,9 +225,12 @@ struct AcousticExhaustNetwork::Impl final {
      *  reaction source strong enough to break the amplitude warp. */
     std::size_t linearSamplesLeft {};
     std::size_t linearHoldSamples {};
-    std::array<Medium, maximumPaths> media {};
-    std::array<Medium, maximumPaths> mediaTarget {};
-    std::array<StereoPressure, maximumPaths> lastJetNoise {};
+    // One entry per path lane (sizePathLanes); never resized while running.
+    std::vector<Medium> media = std::vector<Medium>(defaultPathLanes);
+    std::vector<Medium> mediaTarget = std::vector<Medium>(defaultPathLanes);
+    std::vector<StereoPressure> lastJetNoise = std::vector<StereoPressure>(defaultPathLanes);
+    std::vector<StereoPressure> result = std::vector<StereoPressure>(defaultPathLanes);
+    std::vector<double> totalOutletAreaM2 = std::vector<double>(defaultPathLanes);
     bool jetNoiseEnabled { true };
     bool mufflerFlowNoiseEnabled { false };
     double farFieldDensityKgPerM3 { 0.0 };
@@ -1210,11 +1213,38 @@ struct AcousticExhaustNetwork::Impl final {
                 * static_cast<double>(medium.soundSpeedMps)));
     }
 
+    /** One lane per path the compiled graph names, never fewer than the
+     *  default. Construction only. */
+    void sizePathLanes() {
+        std::size_t lanes = defaultPathLanes;
+        const auto cover = [&lanes](const auto& items) {
+            for (const auto& item : items)
+                lanes = std::max<std::size_t>(lanes, static_cast<std::size_t>(item.pathIndex) + 1U);
+        };
+        cover(ducts);
+        cover(junctions);
+        cover(cylinderPorts);
+        cover(outlets);
+        cover(sideBranchTerminals);
+        cover(mufflerSources);
+        if (lanes == media.size()) return;
+        media.assign(lanes, Medium {});
+        mediaTarget.assign(lanes, Medium {});
+        lastJetNoise.assign(lanes, StereoPressure {});
+        result.assign(lanes, StereoPressure {});
+        totalOutletAreaM2.assign(lanes, 0.0);
+    }
 };
 
 AcousticExhaustNetwork::AcousticExhaustNetwork(
     const ExhaustGraph& graph, std::span<const std::uint32_t> cylinderIds)
-    : impl_(std::make_unique<Impl>(graph, cylinderIds)) {}
+    : impl_(std::make_unique<Impl>(graph, cylinderIds)) {
+    impl_->sizePathLanes();
+}
+
+std::size_t AcousticExhaustNetwork::pathLanes() const noexcept {
+    return impl_ ? impl_->result.size() : defaultPathLanes;
+}
 
 AcousticExhaustNetwork::~AcousticExhaustNetwork() = default;
 
@@ -1347,7 +1377,7 @@ void AcousticExhaustNetwork::reset() noexcept {
     }
     std::fill(impl_->incident.begin(), impl_->incident.end(), 0.0F);
     std::fill(impl_->outgoing.begin(), impl_->outgoing.end(), 0.0F);
-    impl_->lastJetNoise.fill(StereoPressure {});
+    std::fill(impl_->lastJetNoise.begin(), impl_->lastJetNoise.end(), StereoPressure {});
     impl_->mediaInitialised = false;
 }
 
@@ -1441,7 +1471,8 @@ void AcousticExhaustNetwork::beginBlock(
     const auto ambientDensity = impl_->farFieldDensityKgPerM3 > 0.0
         ? impl_->farFieldDensityKgPerM3
         : ExhaustJetNoise::standardAmbientDensityKgPerM3;
-    std::array<double, maximumPaths> totalOutletAreaM2 {};
+    auto& totalOutletAreaM2 = impl_->totalOutletAreaM2;
+    std::fill(totalOutletAreaM2.begin(), totalOutletAreaM2.end(), 0.0);
     for (const auto& outlet : impl_->outlets) {
         const auto path = std::min<std::size_t>(
             outlet.pathIndex, totalOutletAreaM2.size() - 1U);
@@ -1593,14 +1624,15 @@ void AcousticExhaustNetwork::beginBlock(
     }
 }
 
-std::array<StereoPressure, AcousticExhaustNetwork::maximumPaths>
+std::span<const StereoPressure>
 AcousticExhaustNetwork::process(
     std::span<const float> cylinderSourcePressurePa,
     std::span<const CylinderBoundary> cylinderBoundaries,
     float delayRampCoefficient) noexcept {
-    std::array<StereoPressure, maximumPaths> result {};
+    auto& result = impl_->result;
+    std::fill(result.begin(), result.end(), StereoPressure {});
     if (!impl_->prepared) return result;
-    impl_->lastJetNoise.fill(StereoPressure {});
+    std::fill(impl_->lastJetNoise.begin(), impl_->lastJetNoise.end(), StereoPressure {});
     const auto ramp = std::clamp(delayRampCoefficient, 0.0F, 1.0F);
     if (impl_->hasValves) {
         // A step of the opening would step every wave through the face: it
@@ -2037,10 +2069,10 @@ bool AcousticExhaustNetwork::outletJetNoiseEnabled() const noexcept {
     return impl_ && impl_->jetNoiseEnabled;
 }
 
-std::array<StereoPressure, AcousticExhaustNetwork::maximumPaths>
+std::span<const StereoPressure>
 AcousticExhaustNetwork::lastOutletJetNoisePressure() const noexcept {
-    return impl_ ? impl_->lastJetNoise
-                 : std::array<StereoPressure, maximumPaths> {};
+    if (!impl_) return {};
+    return impl_->lastJetNoise;
 }
 
 bool AcousticExhaustNetwork::setPressureTap(
@@ -2092,6 +2124,14 @@ bool AcousticExhaustNetwork::valid() const noexcept {
 
 std::size_t AcousticExhaustNetwork::ductCount() const noexcept {
     return impl_ ? impl_->ducts.size() : 0U;
+}
+
+std::size_t AcousticExhaustNetwork::layoutDuctCount() const noexcept {
+    return impl_ ? impl_->layout.ducts().size() : 0U;
+}
+
+std::size_t AcousticExhaustNetwork::layoutOutletCount() const noexcept {
+    return impl_ ? impl_->layout.outlets().size() : 0U;
 }
 
 std::size_t AcousticExhaustNetwork::junctionCount() const noexcept {
