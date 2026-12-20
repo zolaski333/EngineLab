@@ -7,6 +7,8 @@ date when the code changes; measurement results go into the
 ## Project
 
 - [Vision](../VISION.md) — the intent of the project and how success is judged.
+- [Refuted](refuted.md) — what was measured and refuted; read it before
+  proposing a physics, sound or performance change.
 - [Measurement journal](journal.md) — dated measurement results, most recent
   first.
 - [Recording protocol](recording-protocol.md) — how a reference recording of a
@@ -32,6 +34,9 @@ date when the code changes; measurement results go into the
 
 ## Guides
 
+- [User guide](user-guide.md) — the application end to end, for a first-time
+  user: install, dyno, driving, the designers, the ECU, files, sound export,
+  performance and troubleshooting.
 - [Custom exhaust systems](custom-exhaust.md) — the exhaust graph and the
   exhaust designer.
 - [`.els` engine scripts](engine-scripting.md)

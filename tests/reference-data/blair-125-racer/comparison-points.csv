@@ -1,0 +1,7 @@
+engine_filter,metric,target_rpm,expected,tolerance,source
+Blair 125 racer,power_kw,9600,16.9,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)
+Blair 125 racer,power_kw,10400,20.4,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)
+Blair 125 racer,power_kw,11250,24.3,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)
+Blair 125 racer,power_kw,11800,25.8,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)
+Blair 125 racer,power_kw,12000,26.0,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)
+Blair 125 racer,power_kw,12300,25.3,0.15,Blair 1996 Sec. 5.5.2 Fig. 5.28 measured (read +-0.5 kW; comparison only - nothing is fitted to it)

@@ -22,6 +22,13 @@ struct ExhaustNetworkDiscretisation final {
      * times finer than the target. 1 cuts every duct to the target. */
     double taperedDuctRefinement { 1.0 };
     double taperAreaRatio { 1.25 };
+    /** Opt-in (an engine's `solver.exhaust_outlet_refinement_mm`): each
+     *  outlet walks upstream, duct by duct, until a junction or this reach,
+     *  and those ducts are cut to the network's own CFL length, so the time
+     *  step is unchanged and only the cell count grows. A coarse cell there
+     *  lets the ambient's oxygen reach the valve at idle (journal
+     *  2026-11-02). Zero, the default, leaves the mesh untouched. */
+    double outletRefinementReachM { 0.0 };
 
     [[nodiscard]] bool valid() const noexcept;
 };
@@ -162,6 +169,9 @@ struct CompiledExhaustOutlet final {
     AcousticPoint3M acousticAxis { 0.0, 1.0, 0.0 };
     AcousticTerminationType acousticTermination {
         AcousticTerminationType::unflanged };
+    /** The authored outlet component's id (ExhaustNode::sourceComponentId);
+     *  0 for a path compiled from the geometry-only fields. */
+    std::uint32_t sourceComponentId { 0 };
 };
 
 enum class ExhaustNetworkLayoutIssue : std::uint8_t {
@@ -287,6 +297,11 @@ public:
     [[nodiscard]] bool makeRestriction(std::size_t interfaceIndex) noexcept;
 
 private:
+    /** ExhaustNetworkDiscretisation::outletRefinementReachM, applied once
+     *  the cell counts and outlets are known. */
+    static void refineOutletEnds(ExhaustNetworkLayout& layout,
+                                 const ExhaustNetworkDiscretisation& discretisation);
+
     ExhaustNetworkDiscretisation discretisation_ {};
     std::vector<CompiledExhaustDuct> ducts_;
     std::vector<CompiledExhaustJunction> junctions_;
@@ -304,6 +319,19 @@ private:
  *  end is the inlet of a duct marked inletValve, in interface order. A face
  *  made a restriction (a turbine) carries none. */
 [[nodiscard]] std::vector<std::size_t> exhaustValveInterfaces(
+    const ExhaustNetworkLayout& layout);
+
+/** Which outlets each element's gas leaves by: one row per element, the ducts
+ *  first (ducts() order) then the junctions, of outlets().size() shares, flat.
+ *  The shares follow the mean flow of a linear resistance network (an
+ *  element resists by its length over its area squared, every cylinder port
+ *  injects the same flow, the outlets are at ambient): at a branch the gas
+ *  splits as that flow does, so a balance pipe between two like banks (an H)
+ *  carries none and each bank leaves by its own tip, while a well-mixed
+ *  crossover (an X) sends both banks to both. A row whose element has no
+ *  mean through-flow (a dead end, that balance pipe) is all zero; any other
+ *  row sums to 1. Bookkeeping for the view only: no solver reads it. */
+[[nodiscard]] std::vector<double> exhaustOutletShares(
     const ExhaustNetworkLayout& layout);
 
 } // namespace enginelab::gasdynamics

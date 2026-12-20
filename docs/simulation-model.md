@@ -34,6 +34,24 @@ always runs `realtime`; the others are for the harnesses (`--accuracy`), and
 (`--exhaust-cell-mm`, `--coupling-us`, `--crank-degrees`, `--taper-refine`,
 `--min-duct-cells`), which is how a convergence study changes one factor.
 
+### Fine outlet mesh (per engine, off by default)
+
+`solver.exhaust_outlet_refinement_mm` (0 by default; the exhaust designer's
+**Fine outlet mesh** sets 300) cuts the ducts within that reach upstream of
+each outlet to the network's own CFL length, its shortest cell
+(`ExhaustNetworkDiscretisation::outletRefinementReachM`). Each outlet walks
+upstream duct by duct until a junction, a cylinder port or the reach; a duct
+that starts inside the reach is cut whole, and the network's cell budget
+(1,024) is never exceeded. The time step does not move; only the cell count,
+so the cost, grows. Why: a 360 mm cell at the tailpipe lets the outside air's
+oxygen diffuse back to the valve at idle, and the engine burns it (a designed
+sport 125 idled at 2,074 rpm for 1,300 on 2026-11-02; today the idle governor
+holds 1,299 by closing the idle air, and the trapped charge is still 1.8 x
+the delivered one, 1.1 with the option; journal 2026-12-19).
+It is the engine's choice because it moves the sound and costs real time
+(journal 2026-12-19 for the measurements). A running engine takes it live,
+as a remesh. Valid 0 to 5,000 mm.
+
 What a profile is, and is not: a numerical resolution of the same model. It
 changes no physical constant, and the ladder's finest rung is not converged
 either: on the two-strokes the observed order is about 1 (journal
@@ -113,6 +131,26 @@ the 1-D ducts carry the same laws. A calorically perfect gas (N2 at 5/2 R,
 the products at gamma 1.26 at every temperature) expanded a burnt charge at
 ~1.35 and so extracted ~13 % too much work.
 
+A four-stroke spark piston engine's cylinders also hold their burned gas in
+chemical equilibrium (`BurnedGasDissociation`): above 1,700 K part of the
+internal energy sits in the CO, H2, OH, H, O and NO the products dissociate
+into, and the gas has a few more moles. A table computed offline with Cantera
+(`tools/fuel_air_cycle.py --dissociation-cpp`, NASA data; nothing in the build
+needs Cantera) gives, per mole of products, that energy and those moles over
+temperature (1,700-3,600 K; zeroing it under 1,700 K moves the ideal cycle
+by at most 0.0002), the gas's molar density and its excess oxygen;
+the cell's temperature is the exact root of its sensible energy plus that
+energy on the table's linear pieces, and its pressure counts the extra moles.
+A volume change steps frozen, then the gas re-equilibrates at the new volume.
+On the ideal fuel-air cycle this costs what Cantera's equilibrium does (rc
+11.5, lambda 1.0: 1.5 points; peak 3,196 -> 2,924 K, end of expansion 30 K
+hotter; `EngineLab.BurnedGasDissociation`). Not modelled: kinetics (the NO
+recombines as the gas cools), the dissociation's own heat capacity in gamma
+and the speed of sound, and the gas handed to the 1-D exhaust, which reads
+it frozen (at an open exhaust valve, ~1,800 K, the table holds ~0.5 % of the
+gas's energy). The rotary, two-strokes and diesels keep the frozen gas, as do
+fuels other than the isooctane surrogate the table was computed for.
+
 Temperature and pressure stay derived from all the conserved internal energy,
 including beyond the usual thermal range of the engine: no display ceiling can
 hide an energy reserve in a cell.
@@ -180,6 +218,12 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   fill and the cycle's events read it). Assumptions: every window's bottom
   is at bottom dead centre; no bridge flow interaction (Fleck et al. measured
   two adjacent transfers together, not modelled); no jet direction (phase 5).
+  Where they are set: window by window in the file; a group's corner radius
+  in New engine (`port_corner_radius_mm`), the app's port inspector and
+  engine scripts, which make a plain port one window first. The inspector's
+  and a script's timing and width move and scale a group's windows
+  (`movePortGroup`, `resizePortGroup`). The 3-D view still draws each group
+  as one square-cornered window at its earliest angle.
 - **Port discharge maps** (optional, per window): Cd against the area ratio
   (open over fully open) and the static pressure ratio, one table each way,
   bilinear and held at the edges. The pressure ratio is the last exchange's
@@ -204,8 +248,13 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   `EngineLab.TwoStrokePortWindows`). With ducts, the intake path's runner
   length and diameter no longer reach the physics. Not modelled: the ducts'
   bends and their curvature loss, flow between ducts, a duct's own wall heat
-  beyond the runner's law; the flow samples for audio and telemetry read the
-  first duct only.
+  beyond the runner's law. The audio sample and the telemetry see the ducts
+  as one transfer port: the flow and conductance are every duct's sum, and
+  the port's pressure, density and speed of sound every duct's port cell
+  weighted by its windows' open area (equally while all are shut). The
+  physics' own runner state (a window's discharge map without a duct
+  pressure yet, the Helmholtz telemetry, the column velocity) stays the
+  first duct's.
 - **Crankcase pumping**: each cylinder has its own intake path (validation
   enforces one cylinder per path). That path's plenum is the crankcase: its
   volume follows the piston's underside every substep, adiabatically, between
@@ -348,7 +397,20 @@ spark, injection, the trapped-charge latch and the cycle telemetry follow it.
   cylinder (the zone has no temperature of its own); backflow into the
   transfers leaves at the mean composition; the share between displacement
   and mixing comes from the front race above, an approximation with no
-  measured coefficient (Blair's SE-SR curves are not used). A loop length of
+  measured coefficient. **Measured curve, off by default**:
+  `two_stroke.scavenge_curve: { k0, k1, k2 }` replaces the front race by a
+  cylinder's measured isothermal curve, `ln(1 - SE_v) = k0 + k1 SR_v + k2
+  SR_v^2` (Blair 1996, Sec. 3.3.1-3.3.3, Eqs. 3.3.3 and 3.3.12; his Fig. 3.16
+  gives the constants of the cylinders he tested). While the transfers are
+  open the port is offered the share of the residual zone that makes its
+  outflow carry the curve's exhaust purity, `1 + (k1 + 2 k2 SR_v) exp(...)`,
+  at the scavenge ratio the curve puts at the cylinder's own SE_v (volume is
+  moles at one temperature and pressure: `SE_v = 1 - zone / cylinder` in
+  moles); a purity above the cylinder's own is held at mixing
+  (`mixedFractionOnCurve`). On a constant-volume cylinder it traces YAM14 and
+  SCRE within 5e-3 above SR 1.5 (2e-2 below, where Blair's fits pass above
+  perfect displacement). Blair applies his two-zone, two-temperature version
+  (Sec. 3.3.2-3.3.3, `Ctemp`); the cylinder here has one temperature. A loop length of
   zero gives the perfectly mixed cylinder (the share is zero), and a
   four-stroke never opens a window, so its exhaust boundary is bit-for-bit
   unchanged (2JZ and LS3 sweeps, `IntakeDuctBench` checksums).
@@ -696,7 +758,16 @@ of the liquid in the bottle (the vapour phase's lower flow).
 ## Ignition, flame and knock
 
 A spark is scheduled per cylinder. Before the kernel is born, an ignition delay
-depends on pressure, temperature, equivalence ratio and residuals. The laminar
+depends on pressure, temperature, equivalence ratio and residuals
+(`FlamePhysicsModel::ignitionDelaySeconds`): 0.35 ms at 700 K and 1 atm, its
+temperature, pressure and residual terms unsourced. Lean of stoichiometric, a
+four-stroke's mixture term follows Quader (SAE 741055, fig. 19): 1.6 times its
+value at phi 1.0 by phi 0.8, 2.9 at the lean limit, 0.675. It is a time, so
+in crank degrees it grows with speed (Quader's fig. 20 has the lean-limit
+delay constant in degrees from 600 to 1,500 rpm: not followed, a second
+factor). Heywood (9.2.3) counts no physical delay: the flame-development angle,
+spark to 10 % burned, is the measured quantity; the model's reads 13-22 deg at
+full load (`DynoSweepHarness --energy-balance`, `spark_to_ca10_deg`). The laminar
 speed follows a Metghalchi-Keck type correlation; a closure based on mean
 piston speed adds turbulence, while dilution reduces speed and efficiency. The
 turbulence term grows with load up to a full cylinder and no further: the
@@ -811,16 +882,16 @@ wastegate holds the boost, the map only shows while the turbo spools. The
 compressor efficiency stays the authored constant: an efficiency island was
 measured further from the makers' torque figures (journal 2026-10-15).
 
-Past its top speed line (`maximum_shaft_speed_rpm`, by default 1.3 times
-the design speed; the catalogue peaks at 1.07) a wheel's tips go
+Past its top speed line (1.3 times the design speed; the catalogue peaks
+at 1.07) a wheel's tips go
 transonic: its efficiency falls as `(N / N_max)^-8`, half at 9 % past it,
 on the shaft's work and on the charge's heating alike, so the shaft is held
 near the line however much energy the turbine brings. Under the line the
-efficiency is the authored one, bit for bit. A wheel held past it is
-damaged (`wheelDamage`, `2 x^2` per second, `x` the share past the line);
-at 1 it bursts: the shaft stops and the engine runs without boost until it
-is reset. Both show as `ActiveLimit::turboOverspeed`, and the 3-D view's
-turbo inspector shows the line (editable) and the damage. The shape of the
+efficiency is the authored one, bit for bit. The wheel is not damaged
+past it: a burst wheel only ever stopped the boost of a line set by
+mistake, and the owner took it out (2026-11-27). Running past the line
+shows as `ActiveLimit::turboOverspeed` and in the 3-D view's turbo
+inspector; the line follows the design shaft speed. The shape of the
 collapse is a choice, not a fitted map (journal 2026-11-11): a real
 compressor map's speed lines bunch up towards choke there.
 
@@ -833,6 +904,19 @@ compressors feed one charge and are solved together every 0.25 ms: the common
 pressure ratio at which the flows their maps pass at their own speeds add up
 to the engine's draw. A turbocharger fed by fewer cylinders spins slower and
 passes less of the air, without any special rule.
+
+`unit_sizes` (four numbers, 0.1 to 10, all 1 by default) makes the units
+unequal: unit i is the authored one scaled as `withTurbochargerCount` scales
+a split, to `size` times its flow at the same tip speed (compressor design
+flow, turbine and wastegate areas times the size; inducer and exducer times
+its root; design speed over the root; inertia times size^2.5; bearing loss
+times the root; `turbochargerUnit()`). Each compressor reads its own map in
+the parallel solve, each shaft its own inertia, each turbine face its own
+area, and the overspeed line is each unit's. A smaller unit spins faster and
+spools sooner. All sizes 1 run the identical-unit arithmetic unchanged (the
+catalogue bit for bit). The turbocharger's sound and its 3-D drawing stay the
+authored unit's. A sequential system (one unit cut in at speed) is not
+modelled: both units always run.
 
 `compressor_surge` (off by default) resolves the compressor duct and the
 charge in time, Greitzer's model (ASME J. Eng. Power 98, 1976): the duct's
@@ -858,8 +942,21 @@ now the knock control spends that margin and they land 7-13 % over (journal
 
 The turbine lives in the exhaust gas network, as a restriction face (the same
 primitive as an individual throttle) on the single outgoing face of the first
-junction where all of a path's cylinders have met. The face opens to the
-turbine plus open wastegate area, times the path's share of the cylinders.
+junction where all of a path's cylinders have met, when every route from them
+to the tailpipes crosses it. A path whose banks meet only through an H or an
+X (a twin-turbo V with a balance pipe) has no such face: each bank's collector
+gets one instead, the junctions that reach the most cylinders first, until
+each of the path's cylinders crosses exactly one, and the balance pipe sits in
+the downpipes after the turbines, where road twin-turbo engines carry it
+(Watson and Janota 8.6, figure 8.18: a turbine a bank is the ideal pulse
+system; joining the banks ahead of the turbine makes their pulses interfere).
+The path's first face drives its unit, the next faces the next units, in the
+order of their first cylinders in the path. A balance pipe ahead of the
+turbines (pulse sharing between the manifolds) is not modelled as such:
+where no single face carries a set of cylinders alone, the turbine falls
+back to the outlets as below (no such graph measured).
+The face opens to the turbine plus open wastegate area, times the face's
+share of its turbocharger's cylinders.
 Every pulse crosses it as an isentropic orifice fed by the collector's
 stagnation state; the turbine's share of the flow (its area over the total)
 gives up `eta * cp * T0 * (1 - (p_out/p0)^((gamma-1)/gamma))` per kilogram,
@@ -869,6 +966,21 @@ and the wastegate jet is dissipated in the housing. `EngineLab.RestrictionFace`
 checks the choked flow, the work against its isentropic ceiling, the energy
 balance and the cooling. The manifold therefore sits at turbine inlet
 pressure and the downpipe at turbine outlet pressure, pulse by pulse.
+
+That one nozzle is, in Watson and Janota's words (*Turbocharging the Internal
+Combustion Engine*, 1982, 15.10.1, p. 545), a convenient but major
+simplification: it chokes at an overall ratio of 1.85, where a radial inflow
+turbine, a nozzle ring and a rotor in series (4.7, p. 185-186), only chokes
+near 3.5. `turbine_nozzle_and_rotor` (off by default) passes the wheel's
+share through two isentropic nozzles in series instead, the rotor's throat
+sized so that both choke together (so the choked flow, and the authored area,
+are unchanged): the flow over one nozzle's is 1 below an overall ratio of
+r*^2 (0.28 for gamma 1.4), falls to 1/sqrt(1 + r*^2) (0.88) with no pressure
+drop, and is solved per face and pulse by regula falsi
+(`gasdynamics::turbineNozzleRotorFlowRatio`). The rotor's speed dependence
+(its centrifugal field opposes the flow) and an efficiency against U/C are
+not modelled: the book itself finds a single speed line usually adequate
+(15.10.2), and no catalogue turbo authors a turbine tip diameter.
 
 If a path has no such junction (a custom graph without a collector), the
 older model applies: every outlet is narrowed by the turbine and wastegate
@@ -900,6 +1012,44 @@ by one cylinder takes each blowdown whole, so its wastegate is sized at 3.0
 times the turbine area instead of 1.5 (a designed 0.5 L single held its gate
 fully open and read 2.2 for 1.56 at 1.5 times).
 
+### Sequential turbochargers
+
+A fixed turbine's effective area is nearly constant, so the energy it
+recovers, and the boost, rise with engine speed: a small turbine helps low
+speed and chokes high speed, a large one the reverse (Watson and Janota 1982,
+10.4, fig. 10.23 and table 10.1; "ideally a variable geometry turbine is
+required", p. 362; 13.8.4). A sequential pair switches that area in two
+steps. `forced_induction.sequential` (off by default, read only with
+`turbocharger_count: 2`) runs unit 1 alone at low speed. The ECU opens unit
+2's exhaust cut-off valve once the engine is at or above
+`sequential_switch_rpm` with the boost at `sequential_switch_boost_share` of
+the target's gauge boost, and shuts it below the switch speed less
+`sequential_hysteresis_rpm` or under `sequential_return_boost_share` of it,
+never within 0.5 s of the last switch (`sequentialMinimumDwellSeconds`, a
+modelling choice: the dip as the second turbine takes its gas could otherwise
+close it again). The second compressor's charge-control valve opens once its
+wheel, still shut off, holds the charge's pressure at no flow, so the charge
+never blows back through it (one compressor surging the other: Watson and
+Janota 9.4, p. 336), and shuts with the stage. Below it that wheel passes no
+air and takes no compressor work (only its bearing loss): a real one
+recirculates, which is not modelled. `sequential_pre_spool_rpm` (0, none, by
+default) opens a bypass that passes `sequential_pre_spool_area_share` of the
+second turbine's area from that speed while the cut-off valve is still shut,
+so its shaft turns before the switch. Every valve strokes linearly in
+`sequential_valve_s`.
+
+Both turbines hang on one manifold: every turbine face of the exhaust network
+opens to the primary's area and the secondary's open area, each with its own
+share of the wastegate (the secondary's behind its valve, so the primary
+alone keeps one unit's gate authority: a gate sized for both ran the boost
+loop into a 0.07-0.78 limit cycle, torque 280-430 N.m, on a designed I6),
+and its work shares out as the two open turbine areas. With both valves open the pair is the
+parallel pair exactly. The designer's "2, sequential" choice switches at half
+the redline with no pre-spool, a first guess and not a maker's figure; the
+2JZ-GTE and 13B-REW switch points are not in any source at hand, so none is
+quoted. The 3-D view and the sound draw and voice the pair as the parallel
+one.
+
 ## Exhaust
 
 Each `ExhaustPathConfig` can hold a custom DAG. The physical compiler keeps
@@ -915,10 +1065,12 @@ Cylinders use Woschni's instantaneous convective correlation rather than a
 constant conductance. A diesel adds its combustion term, C2 = 3.24e-3 m/(s K)
 times Vd Tr / (pr Vr) times the pressure above the motored one, extrapolated
 from the state at intake closing (n = 1.35): without it the TDI turned 51 % of
-its fuel into indicated work at full load (171 g/kWh). A spark engine keeps
-the motored term only: with the combustion term the lugged and launched
-engines the tests hold stall (journal 2026-10-23), and it is not measured
-there since. Intake ducts and every
+its fuel into indicated work at full load (171 g/kWh). A four-stroke spark
+engine takes the same term (Energies 2025, 18, 475, eq. 10, isooctane CFR
+engine): with its burnable fuel burnt to 0.97, the motored term alone left
+the K20A at lambda 1 converting 0.40-0.42 of its fuel to brake work, over the
+best production engine's 0.398 (journal 2026-11-28). The rotary and the
+two-strokes keep the motored term. Intake ducts and every
 cell of the exhaust network have a
 metal wall with finite heat capacity. Internal exchange is integrated
 analytically and conserves gas + wall energy; only the explicitly accounted

@@ -1,6 +1,7 @@
 add_library(EngineLabPhysics STATIC
     src/SimplifiedGasolinePhysics.cpp
     src/ConservativeGasSystem.cpp
+    src/BurnedGasDissociation.cpp
     src/FlamePhysicsModel.cpp
     src/CompressionIgnitionModel.cpp
     src/FuelInjectionModel.cpp

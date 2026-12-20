@@ -52,8 +52,14 @@ namespace {
 
 } // namespace
 
-TubeContact tubeContact(Vec3 q, float reach, const std::vector<Vec3>& p, const std::vector<float>* radii, float radius,
-                        std::size_t skipFrom, std::size_t skipTo) {
+namespace {
+
+/** tubeContact; `positiveOnly` leaves out a segment that cannot overlap q's
+    sphere (its far side from q is beyond reach and its radii), so the
+    deepest contact is the same whenever it is positive. */
+template <bool positiveOnly>
+TubeContact contactOf(Vec3 q, float reach, const std::vector<Vec3>& p, const std::vector<float>* radii, float radius,
+                      std::size_t skipFrom, std::size_t skipTo) {
     TubeContact deepest { -std::numeric_limits<float>::max(), {} };
     const auto n = p.size();
     if (n < 2U) return deepest;
@@ -80,6 +86,13 @@ TubeContact tubeContact(Vec3 q, float reach, const std::vector<Vec3>& p, const s
         if (skipped(k) || span < 1.0e-4F) continue;
         const auto clear = 2.0F * (std::max(radiusAt(k), radiusAt(k + 1U)) + reach);
         if ((behindStart && from < clear) || (pastEnd && total - arc < clear)) continue;
+        if constexpr (positiveOnly) {
+            // |q - c| >= |q - p[k]| - span: beyond reach + both radii (and a
+            // millimetre for rounding), the overlap is negative.
+            const auto e = q - p[k];
+            const auto far = span + reach + std::max(radiusAt(k), radiusAt(k + 1U)) + 1.0F;
+            if (dot(e, e) > far * far) continue;
+        }
         const auto s = std::clamp(dot(q - p[k], d) / (span * span), 0.0F, 1.0F);
         const auto c = p[k] + d * s;
         const auto rb = radiusAt(k) + (radiusAt(k + 1U) - radiusAt(k)) * s;
@@ -89,6 +102,34 @@ TubeContact tubeContact(Vec3 q, float reach, const std::vector<Vec3>& p, const s
         if (found.depth > deepest.depth) deepest = found;
     }
     return deepest;
+}
+
+} // namespace
+
+TubeContact tubeContact(Vec3 q, float reach, const std::vector<Vec3>& p, const std::vector<float>* radii, float radius,
+                        std::size_t skipFrom, std::size_t skipTo) {
+    return contactOf<false>(q, reach, p, radii, radius, skipFrom, skipTo);
+}
+
+bool tubeOverlapExceeds(Vec3 q, float reach, const RouteTube& tube, float allowance) {
+    const auto& p = tube.points;
+    if (p.size() < 2U) return false;
+    // An overlap beyond allowance >= 0 needs q within reach + r of a segment,
+    // or, behind an open end, within sqrt(reach^2 + (r + reach)^2) of the
+    // end's centre: both within 2 reach + r (+1 mm for rounding) of the box.
+    Vec3 low = p.front(), high = p.front();
+    float widest = 0.0F;
+    for (std::size_t k = 0; k < p.size(); ++k) {
+        low = { std::min(low.x, p[k].x), std::min(low.y, p[k].y), std::min(low.z, p[k].z) };
+        high = { std::max(high.x, p[k].x), std::max(high.y, p[k].y), std::max(high.z, p[k].z) };
+        widest = std::max(widest, tube.radii[k]);
+    }
+    const auto margin = 2.0F * std::max(reach, 0.0F) + widest + 1.0F;
+    if (allowance >= 0.0F
+        && (q.x < low.x - margin || q.x > high.x + margin || q.y < low.y - margin || q.y > high.y + margin
+            || q.z < low.z - margin || q.z > high.z + margin))
+        return false;
+    return tubeContact(q, reach, p, &tube.radii).depth > allowance;
 }
 
 namespace {
@@ -258,19 +299,19 @@ void relaxRoutes(std::vector<RoutedPipe>& pipes, const std::vector<RouteTube>& o
                 auto& q = c.p[i];
                 for (std::size_t o = 0; o < fixed.size(); ++o) {
                     if (!fixedBounds[o].contains(q, reach)) continue;
-                    const auto hit = tubeContact(q, reach, fixed[o].points, &fixed[o].radii);
+                    const auto hit = contactOf<true>(q, reach, fixed[o].points, &fixed[o].radii, 0.0F, 0, 0);
                     if (hit.depth > 0.0F) q += hit.normal * hit.depth;
                 }
                 for (std::size_t b = 0; b < chains.size(); ++b) {
                     const auto& other = chains[b];
                     if (b == a) {
                         const auto from = i > window ? i - window : 0U;
-                        const auto hit = tubeContact(q, reach, other.p, nullptr, other.pipe->radius, from, i + window);
+                        const auto hit = contactOf<true>(q, reach, other.p, nullptr, other.pipe->radius, from, i + window);
                         if (hit.depth > 0.0F) q += hit.normal * (0.5F * hit.depth);
                         continue;
                     }
                     if (!other.bounds.contains(q, reach)) continue;
-                    const auto hit = tubeContact(q, reach, other.p, nullptr, other.pipe->radius);
+                    const auto hit = contactOf<true>(q, reach, other.p, nullptr, other.pipe->radius, 0, 0);
                     if (hit.depth > 0.0F) q += hit.normal * (0.5F * hit.depth);
                 }
                 for (const auto& solid : solids) {

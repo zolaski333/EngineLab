@@ -394,6 +394,7 @@ template <typename T>
     assignIfPresent(node, "intake_flow_coefficient", value.intakeFlowCoefficient);
     assignIfPresent(node, "exhaust_flow_coefficient", value.exhaustFlowCoefficient);
     assignIfPresent(node, "exhaust_port_head_area_fraction", value.exhaustPortHeadAreaFraction);
+    assignIfPresent(node, "exhaust_port_diameter_mm", value.exhaustPortDiameterMm);
     assignIfPresent(node, "variable_profile_enabled", value.variableProfileEnabled);
     assignIfPresent(node, "switch_rpm", value.switchRpm);
     assignIfPresent(node, "switch_throttle", value.switchThrottle);
@@ -679,7 +680,18 @@ template <typename T>
     assignIfPresent(node, "turbocharger_count", value.turbochargerCount);
     assignIfPresent(node, "compressor_design_mass_flow_kg_s", value.compressorDesignMassFlowKgPerSecond);
     assignIfPresent(node, "intercooler_effectiveness", value.intercoolerEffectiveness);
-    assignIfPresent(node, "maximum_shaft_speed_rpm", value.maximumShaftSpeedRpm);
+    assignIfPresent(node, "turbine_nozzle_and_rotor", value.turbineNozzleAndRotor);
+    if (const auto sizes = node["unit_sizes"]; sizes && sizes.IsSequence())
+        for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), value.unitSizes.size()); ++unit)
+            value.unitSizes[unit] = sizes[unit].as<double>();
+    assignIfPresent(node, "sequential", value.sequential);
+    assignIfPresent(node, "sequential_switch_rpm", value.sequentialSwitchRpm);
+    assignIfPresent(node, "sequential_switch_boost_share", value.sequentialSwitchBoostShare);
+    assignIfPresent(node, "sequential_hysteresis_rpm", value.sequentialHysteresisRpm);
+    assignIfPresent(node, "sequential_return_boost_share", value.sequentialReturnBoostShare);
+    assignIfPresent(node, "sequential_pre_spool_rpm", value.sequentialPreSpoolRpm);
+    assignIfPresent(node, "sequential_pre_spool_area_share", value.sequentialPreSpoolAreaShare);
+    assignIfPresent(node, "sequential_valve_s", value.sequentialValveSeconds);
     return value;
 }
 
@@ -876,6 +888,7 @@ void applyCrankOffsets(EngineConfig& config) {
 [[nodiscard]] EngineSpec decodeEngineSpec(const YAML::Node& node) {
     requireKnownKeys(node, { "name", "cycle", "fuel", "use", "layout", "cylinders", "rotors", "bank_count", "bank_angle_deg",
         "bank_angles_deg", "bore_mm", "stroke_mm", "displacement_l", "induction", "boost_pressure_ratio", "turbochargers",
+        "sequential_turbochargers",
         "firing_order", "crank_offsets_deg", "crank_pins", "two_stroke_intake", "two_stroke_intake_reed",
         "exhaust_system", "exhaust_silencer", "fuel_system", "intake_style", "overrides" }, "design");
     EngineSpec spec;
@@ -910,6 +923,7 @@ void applyCrankOffsets(EngineConfig& config) {
     else throw std::runtime_error("Unknown induction: " + induction);
     assignIfPresent(node, "boost_pressure_ratio", spec.boostPressureRatio);
     assignIfPresent(node, "turbochargers", spec.turbochargerCount);
+    assignIfPresent(node, "sequential_turbochargers", spec.sequentialTurbochargers);
     assignIfPresent(node, "firing_order", spec.firingOrder);
     assignIfPresent(node, "crank_offsets_deg", spec.crankOffsetsDegrees);
     const auto pins = node["crank_pins"].as<std::string>("automatic");
@@ -1034,6 +1048,7 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(solver, "maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz);
         assignIfPresent(solver, "maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep);
         assignIfPresent(solver, "gas_substeps", config.solver.gasSubsteps);
+        assignIfPresent(solver, "exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm);
     }
     if (const auto rotary = engine["rotary"]) {
         assignIfPresent(rotary, "generating_radius_mm", config.rotary.generatingRadiusMm);
@@ -1099,6 +1114,13 @@ void applyCrankOffsets(EngineConfig& config) {
             assignIfPresent(node, "length_mm", config.twoStroke.inletTractLengthMm);
             assignIfPresent(node, "diameter_mm", config.twoStroke.inletTractDiameterMm);
             assignIfPresent(node, "slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm);
+        }
+        if (const auto node = ports["scavenge_curve"]) {
+            auto& curve = config.twoStroke.scavengeCurve;
+            curve.enabled = true;
+            assignIfPresent(node, "k0", curve.k0);
+            assignIfPresent(node, "k1", curve.k1);
+            assignIfPresent(node, "k2", curve.k2);
         }
         const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
             const auto list = ports[key];

@@ -21,6 +21,7 @@
 #include <enginelab/simulation/EngineSimulator.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -29,6 +30,7 @@
 #include <iostream>
 #include <memory>
 #include <numeric>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -170,6 +172,10 @@ void inlineSevenFromNothing() {
     const auto best = inlineFiringOrders(7, EngineCycle::fourStroke, 36.0 / 115.2, 1).front();
     require(config.firingOrder == best.order, "it is the best balanced order");
     evenlySpaced(config);
+    // The table shows the engine's own bore / stroke, not the use's 1.00
+    // beside a given 84 x 72 mm (screen tour 2026-12-11).
+    const auto* ratio = valueOf(engine, "bore_stroke_ratio");
+    require(ratio && std::abs(ratio->value - 84.0 / 72.0) < 1.0e-9, "the bore / stroke row is the given 84 / 72");
     const auto* redline = valueOf(engine, "redline_rpm");
     require(redline && !redline->overridden && !redline->rule.empty(), "the redline is derived, with its rule");
     require(redline->value > 7'500.0 && redline->value < 9'500.0, "a 72 mm stroke revs to 8,000-9,000 rpm");
@@ -693,7 +699,9 @@ void exhaustIsDesigned() {
     auto turbo = vee(8, 90.0, EngineUse::sportCar, 4.4);
     turbo.induction = Induction::turbocharged;
     turbo.exhaustSystem = ExhaustSystem::dualXPipe;
-    require(!designEngine(turbo, parts()).config, "an X-pipe ahead of the turbines is refused");
+    const auto turboX = designEngine(turbo, parts());
+    require(turboX.config && outletsOf(*turboX.config) == 2,
+        "an X-pipe on a turbocharged V8, after its turbines (it was refused): " + turboX.error);
 
     four.exhaustSystem = ExhaustSystem::single;
     four.exhaustSilencer = ExhaustSilencer::none;
@@ -756,6 +764,146 @@ void hPipeFlowsBothWays() {
     require(most > 500.0 && least < -500.0, "the balance pipe is driven from either side over the cycle");
 }
 
+/** The cylinders upstream of each turbine face of `simulator`, with the unit
+ *  it drives. */
+[[nodiscard]] std::vector<std::pair<std::vector<std::uint32_t>, std::size_t>> turbinesOf(
+    const EngineSimulator& simulator) {
+    using gasdynamics::ExhaustEndpointType;
+    const auto& layout = simulator.exhaustLayout();
+    const auto ducts = layout.ducts().size();
+    const auto slot = [ducts](const gasdynamics::ExhaustEndpoint& endpoint) {
+        return endpoint.type == ExhaustEndpointType::junction ? ducts + endpoint.elementIndex : endpoint.elementIndex;
+    };
+    std::vector<std::pair<std::vector<std::uint32_t>, std::size_t>> faces;
+    for (const auto& placement : simulator.exhaustTurbineFacePlacements()) {
+        std::vector<char> upstream(ducts + layout.junctions().size(), 0);
+        upstream[slot(layout.interfaces()[placement.interfaceIndex].upstream)] = 1;
+        for (auto changed = true; changed;) {
+            changed = false;
+            for (const auto& face : layout.interfaces())
+                if (upstream[slot(face.downstream)] != 0 && upstream[slot(face.upstream)] == 0) {
+                    upstream[slot(face.upstream)] = 1;
+                    changed = true;
+                }
+        }
+        std::vector<std::uint32_t> cylinders;
+        for (const auto& port : layout.cylinderPorts())
+            if (upstream[slot(port.networkEndpoint)] != 0) cylinders.push_back(port.cylinderId);
+        std::sort(cylinders.begin(), cylinders.end());
+        faces.emplace_back(std::move(cylinders), placement.turbocharger);
+    }
+    return faces;
+}
+
+/** Each bank's exhaust drives its own turbine, one unit a bank: what a
+ *  balance pipe after the turbines leaves of a twin-turbo V. */
+void requireTurbinePerBank(const EngineConfig& config, const std::string& what) {
+    const auto rig = std::make_unique<Rig>(config);
+    const auto faces = turbinesOf(*rig->simulator);
+    std::cout << "  " << what << ": " << faces.size() << " turbine face(s)";
+    for (const auto& [cylinders, unit] : faces) {
+        std::cout << " [unit " << unit << ":";
+        for (const auto id : cylinders) std::cout << ' ' << id;
+        std::cout << ']';
+    }
+    std::cout << '\n';
+    require(faces.size() == config.banks.size(), what + ": a turbine face per bank");
+    std::vector<std::size_t> units;
+    for (const auto& bank : config.banks) {
+        auto ids = bank.cylinderIds;
+        std::sort(ids.begin(), ids.end());
+        const auto face = std::find_if(faces.begin(), faces.end(),
+            [&ids](const auto& item) { return item.first == ids; });
+        require(face != faces.end(), what + ": each turbine takes one bank's exhaust, all of it and only it");
+        units.push_back(face->second);
+    }
+    std::sort(units.begin(), units.end());
+    require(std::adjacent_find(units.begin(), units.end()) == units.end(), what + ": each bank drives its own unit");
+}
+
+/** A twin-turbo V8 with an H or an X: the balance pipe goes after the
+ *  turbines, in the downpipes, as on a road twin-turbo V (Watson & Janota
+ *  8.6: one turbine a bank keeps each bank's pulses apart). It was refused
+ *  by the designer and the exhaust editor, and an engine file that had one
+ *  put a single turbine on the H's merge (every cylinder's share, the other
+ *  bank's pipe bypassing it) or, with an X, lumped it at the outlets. */
+void twinTurboTakesABalancePipe() {
+    auto spec = vee(8, 90.0, EngineUse::sportCar, 4.4);
+    spec.induction = Induction::turbocharged;
+    spec.turbochargerCount = 2;
+    spec.exhaustSystem = ExhaustSystem::dual;
+    const auto dual = designed(spec);
+    requireTurbinePerBank(*dual.config, "dual twin-turbo V8");
+
+    // An engine file: the naturally aspirated V8's H or X, the twin turbos'
+    // induction on it.
+    for (const auto system : { ExhaustSystem::dualHPipe, ExhaustSystem::dualXPipe }) {
+        auto natural = spec;
+        natural.induction = Induction::natural;
+        natural.turbochargerCount = 1;
+        natural.exhaustSystem = system;
+        auto file = *designed(natural).config;
+        file.forcedInduction = dual.config->forcedInduction;
+        if (const auto error = validateEngineConfig(file)) require(false, "the file is valid: " + *error);
+        requireTurbinePerBank(file, system == ExhaustSystem::dualHPipe ? "file, H" : "file, X");
+    }
+
+    // The designer's H and X.
+    for (const auto system : { ExhaustSystem::dualHPipe, ExhaustSystem::dualXPipe }) {
+        auto crossed = spec;
+        crossed.exhaustSystem = system;
+        const auto built = designEngine(crossed, parts());
+        require(built.config.has_value(), "the designer builds a twin-turbo V8 with an H or X: " + built.error);
+        requireTurbinePerBank(*built.config, system == ExhaustSystem::dualHPipe ? "designer, H" : "designer, X");
+    }
+
+    // The exhaust editor's one-click H on the dual: the two paths become one,
+    // each bank keeping its unit; taken off, two paths again.
+    for (const auto kind : { ExhaustCrossoverKind::hPipe, ExhaustCrossoverKind::xPipe }) {
+        auto clicked = *dual.config;
+        const auto added = ExhaustPathTopologyEditor::addCrossover(clicked, 1, kind);
+        require(added && clicked.exhaustPaths.size() == 1U,
+                "the editor fits an H or X between two turbocharged paths: " + added.error);
+        requireTurbinePerBank(clicked, kind == ExhaustCrossoverKind::hPipe ? "editor, H" : "editor, X");
+        const auto removed = ExhaustPathTopologyEditor::removeCrossover(clicked, 1, added.componentId);
+        require(removed && clicked.exhaustPaths.size() == 2U, "taken off, two paths again: " + removed.error);
+        requireTurbinePerBank(clicked, "editor, taken off");
+    }
+
+    // Running: both units spin alike at full load, the H between them.
+    auto crossed = spec;
+    crossed.exhaustSystem = ExhaustSystem::dualHPipe;
+    const auto withH = *designEngine(crossed, parts()).config;
+    auto rig = std::make_unique<Rig>(withH);
+    const auto heldRpm = 0.6 * withH.redlineRpm;
+    auto speed = 0.0;
+    std::array<double, 2> shaft {};
+    auto boost = 0.0;
+    auto frames = 0;
+    for (auto frame = 0; frame < 7 * 240; ++frame) {
+        const auto t = frame * frameSeconds;
+        EngineControls controls;
+        controls.ignitionEnabled = true;
+        controls.starterEngaged = t < 1.5;
+        controls.throttle = t < 2.0 ? 0.0 : 1.0;
+        if (t >= 2.0) controls.dynamometerTorqueNm = std::max(0.0, 4.0 * (speed - heldRpm));
+        const auto state = rig->simulator->step(frameSeconds, controls).state;
+        speed = state.rpm;
+        require(std::isfinite(state.rpm) && std::isfinite(state.boostPressureRatio), "every frame finite");
+        if (t < 5.0) continue;
+        ++frames;
+        boost += state.boostPressureRatio;
+        for (std::size_t unit = 0; unit < 2; ++unit) shaft[unit] += state.turbochargers[unit].shaftSpeedRpm;
+    }
+    boost /= frames;
+    for (auto& value : shaft) value /= frames;
+    std::cout << "  twin-turbo V8 with an H at " << speed << " rpm: boost " << boost << ", shafts " << shaft[0]
+              << " / " << shaft[1] << " rpm\n";
+    require(boost > 1.3, "the twin-turbo V8 with an H makes boost");
+    require(std::abs(shaft[0] - shaft[1]) < 0.05 * std::max(shaft[0], shaft[1]),
+            "its two turbochargers spin alike, one on each bank");
+}
+
 [[nodiscard]] EngineSpec sportFour() {
     EngineSpec spec;
     spec.name = "Sport four";
@@ -791,6 +939,17 @@ void fuelSystemsAreDesigned() {
             && std::abs(direct.config->injection.startAngleDegrees - 420.0) < 1.0e-9
             && std::abs(direct.config->injection.endAngleDegrees - 600.0) < 1.0e-9,
         "a direct-injected petrol four injects on its intake stroke, for a homogeneous charge");
+    // The part a hand-written engine file names (`injection: direct_injection`)
+    // injects on the same intake stroke. Its window was 570-690 deg, late in
+    // compression (a stratified lean-burn timing the zero-dimensional charge
+    // does not hold): 120 deg of 720 capped five 20 g/s injectors at 16.7 g/s,
+    // and an Audi I5 copy ran lambda 0.84 -> 1.21 from 4,500 rpm at full
+    // load, misfiring at 6,100 (journal 2026-12-20).
+    const auto& part = parts().injections.at("direct_injection");
+    require(part.mode == InjectionMode::direct
+            && std::abs(part.startAngleDegrees - 420.0) < 1.0e-9
+            && std::abs(part.endAngleDegrees - 600.0) < 1.0e-9,
+        "the direct-injection part injects on the intake stroke, as the designer does");
 
     spec.fuelSystem = FuelSystem::carburettor;
     const auto carb = designed(spec);
@@ -1148,11 +1307,20 @@ void throttleLayouts() {
     require(individual.config->intake.individualThrottles
             && individual.config->intake.throttleCount == individual.config->cylinders.size(),
         "one plate in each cylinder's runner");
+    // A plate in a runner is the runner's bore: the single body's area shared
+    // out gave a sport four's plates 0.79 of their runners, a WOT restriction
+    // and a step on screen (owner 2026-11-27).
+    require(individual.config->intake.throttleDiameterMm == individual.config->intake.runnerDiameterMm,
+        "an individual throttle is as wide as its runner");
     for (const auto layout : { ThrottleLayout::individual, ThrottleLayout::single, ThrottleLayout::plenumBodies }) {
         const auto refit = withThrottleLayout(*automatic.config, layout);
         require(refit.config.has_value() && throttleLayoutOf(*refit.config) == layout, refit.error);
-        require(std::abs(plateArea(refit.config->intake) / plateArea(automatic.config->intake) - 1.0) < 1.0e-9,
-            "the plates' total area is kept");
+        if (layout == ThrottleLayout::individual)
+            require(refit.config->intake.throttleDiameterMm == refit.config->intake.runnerDiameterMm,
+                "a refit puts a runner-sized plate in each runner");
+        else
+            require(std::abs(plateArea(refit.config->intake) / plateArea(automatic.config->intake) - 1.0) < 1.0e-9,
+                "bodies ahead of the plenum keep the plates' total area");
     }
     // A sport four's bodies ahead of the plenum, left for one body, come back
     // as they were (owner report 2026-11-24: the V4D3 could not return).
@@ -1514,6 +1682,7 @@ int main() {
     throttleLayouts();
     exhaustIsDesigned();
     hPipeFlowsBothWays();
+    twinTurboTakesABalancePipe();
     fuelSystemsAreDesigned();
     fuelSystemsAreRefitted();
     designedValuesSurviveASave();

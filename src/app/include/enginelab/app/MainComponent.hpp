@@ -8,8 +8,12 @@
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
+#include <enginelab/app/OffByDefaultWindow.hpp>
+#include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/PassByWindow.hpp>
+#include <enginelab/app/AccuracySheetWindow.hpp>
 #include <enginelab/app/WavRecorder.hpp>
+#include <enginelab/app/WhySoundWindow.hpp>
 #include <enginelab/app/EngineViewport.hpp>
 #include <enginelab/app/EngineDesignerWindow.hpp>
 #include <enginelab/app/ExhaustDesignerWindow.hpp>
@@ -118,11 +122,11 @@ private:
     /** Any edit of the running engine: the groups it can take live
         (engineEditScope) are taken live, one after the other; anything else
         restarts it with its tables kept. Nothing changed, nothing done.
-        Cylinder sizes and camshafts glide over `rampSeconds`. A wastegate
+        Cylinder sizes and camshafts change at the next cycle. A wastegate
         edit moves the ECU's boost table by the same gauge step: the table
         owns the boost. */
-    bool applyEngineEdit(const EngineConfig&, double rampSeconds = ui::EngineViewport::cylinderRampSeconds);
-    bool applyEngineEditGroups(const EngineConfig&, double rampSeconds);
+    bool applyEngineEdit(const EngineConfig&);
+    bool applyEngineEditGroups(const EngineConfig&);
     /** A spark engine whose map is held under a measured knock limit gets
         the limit measured again for a new octane, off the message thread,
         the running engine paused meanwhile (as the designer does). */
@@ -136,10 +140,10 @@ private:
     void setNitrousArmed(bool armed);
     /** A kit fitted, edited or taken off from the Fuel window, taken live. */
     bool applyNitrousEdit(const NitrousConfig& kit);
-    /** An edit of the camshafts only: taken by the running engine over
-        `rampSeconds` when its banks and valve controls stay
+    /** An edit of the camshafts only: taken by the running engine at the
+        next cycle when its banks and valve controls stay
         (EngineSimulator::camshaftsReplaceable), else a restart. */
-    bool applyCamshaftEdit(const EngineConfig&, double rampSeconds);
+    bool applyCamshaftEdit(const EngineConfig&);
     /** An edit of config.exhaust and config.exhaustPaths only: taken by the
         running engine when it keeps the network's topology, else a restart. */
     bool applyExhaustEdit(const EngineConfig&);
@@ -158,8 +162,8 @@ private:
     const void* microphoneRenderer_ { nullptr };
     std::uint64_t pushedSoundSourcesVersion_ { 0 };
     /** A bore and stroke edit (resizeCylinders()): taken by the running
-        engine over `rampSeconds` (0: at the next cycle), else a restart. */
-    bool applyCylinderResize(const EngineConfig&, double rampSeconds);
+        engine at the next cycle, else a restart. */
+    bool applyCylinderResize(const EngineConfig&);
     /** Remeshes the running exhaust at the view's wave resolution. */
     void applyExhaustResolution();
     void showConfigEditor();
@@ -179,8 +183,12 @@ private:
     void showFuelWindow();
     /** Every optional part: nitrous, the active valve, VTEC, launch control. */
     void showEquipmentWindow();
+    /** Every feature a new engine has off, read-only (OffByDefaultFeatures.hpp). */
+    void showOffByDefaultWindow();
     /** A pass-by run: the car, a scripted driver and a trackside microphone. */
     void showPassByWindow();
+    /** Each catalogue engine against its maker (assets/accuracy-sheet.csv). */
+    void showAccuracySheet();
     void startPassByRun(const PassByRunSettings& settings, bool record);
     void stopPassByRun();
     /** Closes the run's WAV file once the run is over and its sound has
@@ -204,7 +212,19 @@ private:
         double lastThreadCpu { 0.0 };
         double lastProcessCpu { 0.0 };
         std::vector<ui::UiBenchSample> samples;
+        /** --switch-to: wall ms the switch held the message thread, of it the
+            new runtime's construction, and from the switch to the new scene
+            shown; negative until measured. */
+        double switchMs { -1.0 };
+        double switchRuntimeMs { -1.0 };
+        double switchViewMs { -1.0 };
+        double switchSceneShownMs { -1.0 };
+        double switchWall { 0.0 };
     } benchRun_;
+    /** Wall ms the last engine load spent building its runtime and handing
+        the engine to the 3-D view (read by --ui-bench --switch-to). */
+    double lastLoadRuntimeMs_ { 0.0 };
+    double lastLoadViewMs_ { 0.0 };
     /** Repaints every panel after the display units changed. */
     void unitsChanged();
     void startEngineScriptWatcher(const std::filesystem::path&);
@@ -236,6 +256,13 @@ private:
     void applyExhaustPreset(int presetIndex);
     void updateAudioControlAvailability();
     void configureImpulseResponse();
+    /** The listening room (ListeningRoom), applied to the running sound;
+        `withImpulse` hands it the decoded file too (a new engine, a new file). */
+    void applyListeningRoom(bool withImpulse);
+    /** Decodes the room's file (the message thread, never the audio one). */
+    [[nodiscard]] bool loadListeningRoomFile(const juce::File& file);
+    void addListeningRoomMenu(juce::PopupMenu& menu);
+    void chooseListeningRoomFile();
     void refreshKeyCaps();
     void refreshAudioView();
     void refreshRuntimeHealth();
@@ -278,6 +305,8 @@ private:
     std::unique_ptr<EngineRuntime> runtime_;
     std::unique_ptr<RealtimeEngineAudio> audio_;
     EngineDiagnostics diagnostics_;
+    /** What of diagnostics_ the dashboard shows: a reading that holds. */
+    DiagnosticFilter diagnosticFilter_;
     ActionMap actionMap_;
     JsonEngineSerializer jsonSerializer_;
     DashboardModel model_ { config_ };
@@ -334,6 +363,11 @@ private:
     bool impulseResponseLoadError_ { false };
     juce::String impulseResponseStatus_ { "IR free field" };
     std::unique_ptr<juce::FileChooser> fileChooser_;
+    ui::ListeningRoomSettings listeningRoom_;
+    /** The decoded room, kept to hand to each new engine's audio. */
+    std::optional<ListeningRoomImpulse> listeningRoomImpulse_;
+    /** Why the saved file did not load, for the menu; empty when it did. */
+    juce::String listeningRoomError_;
     std::unique_ptr<juce::AlertWindow> configEditor_;
     std::unique_ptr<juce::AlertWindow> keyBindingsEditor_;
     std::unique_ptr<juce::AlertWindow> saveDialog_;
@@ -342,8 +376,11 @@ private:
     std::unique_ptr<ExhaustDesignerWindow> exhaustDesignerWindow_;
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;
+    std::unique_ptr<OffByDefaultWindow> offByDefaultWindow_;
     std::unique_ptr<PassByWindow> passByWindow_;
     std::unique_ptr<ui::DataLogViewerWindow> dataLogViewerWindow_;
+    std::unique_ptr<AccuracySheetWindow> accuracySheetWindow_;
+    std::unique_ptr<WhySoundWindow> whySoundWindow_;
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

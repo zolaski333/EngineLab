@@ -368,6 +368,26 @@ void buildNodes(PathLayout& layout) {
 [[nodiscard]] std::size_t throughIns(const Node& node) noexcept { return node.ins.size() - node.sideIns; }
 [[nodiscard]] std::size_t throughOuts(const Node& node) noexcept { return node.outs.size() - node.sideOuts; }
 
+/** The way across the trunk the branches leaving `node` spread. A turned
+    collector spreads its inputs along the trunk (zAxis), and what follows it
+    inherits that, which a lane (x, y) cannot hold: a one-bank dual's two
+    pipes and silencers were drawn in one place (I6 dual 114 mm deep). Square
+    to the turned mouth's axis instead. */
+[[nodiscard]] Vec3 laneSpread(const PathLayout& layout, const Node& node) {
+    const Node* n = &node;
+    for (std::size_t guard = 0; guard < layout.nodes.size(); ++guard) {
+        if (std::abs(n->spread.z) < 0.5F) return n->spread;
+        if (n->turned) {
+            const Vec3 across { -n->mouthAxis.y, n->mouthAxis.x, 0.0F };
+            if (length(across) > 1.0e-3F) return normalise(across);
+            break;
+        }
+        if (n->ins.empty()) break;
+        n = &layout.nodes[n->ins.front()];
+    }
+    return { 1.0F, 0.0F, 0.0F };
+}
+
 /** Lane of the `k`-th branch leaving `node`. An X (as many outputs as
     inputs) sends each output back to the side its input came from; a side
     branch leaves from the junction itself. */
@@ -375,10 +395,22 @@ void buildNodes(PathLayout& layout) {
     const auto n = throughOuts(node);
     if (k >= n) return node.lane;
     if (n <= 1U) return node.turbo ? node.exitLane : node.lane;
-    if (throughIns(node) == n) return layout.nodes[node.ins[k]].lane;
     float widest = node.body;
     for (std::size_t j = 0; j < n; ++j) widest = std::max(widest, layout.nodes[node.outs[j]].body);
-    return node.lane + node.spread * ((static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 1.9F * widest);
+    if (throughIns(node) == n) {
+        // Unless its inputs share a lane: a V4 motorcycle's two collectors
+        // stand one behind the other along the trunk, and its X sent both
+        // pipes and silencers down one lane (84 mm deep).
+        bool apart = true;
+        for (std::size_t a = 0; a < n && apart; ++a)
+            for (std::size_t b = a + 1U; b < n && apart; ++b) {
+                const auto gap = layout.nodes[node.ins[a]].lane - layout.nodes[node.ins[b]].lane;
+                apart = std::hypot(gap.x, gap.y) >= widest;
+            }
+        if (apart) return layout.nodes[node.ins[k]].lane;
+    }
+    return node.lane
+        + laneSpread(layout, node) * ((static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 1.9F * widest);
 }
 
 [[nodiscard]] Vec3 at(Vec3 lane, float z) noexcept { return { lane.x, lane.y, z }; }
@@ -463,7 +495,7 @@ void sizeSlots(PathLayout& layout, const std::vector<PortAnchor>& ports, float g
         const auto offset = Vec3 { target.x - node.lane.x, target.y - node.lane.y, 0.0F };
         return at(node.lane, node.zOut) + normalise(offset) * (length(offset) > 1.0e-3F ? 0.3F * node.body : 0.0F);
     }
-    return slot(at(node.lane, node.zOut), k, n, 0.3F * node.body, node.spread);
+    return slot(at(node.lane, node.zOut), k, n, 0.3F * node.body, laneSpread(layout, node));
 }
 
 /** Sizes of the turbocharger, from the configuration where it gives them. */
@@ -607,7 +639,7 @@ void placePath(PathLayout& layout, const std::vector<PortAnchor>& ports, float c
             } else {
                 const auto& parent = nodes[node.ins.front()];
                 node.lane = outLane(layout, parent, indexIn(parent.outs, i));
-                node.spread = parent.spread;
+                node.spread = laneSpread(layout, parent);
             }
             continue;
         }
@@ -649,7 +681,7 @@ void placePath(PathLayout& layout, const std::vector<PortAnchor>& ports, float c
                 laneSum += outLane(layout, upstream, indexIn(upstream.outs, i));
             }
             if (!spreadSet) {
-                node.spread = upstream.spread;
+                node.spread = laneSpread(layout, upstream);
                 spreadSet = true;
             }
             ++lanes;
@@ -838,7 +870,11 @@ void mirrorSlots(const PathLayout& seatLayout, const Node& seat, const PathLayou
     twin.slotOf = slots;
 }
 
-void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points) {
+/** Shapes a component along `points`. `portDiameter`: the bore of the port a
+    pipe starts on, its flange end then flaring from it to the pipe's own
+    over a diameter and a half (owner 2026-11-30: the port and its primary
+    met in a step); 0 for none. */
+void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points, float portDiameter = 0.0F) {
     const auto& c = *node.component;
     points = resample(points, 12.0F);
     const auto start = 0.5F * node.diameter, end = 0.5F * node.outletDiameter, body = 0.5F * node.body;
@@ -851,7 +887,16 @@ void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points
             radii = radiiAlong(points, [&](float t) { return t < 0.6F ? mouth + (end - mouth) * (t / 0.6F) : end; });
             capStart = true;
         } else {
-            radii = radiiAlong(points, [&](float t) { return start + (end - start) * t; });
+            const auto flare = portDiameter > 0.0F && std::abs(portDiameter - node.diameter) > 0.5F
+                ? std::min(0.3F, 1.5F * node.diameter / std::max(1.0F, polylineLength(points)))
+                : 0.0F;
+            const auto port = 0.5F * portDiameter;
+            radii = radiiAlong(points, [&](float t) {
+                const auto own = start + (end - start) * t;
+                if (t >= flare) return own;
+                const auto u = t / flare;
+                return port + (own - port) * (u * u * (3.0F - 2.0F * u));
+            });
         }
     } else {
         const auto cone = std::clamp(0.8F * (body - std::min(start, end)) / std::max(1.0F, node.drawLength), 0.04F, 0.3F);
@@ -1953,9 +1998,7 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
                 if (t != footprint.volute && !corridor.holds(point, 5.0F)) return false;
         if (inEngine(footprint)) return false;
         const auto touches = [&](Vec3 q, float r, float allowance) {
-            const auto hit = [&](const RouteTube& t) {
-                return tubeContact(q, r, t.points, &t.radii).depth > allowance;
-            };
+            const auto hit = [&](const RouteTube& t) { return tubeOverlapExceeds(q, r, t, allowance); };
             if (std::any_of(avoid.begin(), avoid.end(), hit)) return true;
             for (std::size_t o = 0; o < footprints.size(); ++o) {
                 if (o == self) continue;
@@ -2677,6 +2720,8 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
         std::size_t layout;
         std::size_t node;
         DuctPiece piece;
+        /** The port it starts on's bore, 0 when it starts on a junction. */
+        float portDiameter { 0.0F };
     };
     std::vector<Pending> pending;
     std::vector<RoutedPipe> routes;
@@ -2852,7 +2897,8 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
             route.startDirection = dirA;
             route.endDirection = dirB;
             routes.push_back(std::move(route));
-            pending.push_back({ l, i, std::move(piece) });
+            const auto* startPort = fromPort && !node.cylinders.empty() ? portOf(ports, node.cylinders.front()) : nullptr;
+            pending.push_back({ l, i, std::move(piece), startPort != nullptr ? startPort->diameterMm : 0.0F });
         }
     }
 
@@ -2898,7 +2944,7 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
     if (corridor.active) mirrorRoutes(routes, obstacles, blocks);
     for (std::size_t r = 0; r < pending.size(); ++r) {
         auto& item = pending[r];
-        shapeComponent(item.piece, layouts[item.layout].nodes[item.node], std::move(routes[r].points));
+        shapeComponent(item.piece, layouts[item.layout].nodes[item.node], std::move(routes[r].points), item.portDiameter);
         pieces.push_back(std::move(item.piece));
     }
     // A rotor's passage: its port through the housing, from the face to the
@@ -4144,15 +4190,25 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
             const auto total = polylineLength(fromPort);
             const auto plateAt = pending[r].plateFromValveMm > 0.0F
                 ? std::min(total, pending[r].plateFromValveMm) : 0.55F * total;
-            auto remaining = std::clamp(plateAt - 0.55F * bore, 0.0F, std::max(0.0F, total - 1.1F * bore));
-            for (std::size_t k = 1; k < fromPort.size(); ++k) {
-                const auto step = length(fromPort[k] - fromPort[k - 1U]);
-                if (remaining > step && k + 1U < fromPort.size()) {
-                    remaining -= step;
-                    continue;
+            // The body spans 1.1 bores centred on the plate. Its axis is the
+            // chord between where the runner's centreline enters and leaves
+            // it, not one segment's direction: on a bent runner a segment's
+            // direction carried the body off the pipe (owner 2026-11-27).
+            const auto start = std::clamp(plateAt - 0.55F * bore, 0.0F, std::max(0.0F, total - 1.1F * bore));
+            const auto pointAt = [&fromPort](float distance) {
+                for (std::size_t k = 1; k < fromPort.size(); ++k) {
+                    const auto step = length(fromPort[k] - fromPort[k - 1U]);
+                    if (distance <= step || k + 1U == fromPort.size())
+                        return fromPort[k - 1U] + (fromPort[k] - fromPort[k - 1U])
+                            * (step > 0.0F ? std::clamp(distance / step, 0.0F, 1.0F) : 0.0F);
+                    distance -= step;
                 }
-                const auto direction = normalise(fromPort[k] - fromPort[k - 1U]);
-                const auto face = fromPort[k - 1U] + direction * std::clamp(remaining, 0.0F, step);
+                return fromPort.back();
+            };
+            const auto face = pointAt(start);
+            const auto exit = pointAt(std::min(total, start + 1.1F * bore));
+            if (length(exit - face) > 1.0e-3F) {
+                const auto direction = normalise(exit - face);
                 auto up = -downAxis - direction * dot(-downAxis, direction);
                 up = length(up) > 1.0e-3F ? normalise(up) : normalise(cross(direction, zAxis));
                 DuctPiece body;
@@ -4164,7 +4220,6 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
                 body.bores.push_back({ face, direction, bore, pending[r].slide, up });
                 body.centreline = { face, face + direction * (1.1F * bore) };
                 pieces.push_back(std::move(body));
-                break;
             }
         }
         piece.centreline = std::move(route);

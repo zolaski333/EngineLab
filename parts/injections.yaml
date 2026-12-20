@@ -49,8 +49,16 @@ continuous_manifold:
 
 direct_injection:
   mode: direct
-  start_angle_deg: 570
-  end_angle_deg: 690
+  # Homogeneous petrol: on the intake stroke, from 300 deg before firing TDC
+  # to 120 deg before it (Zhao, Lai and Harrington 1999), the designer's own
+  # window. It was 570-690, late in compression: a stratified lean-burn
+  # timing the zero-dimensional charge does not hold, and 120 deg of 720
+  # capped five injectors at 16.7 g/s, so an I5 copy ran lean and misfired
+  # at full load from 4,500 rpm (journal 2026-12-20). The designer replaces
+  # both angles and sizes the flow; a hand-written file that names this part
+  # keeps its 20 g/s, which a 2.5 L at 2.5 bar outgrows near 6,000 rpm.
+  start_angle_deg: 420
+  end_angle_deg: 600
   injector_flow_mg_s: 20000
   fuel_temperature_c: 25
   rail_pressure_bar: 200

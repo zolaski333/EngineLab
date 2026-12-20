@@ -59,10 +59,12 @@ not touch the running engine until the copy is applied.
    flat-6, the Merlin, a designed "Dual" V8) first becomes one path, both
    graphs whole (scalar paths become the graph they were drawn from); with
    more than two paths, the other one is the one chosen in **Destination
-   path**. A second click adds a second one. Refused, saying why: an exhaust
-   with one pipe after its collector, and two paths each on its own turbine
-   (the simulator bolts a turbine to each path's collector, and one graph
-   with two collectors has none). The new balance pipe or X is selected, its
+   path**. A second click adds a second one. Two paths each on its own
+   turbine keep a turbine each, on their collectors, and the H or X goes
+   after them, in the downpipes; the joined path's turbine becomes the
+   selected path's next unit, so a join that would move it to another unit
+   is refused, saying why, as is an exhaust with one pipe after its
+   collector. The new balance pipe or X is selected, its
    sizes editable. **- H/X** takes one off at any time, applied or not, the
    designer's or a file's (`ExhaustNetworkEditor::removeCrossover`): the
    selected one (its balance pipe, a junction of it, or the X), else the
@@ -71,8 +73,8 @@ not touch the running engine until the copy is applied.
    in to port 0 out); the H's balance pipe goes, with a splitter or merge left
    with one way in and one out; two pipes then end to end, alike but for
    their length, become one again. When the two exhausts then share nothing,
-   each is its own path again, so taking off what one click fitted gives back
-   the exhaust it was given.
+   each is its own path again (on a twin-turbo, each on the unit it drove),
+   so taking off what one click fitted gives back the exhaust it was given.
 4. Connect the parts in flow order. A cylinder is a source like any part: it
    can feed any part but an X-pipe, picked in **From** (the cylinders follow
    the components) or dragged on the canvas. Drag from a node or a cylinder
@@ -84,9 +86,17 @@ not touch the running engine until the copy is applied.
 5. **UNDO** and **REDO** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z) step through the
    working copy's last 100 edits. An apply keeps the history; loading another
    engine clears it. A text field being typed in keeps its own Ctrl+Z.
-6. Select **Validate and apply**. The complete validation described below runs
+6. **Fine outlet mesh** (beside **Move**, off by default) cuts the last
+   0.3 m before each outlet into the network's finest cells
+   (`solver.exhaust_outlet_refinement_mm: 300`, see the simulation model's
+   "Fine outlet mesh"): outside air no longer reaches the valves through one
+   coarse cell at idle. The idle control hides that air in the engine speed
+   (it closes the idle air instead); an open-loop carburettor cannot. The time
+   step is unchanged, the cells and the cost grow, the sound moves a little.
+   It is an undo step like any edit and is applied live.
+7. Select **Validate and apply**. The complete validation described below runs
    before any change to the engine.
-7. Use **Design > Export** in the main window to save the applied configuration as JSON
+8. Use **Design > Export** in the main window to save the applied configuration as JSON
    or YAML.
 
 An error keeps the copy for correction and leaves the current runtime
@@ -453,7 +463,8 @@ depending on the manifold.
 
 Validation enforces:
 
-- one to eight paths, each cylinder assigned exactly once;
+- at least one path, each cylinder assigned exactly once (so at most one
+  path a cylinder; audio has no path cap of its own since 2026-12);
 - 1 to 256 components and at most 1,024 connections per graph;
 - at most 4,096 expanded routes between cylinders and outlets;
 - at most eight terminal `resonator`s across the whole engine, an explicit
@@ -567,9 +578,10 @@ stay the references for banks and serialisation.
 ## Compatibility with existing configurations
 
 `graph` is optional. Without it, EngineLab compiles the old geometry fields
-into primaries, merge, muffler and outlet. Engine files of schemas 1 to 8 stay
-readable and are migrated in memory to schema 9. Every new JSON/YAML export
-carries `schema_version: 9`. Schema 8 adds the explicitly parameterised
+into primaries, merge, muffler and outlet. Engine files of schemas 1 to 9 stay
+readable and are migrated in memory to schema 10. Every new JSON/YAML export
+carries `schema_version: 10` (schema 10 changes nothing in the exhaust; see
+*Engine files between versions* in `architecture.md`). Schema 8 adds the explicitly parameterised
 afterfire induction correlation; schema 9 adds the `crossover` type,
 `crossover_coupling`, `from_port` and `to_port`. A document older than schema 8
 receives zero exponents and keeps its flat timer exactly. The historical

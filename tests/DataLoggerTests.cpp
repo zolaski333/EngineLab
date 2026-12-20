@@ -49,6 +49,7 @@ int main() {
     state.manifoldPressureKpa = 80.0;
     state.gear = 2;
     state.vehicleSpeedMps = 10.0;
+    state.turbineInletTemperatureC = 1'042.4;
     state.activeLimits = static_cast<std::uint32_t>(ActiveLimit::revLimiter)
         | static_cast<std::uint32_t>(ActiveLimit::knockRetard);
     logger.push(state);
@@ -72,6 +73,8 @@ int main() {
     require(written[1].rfind("0.000,3000,50.0,80.0,", 0) == 0, "time from the start of the log, then the channels");
     require(written[1].find(",36.0,2,") != std::string::npos, "road speed in km/h, then the gear");
     require(written[1].substr(written[1].rfind(',') + 1) == "rev_limiter+knock_retard", "the active limits by name");
+    require(written[1].find(",1042,rev_limiter") != std::string::npos,
+        "the turbine inlet's probe (anti-lag's exhaust limit reads it) before the limits");
     require(written[2].rfind("0.050,", 0) == 0 && written[2].substr(written[2].rfind(',') + 1) == "none",
         "nothing holding the engine is 'none'");
     // An engine changed a second into the log, its clock back at 0: the

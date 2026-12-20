@@ -156,6 +156,42 @@ constexpr double seaLevelPressureKpa = 101.325;
     } };
 }
 
+/** The pops-and-bangs map's limits, all off: they bound the late-spark
+    overrun strategy the Audio workshop switches on, and do nothing while it
+    is off. */
+[[nodiscard]] std::array<ScalarCalibration, 4> afterfireSettings() {
+    return { {
+        { metadata(std::string(keys::afterfireMaximumSeconds), "Pops duration",
+                   "How long the pops-and-bangs map runs on one lift, counted from its first overrun firing. "
+                   "After it (and its decay) the ECU cuts the fuel as on a clean overrun until the throttle is "
+                   "pressed again. Zero: no limit, the pops last as long as the overrun. Only an engine whose "
+                   "backfires are switched on in the Audio workshop pops at all.",
+                   CalibrationUnit::second, 0.0, ecuLimits::maximumAfterfireSeconds, 1),
+          0.0 },
+        { metadata(std::string(keys::afterfireDecaySeconds), "Pops decay",
+                   "After the duration, the share of overrun firings that keep their fuel falls from all to none "
+                   "over this time, so the pops thin out instead of stopping at once. Zero: they stop at once.",
+                   CalibrationUnit::second, 0.0, ecuLimits::maximumAfterfireSeconds, 1),
+          0.0 },
+        { metadata(std::string(keys::afterfireMaximumRpm), "Pops maximum speed",
+                   "Above this engine speed the map gives way to the clean fuel cut, and takes over again below "
+                   "it: a lift at high speed pops only once the engine has come down. Zero: no limit.",
+                   CalibrationUnit::revolutionsPerMinute, 0.0, ecuLimits::maximumRevLimitRpm, 0),
+          0.0 },
+        { metadata(std::string(keys::afterfireMinimumCoolant), "Pops minimum coolant temperature",
+                   "Below this coolant temperature the map gives way to the clean fuel cut: a cold engine does not "
+                   "pop. Zero: any temperature.",
+                   CalibrationUnit::degreeCelsius, 0.0, ecuLimits::maximumAfterfireCoolantC, 0),
+          0.0 },
+    } };
+}
+
+/** Where the late-spark overrun can run: a petrol engine that cuts its fuel
+    on the overrun (a two-stroke keeps it, so never pops from this map). */
+[[nodiscard]] bool afterfireCapable(const EngineConfig& config) noexcept {
+    return config.fuel == FuelType::gasoline && config.cycle != EngineCycle::twoStroke;
+}
+
 [[nodiscard]] bool turbocharged(const EngineConfig& config) noexcept {
     return config.forcedInduction.enabled && config.forcedInduction.type == ForcedInductionType::turbocharger;
 }
@@ -327,6 +363,8 @@ CalibrationDraft makeDefaultEcuCalibration(const EngineConfig& config) {
         for (auto& setting : vtecSettings(*cam)) draft.set(std::move(setting));
     if (antiLagCapable(config))
         for (auto& setting : antiLagSettings(config)) draft.set(std::move(setting));
+    if (afterfireCapable(config))
+        for (auto& setting : afterfireSettings()) draft.set(std::move(setting));
     return draft;
 }
 
@@ -368,6 +406,17 @@ bool syncEquipmentSettings(CalibrationDraft& draft, const EngineConfig& config) 
             }
         }
     }
+    // The pops' limits, off: tables saved before them take them at zero,
+    // which is the map they already ran.
+    if (afterfireCapable(config)) {
+        for (auto& setting : afterfireSettings()) {
+            if (draft.find(setting.metadata.id) != nullptr) continue;
+            draft.set(std::move(setting));
+            changed = true;
+        }
+    } else {
+        for (const auto& setting : afterfireSettings()) changed = draft.erase(setting.metadata.id) || changed;
+    }
     if (antiLagCapable(config)) {
         for (auto& setting : antiLagSettings(config)) {
             if (draft.find(setting.metadata.id) != nullptr) continue;
@@ -389,6 +438,10 @@ bool equipmentSettingsInStep(const CalibrationSnapshot& snapshot, const EngineCo
     const auto capable = antiLagCapable(config);
     for (const auto key : antiLagKeys)
         if ((snapshot.find(key) != nullptr) != capable) return false;
+    const auto pops = afterfireCapable(config);
+    for (const auto key : { keys::afterfireMaximumSeconds, keys::afterfireDecaySeconds,
+                            keys::afterfireMaximumRpm, keys::afterfireMinimumCoolant })
+        if ((snapshot.find(key) != nullptr) != pops) return false;
     return true;
 }
 

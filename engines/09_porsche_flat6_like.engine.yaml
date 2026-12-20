@@ -22,7 +22,11 @@ engine:
     throttle_diameter_mm: 74
     runner_length_mm: 310
     runner_diameter_mm: 44
-    idle_bypass_area_mm2: 22
+    # Idle air, authored (no maker figure). 60, not 22, since the flame's
+    # residual dilution follows Poulos and Heywood (issue #9, 2026-11-27):
+    # its 31 % idle residual burns slowly, 22 idled at 509 rpm, 40 holds the
+    # 780 rpm idle and 60 catches the WOT blip (624 rpm, floor 608).
+    idle_bypass_area_mm2: 60
     throttle_gamma: 1.40
     # Filter housing, estimatedFamily. Authored, not surveyed; acoustic only.
     airbox_volume_l: 5.0
@@ -45,8 +49,12 @@ engine:
       - { rpm: 7400, advance_deg: 26.5 }
   # Effective air-cooled chamber closure, anchored to the type-964 Carrera 2
   # with the same displacement, bore/stroke and 11.3:1 compression ratio.
+  # 0.50, not 0.55, since the flame's residual dilution follows Poulos and
+  # Heywood (2026-11-15): this engine's 1.7 % residual is the catalogue's
+  # lowest, so the re-anchored turbulence constant sped it up the most; 0.50
+  # keeps its burn rate at the rated point.
   combustion_calibration:
-    chamber_turbulence_intensity_ratio: 0.55
+    chamber_turbulence_intensity_ratio: 0.50
   uses:
     injection: sequential_port
     camshafts: aircooled_flat6

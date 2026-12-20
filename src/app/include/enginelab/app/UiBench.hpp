@@ -36,6 +36,10 @@ struct UiBenchSettings final {
     /** A top-bar menu shown open for the capture: design, tune, test, listen, more. */
     juce::String menu;
     bool dyno { false };
+    /** An engine (a substring of its name) switched to after the warm-up:
+        the CSV then says how long the switch held the message thread, how
+        much of it was the new runtime, and when the new 3-D scene showed. */
+    juce::String switchTo;
     /** The per-second CSV; empty writes none. */
     juce::File output;
     /** Written ("x y w h", physical pixels of the main window's content)

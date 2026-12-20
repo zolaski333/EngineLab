@@ -8,9 +8,6 @@ inline constexpr std::string_view targetAirFuelRatio = "fuel.target_afr";
 inline constexpr std::string_view dieselFuelQuantityMgPerCycle =
     "fuel.diesel_quantity_mg_per_cycle";
 inline constexpr std::string_view ignitionAdvance = "ignition.advance_deg";
-inline constexpr std::string_view volumetricEfficiency = "fuel.volumetric_efficiency";
-inline constexpr std::string_view variableValveTiming = "valvetrain.vvt_deg";
-inline constexpr std::string_view variableValveLift = "valvetrain.vvl_mm";
 // Turbocharged engines: the boost the wastegate controller holds, gauge kPa
 // by engine speed. Absent (supercharger, saved tables without it): the
 // configuration's wastegate pressure ratio.
@@ -61,6 +58,16 @@ inline constexpr std::string_view antiLagAggressiveness = "antilag.aggressivenes
 inline constexpr std::string_view antiLagMaximumRpm = "antilag.max_rpm";
 inline constexpr std::string_view antiLagMaximumSeconds = "antilag.max_time_s";
 inline constexpr std::string_view antiLagExhaustLimit = "antilag.egt_limit_c";
+// The pops-and-bangs map's limits (the late-spark overrun strategy, switched
+// on in the Audio workshop): how long it runs on one lift (s), counted from
+// its first overrun cycle; how long its fuelled share then takes to fall to
+// none (s); the speed above which it gives way to the clean fuel cut (rpm);
+// and the coolant temperature under which it does (C). Zero, or absent
+// (tables saved before them), turns each one off: the map runs as before.
+inline constexpr std::string_view afterfireMaximumSeconds = "afterfire.max_time_s";
+inline constexpr std::string_view afterfireDecaySeconds = "afterfire.decay_s";
+inline constexpr std::string_view afterfireMaximumRpm = "afterfire.max_rpm";
+inline constexpr std::string_view afterfireMinimumCoolant = "afterfire.min_coolant_c";
 
 } // namespace enginelab::calibration::keys
 
@@ -131,6 +138,10 @@ inline constexpr double antiLagMaximumCutFraction = 0.90;
 inline constexpr double antiLagDecoupledExitSeconds = 1.0;
 // Back above this driver's throttle, a timed-out anti-lag re-arms.
 inline constexpr double antiLagRearmThrottle = 0.30;
+// The pops-and-bangs map's limits: a minute of pops on one lift, and a
+// coolant threshold up to a boiling pressurised system's.
+inline constexpr double maximumAfterfireSeconds = 60.0;
+inline constexpr double maximumAfterfireCoolantC = 130.0;
 inline constexpr double minimumNormalizedLoad = 0.0;
 inline constexpr double maximumNormalizedLoad = 4.0;
 inline constexpr double minimumAirFuelRatioTrim = -3.0;

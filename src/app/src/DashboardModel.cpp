@@ -54,6 +54,28 @@ const char* layoutName(EngineLayout layout) noexcept {
     return "CUSTOM";
 }
 
+juce::String layoutSummary(const EngineConfig& config) {
+    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
+    // A rotary's "cylinders" are its rotors' faces: a 13B read
+    // "INLINE  ·  6 cyl" (screen tour 2026-12-11).
+    if (config.cycle == EngineCycle::rotary) {
+        const auto rotors = static_cast<int>(config.rotary.rotorCount);
+        return "ROTARY" + dot + juce::String(rotors) + (rotors == 1 ? " rotor" : " rotors");
+    }
+    return juce::String(layoutName(config.layout)) + dot + juce::String(static_cast<int>(config.cylinders.size()))
+        + " cyl";
+}
+
+juce::String fuelSystemSummary(const EngineConfig& config) {
+    if (!config.intakePaths.empty()
+        && std::all_of(config.intakePaths.begin(), config.intakePaths.end(),
+                       [](const IntakePathConfig& path) { return path.geometry.carburettor.enabled; }))
+        return "Carburettors";
+    return juce::String(config.injection.mode == InjectionMode::direct ? "Direct" : "Port")
+        + juce::String::fromUTF8("  \xc2\xb7  ") + juce::String(static_cast<int>(config.cylinders.size()))
+        + " injectors";
+}
+
 juce::String gearName(int gear, bool continuouslyVariable) {
     if (gear == -2) return "R";
     if (gear == -1) return "N";
@@ -123,6 +145,24 @@ juce::String groupedInteger(double value) {
 }
 
 juce::String engineSpecLine(const EngineConfig& config) {
+    const auto separator = utf8("  \xc2\xb7  ");
+    const auto inductionAndFuel = [&config, &separator] {
+        juce::String tail;
+        if (config.forcedInduction.enabled)
+            tail << separator << (config.forcedInduction.type == ForcedInductionType::turbocharger
+                                      ? "turbo" : "supercharged");
+        if (config.fuel == FuelType::diesel) tail << separator << "diesel";
+        return tail;
+    };
+    // A rotary's "cylinders" are its rotors' faces, three a rotor, with an
+    // equivalent bore and stroke: the plate counts rotors and gives the
+    // displacement as the designer does (rotors x one face's swept volume).
+    if (config.cycle == EngineCycle::rotary) {
+        const auto rotors = static_cast<int>(config.rotary.rotorCount);
+        return utf8("Rotary, ") + juce::String(rotors) + (rotors == 1 ? " rotor" : " rotors") + separator
+            + groupedInteger(rotors * rotaryFaceDisplacementLitres(config.rotary) * 1'000.0) + utf8(" cm\xc2\xb3")
+            + inductionAndFuel();
+    }
     const auto count = static_cast<int>(config.cylinders.size());
     juce::String layout;
     switch (config.layout) {
@@ -142,7 +182,6 @@ juce::String engineSpecLine(const EngineConfig& config) {
     case EngineLayout::radial: layout = "Radial-" + juce::String(count); break;
     case EngineLayout::custom: layout = juce::String(count) + "-cylinder"; break;
     }
-    const auto separator = utf8("  \xc2\xb7  ");
     auto line = layout + separator
         + groupedInteger(engineDisplacementLitres(config) * 1'000.0) + utf8(" cm\xc2\xb3");
     if (!config.cylinders.empty()) {
@@ -152,11 +191,7 @@ juce::String engineSpecLine(const EngineConfig& config) {
              << juce::String(first.strokeMm, first.strokeMm == std::round(first.strokeMm) ? 0 : 1)
              << " mm";
     }
-    if (config.forcedInduction.enabled)
-        line << separator << (config.forcedInduction.type == ForcedInductionType::turbocharger
-                                  ? "turbo" : "supercharged");
-    if (config.fuel == FuelType::diesel) line << separator << "diesel";
-    return line;
+    return line + inductionAndFuel();
 }
 
 } // namespace ui

@@ -54,7 +54,8 @@ StructuralModalRadiator::StructuralModalRadiator(const EngineConfig& config) {
         configuredObserverDistanceM_ = 1.0;
 
     const auto cylinderCount = config.cylinders.size();
-    std::array<double, 32> bankLongitudinalPosition {};
+    participationLanes_ = std::max<std::size_t>(32, cylinderCount);
+    std::vector<double> bankLongitudinalPosition(participationLanes_, 0.0);
     for (std::size_t cylinder = 0; cylinder < cylinderCount; ++cylinder) {
         bankLongitudinalPosition[cylinder] =
             (static_cast<double>(cylinder) + 0.5)
@@ -89,7 +90,7 @@ StructuralModalRadiator::StructuralModalRadiator(const EngineConfig& config) {
         source_ = config.structuralNvh.source;
         modes_.reserve(config.structuralNvh.modes.size());
         for (const auto& authored : config.structuralNvh.modes) {
-            Mode compiled;
+            auto compiled = makeMode();
             compiled.info = {
                 authored.frequencyHz,
                 authored.dampingRatio,
@@ -168,7 +169,7 @@ StructuralModalRadiator::StructuralModalRadiator(const EngineConfig& config) {
             const auto beta = static_cast<double>(order) * std::numbers::pi;
             const auto frequencyHz = beta * beta / (2.0 * std::numbers::pi
                 * blockLengthM * blockLengthM) * flexuralScale;
-            Mode compiled;
+            auto compiled = makeMode();
             compiled.info = { frequencyHz, damping, blockMassKg * 0.5,
                 blockRadiatingAreaM2,
                 modeRadiationEfficiency(frequencyHz, blockRadiatingAreaM2) };
@@ -211,7 +212,7 @@ StructuralModalRadiator::StructuralModalRadiator(const EngineConfig& config) {
             const auto frequencyHz = std::numbers::pi * 0.5 * plateScale * (
                 std::pow(static_cast<double>(longitudinal) / headLengthM, 2.0)
                 + std::pow(static_cast<double>(transverse) / headWidthM, 2.0));
-            Mode compiled;
+            auto compiled = makeMode();
             compiled.info = { frequencyHz, 0.045, std::max(0.5, headMassKg * 0.25),
                 headAreaM2, modeRadiationEfficiency(frequencyHz, headAreaM2) };
             compiled.drive = StructuralModeDrive::headGas;
@@ -244,7 +245,7 @@ StructuralModalRadiator::StructuralModalRadiator(const EngineConfig& config) {
     for (std::size_t order = 1; order <= 2; ++order) {
         const auto frequencyHz = static_cast<double>(order)
             * torsionalWaveSpeedMps / (2.0 * blockLengthM);
-        Mode compiled;
+        auto compiled = makeMode();
         compiled.info = { frequencyHz, 0.030, blockMassKg * 0.45,
             blockRadiatingAreaM2,
             modeRadiationEfficiency(frequencyHz, blockRadiatingAreaM2) };
@@ -315,13 +316,31 @@ void StructuralModalRadiator::moveObserver(double distanceM, bool immediately) n
     if (immediately) observerDistanceM_ = targetObserverDistanceM_;
 }
 
+StructuralModalRadiator::Mode StructuralModalRadiator::makeMode() const {
+    Mode mode;
+    mode.participation.resize(participationLanes_);
+    mode.legacyFlatIndexParticipation.resize(participationLanes_);
+    return mode;
+}
+
 float StructuralModalRadiator::process(
     const StructuralExcitationSample& excitation) noexcept {
+    return processExcitation(excitation);
+}
+
+float StructuralModalRadiator::process(
+    const StructuralExcitationFrame& excitation) noexcept {
+    return processExcitation(excitation);
+}
+
+template <typename Excitation>
+float StructuralModalRadiator::processExcitation(
+    const Excitation& excitation) noexcept {
     if (observerDistanceM_ != targetObserverDistanceM_)
         observerDistanceM_ = FreeFieldObserver::glideDistance(
             observerDistanceM_, targetObserverDistanceM_, observerGlideCoefficient_);
-    const auto count = std::min<std::size_t>(
-        excitation.cylinderCount, excitation.gasForceN.size());
+    const auto count = std::min<std::size_t>({ excitation.cylinderCount,
+        excitation.gasForceN.size(), participationLanes_ });
     auto pressurePa = 0.0;
     for (auto& mode : modes_) {
         if (!(mode.decay > 0.0)) continue;

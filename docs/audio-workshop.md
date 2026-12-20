@@ -79,8 +79,10 @@ is off until clicked and changes nothing else. The step selector (250, 500 or
 with `EngineLabOfflineAudioExporter --loop-pack [--loop-step <rpm>]
 [--loop-seconds <s>] [--ogg]`.
 
-- **Points**: the idle, then every step from a step above it, up to 0.95 x
-  the lower of the redline and the rev limit (the dyno's ceiling).
+- **Points**: the idle (the ECU's idle target), then every step from a step
+  above it, up to 0.95 x the lower of the redline and the rev limit (the
+  dyno's ceiling); a limiter moved in the ECU page sets the top alone, above
+  or below the redline.
 - **On load**: full throttle, held at the point by the dyno's absorber
   (`DynoAbsorberController`). **Off load**: throttle shut, the shaft driven at
   the point by a motor, as the wheels drive an engine on the overrun, so the

@@ -17,7 +17,7 @@
  *
  * Keys: key, name, cycle (2t/4t/rotary; a rotary's `cylinders` are its rotors), fuel (gasoline/diesel), use, layout,
  * cylinders, bank_count, bank_angle, bore, stroke, displacement, induction
- * (natural/turbo/super), boost, turbo_count, intake (crankcase_reed/cylinder_port),
+ * (natural/turbo/super), boost, turbo_count, turbo_sequential (yes/no), intake (crankcase_reed/cylinder_port),
  * intake_reed (yes/no), exhaust_system, exhaust_silencer, fuel_system,
  * intake_style, throttles (the designer's choices, by their file names). Anything else is a DesignValue
  * override by key, so `expansion_chamber_tuned_length_mm=900` or
@@ -156,6 +156,10 @@ struct SpecLine final {
         if (name == "intake_style") {
             if (const auto style = enginelab::parseIntakeStyle(value)) spec.intakeStyle = *style;
             else result.error = "unknown intake_style: " + value;
+            continue;
+        }
+        if (name == "turbo_sequential") {
+            spec.sequentialTurbochargers = value == "yes";
             continue;
         }
         if (name == "throttles") {

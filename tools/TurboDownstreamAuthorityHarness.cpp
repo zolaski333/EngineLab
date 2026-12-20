@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -258,6 +259,70 @@ void spool(const enginelab::EngineConfig& config, double holdRpm, double partThr
               << '\n';
 }
 
+// `--ramp from to seconds`: a full-throttle dyno ramp. The absorber holds
+// `from` for 4 s, sweeps its target to `to` in `seconds`, holds 3 s, sweeps
+// back down and holds 2 s. Every 4th frame (60 Hz) goes to `csvPath`: speed,
+// boost, torque, the wastegate, each shaft and a sequential pair's stage and
+// valves. Stdout gets one line per phase.
+void ramp(const enginelab::EngineConfig& config, double fromRpm, double toRpm, double seconds,
+          const std::string& csvPath) {
+    enginelab::SimpleEcuModel ecu;
+    enginelab::SimplifiedGasolinePhysics physics;
+    enginelab::FourStrokeEventGenerator events;
+    auto exhaust = enginelab::ExhaustGraph::makeForEngine(config);
+    enginelab::EngineSimulator simulator(config, ecu, physics, events, exhaust);
+    // Started shut against the absorber, so it never flares (a free start at
+    // 0.55 ran a designed I6 to 6,500 rpm on boost and switched a sequential
+    // pair in before the ramp).
+    enginelab::DynoAbsorberController absorber(config);
+    absorber.reset(simulator.state().rpm, simulator.state().torqueNm);
+    for (int step = 0; step < static_cast<int>(3.0 / dt); ++step) {
+        const auto time = static_cast<double>(step) * dt;
+        enginelab::EngineControls controls;
+        controls.ignitionEnabled = true;
+        controls.starterEngaged = time < 1.6;
+        controls.throttle = 0.0;
+        if (time >= 1.6) controls.dynamometerTorqueNm = absorber.advance(dt, fromRpm, simulator.state()).brakeTorqueNm;
+        (void)simulator.step(dt, controls);
+    }
+    std::ofstream csv(csvPath);
+    csv << "time_s,target_rpm,rpm,boost,torque_nm,brake_torque_nm,wastegate,shaft1_rpm,shaft2_rpm,"
+           "stage,exhaust_valve,pre_spool_valve,charge_valve,switches,map_kpa\n";
+    const auto rampSeconds = std::max(dt, seconds);
+    const std::array<double, 5> phaseEnds { 4.0, 4.0 + rampSeconds, 7.0 + rampSeconds, 7.0 + 2.0 * rampSeconds,
+        9.0 + 2.0 * rampSeconds };
+    const auto targetAt = [&](double time) {
+        if (time < phaseEnds[0]) return fromRpm;
+        if (time < phaseEnds[1]) return fromRpm + (toRpm - fromRpm) * (time - phaseEnds[0]) / rampSeconds;
+        if (time < phaseEnds[2]) return toRpm;
+        if (time < phaseEnds[3]) return toRpm + (fromRpm - toRpm) * (time - phaseEnds[2]) / rampSeconds;
+        return fromRpm;
+    };
+    const auto steps = static_cast<int>(phaseEnds[4] / dt);
+    for (int step = 0; step < steps; ++step) {
+        const auto time = static_cast<double>(step) * dt;
+        const auto target = targetAt(time);
+        const auto output = absorber.advance(dt, target, simulator.state());
+        enginelab::EngineControls controls;
+        controls.ignitionEnabled = true;
+        controls.throttle = 1.0;
+        controls.starterEngaged = simulator.state().rpm < enginelab::dynoStarterCutoutRpm(config);
+        controls.dynamometerTorqueNm = output.brakeTorqueNm;
+        const auto& state = simulator.step(dt, controls).state;
+        if (step % 4 != 0) continue;
+        csv << std::fixed << std::setprecision(4) << time << ',' << std::setprecision(1) << target << ','
+            << state.rpm << ',' << std::setprecision(4) << state.boostPressureRatio << ','
+            << std::setprecision(2) << state.cycleAveragedTorqueNm << ',' << output.brakeTorqueNm << ','
+            << std::setprecision(3) << state.wastegateOpening << ',' << std::setprecision(0)
+            << state.turbochargers[0].shaftSpeedRpm << ',' << state.turbochargers[1].shaftSpeedRpm << ','
+            << state.sequentialStage << ',' << std::setprecision(3) << state.sequentialExhaustValve << ','
+            << state.sequentialPreSpoolValve << ',' << (state.sequentialChargeValveOpen ? 1 : 0) << ','
+            << state.sequentialSwitchCount << ',' << std::setprecision(1) << state.manifoldPressureKpa << '\n';
+    }
+    std::cout << config.name << "  ramp " << fromRpm << " -> " << toRpm << " in " << rampSeconds
+              << " s and back; switches=" << simulator.state().sequentialSwitchCount << "  csv=" << csvPath << '\n';
+}
+
 void report(const std::string& name, const std::vector<Point>& points) {
     std::cout << "\n" << name << '\n';
     std::cout << std::right << std::setw(11) << "outlet_mm"
@@ -306,6 +371,8 @@ int runHarness(int argc, char** argv) {
     auto partThrottle = 0.15;
     std::string spoolEngine;
     std::string catalogRoot = ENGINELAB_CATALOG_ROOT;
+    std::array<double, 3> rampArguments {};
+    std::string rampCsv = "turbo-ramp.csv";
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument { argv[index] };
         if (argument == "--enforce") enforce = true;
@@ -317,11 +384,30 @@ int runHarness(int argc, char** argv) {
             partThrottle = std::stod(argv[++index]);
         else if (argument == "--engine" && index + 1 < argc)
             spoolEngine = argv[++index];
+        else if (argument == "--ramp" && index + 3 < argc) {
+            rampArguments[0] = std::stod(argv[++index]);
+            rampArguments[1] = std::stod(argv[++index]);
+            rampArguments[2] = std::stod(argv[++index]);
+        } else if (argument == "--csv" && index + 1 < argc)
+            rampCsv = argv[++index];
     }
     const auto catalog = enginelab::loadEngineCatalog(catalogRoot);
     if (!catalog.errors.empty()) {
         for (const auto& error : catalog.errors)
             std::cerr << "catalog: " << error << '\n';
+        return EXIT_FAILURE;
+    }
+    if (rampArguments[1] > 0.0) {
+        // One engine (the first turbocharged one `--engine` matches).
+        for (const auto& entry : catalog.entries) {
+            if (!entry.config.forcedInduction.enabled
+                || entry.config.forcedInduction.type != enginelab::ForcedInductionType::turbocharger
+                || (!spoolEngine.empty() && entry.config.name.find(spoolEngine) == std::string::npos))
+                continue;
+            ramp(entry.config, rampArguments[0], rampArguments[1], rampArguments[2], rampCsv);
+            return EXIT_SUCCESS;
+        }
+        std::cerr << "no turbocharged engine matches\n";
         return EXIT_FAILURE;
     }
     if (spoolRpm > 0.0) {

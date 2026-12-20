@@ -297,7 +297,20 @@ SavedEngineRead decodeEngineFile(std::string_view text, EngineFileFormat format,
     }
     result.engine = std::move(engine);
     for (auto& repair : repairs) result.warnings.push_back(nameOf(file) + ": " + std::move(repair));
+    // The engine serializer reads the engine; its tables are this file's own.
+    for (auto& key : decoded.unknownKeys)
+        if (key != calibrationKey) result.unknownKeys.push_back(std::move(key));
+    result.writtenBy = std::move(decoded.writtenBy);
     return result;
+}
+
+std::string unreadKeysLine(const std::filesystem::path& file, const SavedEngineRead& read) {
+    auto line = nameOf(file) + ": ";
+    if (!read.writtenBy.empty()) line += "saved by EngineLab " + read.writtenBy + ", ";
+    line += "not read by this version: ";
+    for (std::size_t index = 0; index < read.unknownKeys.size(); ++index)
+        line += (index == 0 ? "" : ", ") + read.unknownKeys[index];
+    return line;
 }
 
 std::optional<std::string> saveEngine(const std::filesystem::path& engineFile, const EngineConfig& config,
@@ -382,6 +395,7 @@ SavedEngineLoad loadSavedEngines(const std::filesystem::path& folder, const std:
             continue;
         }
         for (auto& warning : read.warnings) result.warnings.push_back(std::move(warning));
+        if (!read.unknownKeys.empty()) result.unreadKeys.push_back(unreadKeysLine(file, read));
         if (auto failed = restoreAudioVoicing(read.engine->config, catalogueRoot))
             result.errors.push_back(nameOf(file) + " voicing: " + *failed);
         result.engines.push_back(std::move(*read.engine));

@@ -129,6 +129,12 @@ struct LiftOff final {
      *  the probe at the turbine inlet. */
     double peakExhaustC { 0.0 };
     double peakTurbineInletC { 0.0 };
+    /** From 0.4 s into the lift: the probe's mean, and the gas in the cell
+     *  before the turbine face (its mean and range), unlagged. */
+    double meanTurbineInletC { 0.0 };
+    double meanTurbineInletGasC { 0.0 };
+    double minimumTurbineInletGasC { 1.0e9 };
+    double maximumTurbineInletGasC { 0.0 };
     std::uint32_t blockersAtEnd { 0U };
     bool activeAtEnd { false };
     bool activeSeen { false };
@@ -209,6 +215,12 @@ LiftOff liftOff(Rig& rig, const LiftOptions& options) {
                 result.meanTorqueNm += state.cycleAveragedTorqueNm;
                 result.targetTorqueNm += state.antiLagTargetTorqueNm;
                 result.authority += state.antiLagAuthority;
+                result.meanTurbineInletC += state.turbineInletTemperatureC;
+                result.meanTurbineInletGasC += state.turbineInletGasTemperatureC;
+                result.minimumTurbineInletGasC = std::min(result.minimumTurbineInletGasC,
+                                                          state.turbineInletGasTemperatureC);
+                result.maximumTurbineInletGasC = std::max(result.maximumTurbineInletGasC,
+                                                          state.turbineInletGasTemperatureC);
             }
         }
     }
@@ -220,6 +232,8 @@ LiftOff liftOff(Rig& rig, const LiftOptions& options) {
         result.meanTorqueNm /= settledFrames;
         result.targetTorqueNm /= settledFrames;
         result.authority /= settledFrames;
+        result.meanTurbineInletC /= settledFrames;
+        result.meanTurbineInletGasC /= settledFrames;
     }
     // Firings over the lift: a four-stroke fires every cylinder once in two
     // turns; the share of them counted as misfires.
@@ -363,10 +377,61 @@ void rallyKeepsItsShareOfTheBraking() {
     }
     require(armed.burntBeforeTurbineMgPerS > 0.1 * armed.injectedMgPerS,
             "a tenth of the fuel or more burns in the manifold, before the turbine");
+    // The exhaust limit reads the gas in the cell before the turbine face
+    // through a probe's 0.5 s lag: the cell swings by hundreds of degrees
+    // pulse to pulse (2JZ 230-1,550 C), so read raw the limit would chatter,
+    // while the probe's mean holds the gas's within a few per cent (journal
+    // 2026-12-13: 1,030 for 1,055 C). The cylinders' mean, the readouts'
+    // "Exhaust gas", is under half of it.
+    std::cout << "turbine inlet over the lift, armed: probe " << armed.meanTurbineInletC << " C, gas "
+              << armed.meanTurbineInletGasC << " C (" << armed.minimumTurbineInletGasC << " to "
+              << armed.maximumTurbineInletGasC << "), cylinders' hottest " << armed.peakExhaustC << " C" << std::endl;
+    require(std::abs(armed.meanTurbineInletC - armed.meanTurbineInletGasC) < 0.08 * armed.meanTurbineInletGasC,
+            "the probe's mean is the turbine inlet gas's");
+    require(armed.maximumTurbineInletGasC - armed.minimumTurbineInletGasC > 300.0,
+            "the gas before the turbine swings pulse to pulse: the probe's lag is what the limit needs");
+    require(armed.peakExhaustC < 0.6 * armed.meanTurbineInletC,
+            "the cylinders' mean is far under the turbine inlet");
 }
 
 void exitsLetItGo() {
     const auto jz = catalogueEngine("2JZ");
+    {
+        // The time is one lift's: another exit holding it a while pauses it,
+        // it does not start it again. 0.3 s working, 0.2 s under its speed,
+        // then working: it lets go 0.2 s later, not 0.5 s (the turbine inlet
+        // crossing its limit as the time ran out gave the 2JZ a second span).
+        auto rig = std::make_unique<Rig>(jz);
+        rig->arm();
+        rig->set(calibration::keys::antiLagMaximumSeconds, 0.5);
+        rig->ecu.beginFrame();
+        auto state = rig->simulator->state();
+        state.damage = 0.0;
+        state.turbineInletTemperatureC = 500.0;
+        EngineControls shut;
+        shut.ignitionEnabled = true;
+        auto workedSeconds = 0.0;
+        const auto run = [&](double seconds, double rpm) {
+            for (int frame = 0; frame < static_cast<int>(seconds / frameSeconds + 0.5); ++frame) {
+                state.simulationTimeSeconds += frameSeconds;
+                state.rpm = rpm;
+                if (rig->ecu.evaluate(rig->config, state, shut).antiLagActive) workedSeconds += frameSeconds;
+            }
+        };
+        run(0.3, 5'000.0);
+        run(0.2, 1'500.0);
+        run(0.6, 5'000.0);
+        std::cout << "paused lift: worked " << workedSeconds << " s for a 0.5 s maximum" << std::endl;
+        require(workedSeconds > 0.45 && workedSeconds < 0.55,
+                "a pause on the lift does not restart its maximum time");
+        EngineControls pressed = shut;
+        pressed.throttle = 1.0;
+        state.simulationTimeSeconds += frameSeconds;
+        static_cast<void>(rig->ecu.evaluate(rig->config, state, pressed));
+        workedSeconds = 0.0;
+        run(0.3, 5'000.0);
+        require(workedSeconds > 0.25, "the throttle pressed again re-arms it for a whole maximum time");
+    }
     {
         auto rig = std::make_unique<Rig>(jz);
         rig->arm();
@@ -650,14 +715,60 @@ void mixtureBalance(const std::string& engine, double coolantC) {
                   << delivered[i] / std::max(1.0e-9, requested[i]) << std::endl;
 }
 
+void exhaustTemperatureGap(const std::string& engine, double limitC) {
+    // Measurement only: over a lift (3 s full boost, 2 s shut), what the
+    // exhaust limit reads (the probe), the gas in the cell before the turbine
+    // face, and the cylinders' mean, every 50 ms; then the gap between them.
+    auto rig = std::make_unique<Rig>(catalogueEngine(engine));
+    rig->arm();
+    rig->set(calibration::keys::antiLagExhaustLimit, limitC);
+    auto frame = 0;
+    auto frames = 0;
+    double probe = 0.0, gas = 0.0, cylinders = 0.0, worstLag = 0.0, peakGas = 0.0, peakProbe = 0.0;
+    double gasOverLimitWorking = 0.0;
+    LiftOptions options;
+    options.lifted = [&](const EngineState& state, double seconds) {
+        if (seconds >= 0.4) {
+            ++frames;
+            probe += state.turbineInletTemperatureC;
+            gas += state.turbineInletGasTemperatureC;
+            cylinders += state.exhaustTemperatureC;
+        }
+        worstLag = std::max(worstLag, std::abs(state.turbineInletGasTemperatureC - state.turbineInletTemperatureC));
+        peakGas = std::max(peakGas, state.turbineInletGasTemperatureC);
+        peakProbe = std::max(peakProbe, state.turbineInletTemperatureC);
+        if (limitC > 0.0 && state.antiLagActive && state.turbineInletGasTemperatureC > limitC)
+            gasOverLimitWorking += frameSeconds;
+        if (frame++ % 12 != 0) return;
+        std::cout << "  " << seconds << " s: active " << state.antiLagActive << ", blockers " << state.antiLagBlockers
+                  << ", shaft " << state.forcedInductionShaftSpeedRpm << ", manifold " << state.manifoldPressureKpa
+                  << " kPa; probe " << state.turbineInletTemperatureC << " C, gas " << state.turbineInletGasTemperatureC
+                  << " C, cylinders " << state.exhaustTemperatureC << " C" << std::endl;
+    };
+    const auto run = liftOff(*rig, options);
+    print(engine + " limit " + std::to_string(static_cast<int>(limitC)) + " C", run);
+    const auto n = static_cast<double>(std::max(1, frames));
+    std::cout << engine << ", from 0.4 s into the lift: probe " << probe / n << " C, gas " << gas / n
+              << " C, cylinders " << cylinders / n << " C; worst probe lag " << worstLag << " C; peaks probe "
+              << peakProbe << ", gas " << peakGas << " C; gas over the limit while working " << gasOverLimitWorking
+              << " s" << std::endl;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--egt") {
+        exhaustTemperatureGap(argc > 2 ? std::string(argv[2]) : std::string("2JZ"), argc > 3 ? std::atof(argv[3]) : 0.0);
+        return 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--trace") {
-        // Measurement only: a lift every 50 ms, at a braking kept (argv[2]).
-        auto rig = std::make_unique<Rig>(catalogueEngine("2JZ"));
-        rig->arm();
-        if (argc > 2) rig->set(calibration::keys::antiLagBrakingKept, std::atof(argv[2]));
+        // Measurement only: a lift every 50 ms, at a braking kept (argv[2]),
+        // an exhaust limit (argv[3]), an aggressiveness (argv[4]), on an
+        // engine (argv[5], 2JZ by default).
+        // A negative braking kept leaves anti-lag off: the plain lift.
+        auto rig = std::make_unique<Rig>(catalogueEngine(argc > 5 ? argv[5] : "2JZ"));
+        if (!(argc > 2 && std::atof(argv[2]) < 0.0)) rig->arm();
+        if (argc > 2 && std::atof(argv[2]) >= 0.0) rig->set(calibration::keys::antiLagBrakingKept, std::atof(argv[2]));
         if (argc > 3) rig->set(calibration::keys::antiLagExhaustLimit, std::atof(argv[3]));
         if (argc > 4) rig->set(calibration::keys::antiLagAggressiveness, std::atof(argv[4]));
         LiftOptions options;

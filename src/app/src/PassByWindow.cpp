@@ -59,8 +59,11 @@ public:
             const auto px = x(along);
             g.setColour(colour);
             g.drawLine(px, laneY - laneHeight * 0.5F - 6.0F, px, laneY + laneHeight * 0.5F + 6.0F, 2.0F);
+            // Kept inside the card: centred on the start line, "Start" was
+            // cut at the left edge (screen tour 2026-12-11).
             g.drawFittedText(text, juce::Rectangle<int>(static_cast<int>(px) - 60,
-                static_cast<int>(laneY - laneHeight * 0.5F - 26.0F), 120, 16), juce::Justification::centred, 1);
+                static_cast<int>(laneY - laneHeight * 0.5F - 26.0F), 120, 16)
+                    .constrainedWithin(getLocalBounds().reduced(8, 0)), juce::Justification::centred, 1);
         };
         marker(first, "Start  -" + metres(settings_.startDistanceM), ui::colours::muted);
         marker(last, "End  +" + metres(settings_.endDistanceM), ui::colours::muted);
@@ -401,7 +404,7 @@ private:
 };
 
 PassByWindow::PassByWindow(const EngineConfig& config, Callbacks callbacks)
-    : juce::DocumentWindow(utf8("Pass-by"), ui::colours::panel, juce::DocumentWindow::closeButton) {
+    : juce::DocumentWindow(utf8("EngineLab - Pass-by"), ui::colours::panel, juce::DocumentWindow::closeButton) {
     content_ = new Content(config, std::move(callbacks));
     setContentOwned(content_, true);
     setUsingNativeTitleBar(true);

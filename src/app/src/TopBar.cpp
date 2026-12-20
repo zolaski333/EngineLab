@@ -297,11 +297,15 @@ void TopBar::refresh(const DashboardModel& model, const Switches& switches) {
         }
     }
     lamps_[runLamp].tooltip = utf8("Engine state: ") + juce::String(runningStateName(runningState)).toLowerCase();
-    lamps_[faultLamp].tooltip = diagnostics.empty()
+    // Most severe first, so the front is a fault when any is; information
+    // (grip at its limit) is not one.
+    const auto faults = static_cast<std::size_t>(std::count_if(diagnostics.begin(), diagnostics.end(),
+        [](const Diagnostic& item) { return item.severity != DiagnosticSeverity::information; }));
+    lamps_[faultLamp].tooltip = faults == 0
         ? (broken ? utf8("The engine is ") + juce::String(runningStateName(runningState)).toLowerCase()
                   : utf8("No fault detected"))
         : juce::String::fromUTF8(diagnostics.front().message.c_str())
-            + (diagnostics.size() > 1 ? "  (+" + juce::String(static_cast<int>(diagnostics.size() - 1)) + ")"
+            + (faults > 1 ? "  (+" + juce::String(static_cast<int>(faults - 1)) + ")"
                                       : juce::String {});
     if (switches.datalogTooltip.isNotEmpty()) lamps_[logLamp].tooltip = switches.datalogTooltip;
     if (changed) repaint(lampsArea().expanded(4));

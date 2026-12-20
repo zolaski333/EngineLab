@@ -136,6 +136,7 @@ void checkCatalogueRoundTrip(const EngineCatalogLoadResult& catalogue) {
         auto read = readSavedEngine(file);
         require(read.engine.has_value(), config.name + ": the saved engine reads back (" + read.error + ")");
         require(read.engine->calibration.has_value(), config.name + ": its calibration is saved inside it");
+        require(read.unknownKeys.empty(), config.name + ": every key of the saved file is read back");
         const auto reloaded = canonical(read.engine->config);
         require(json.encode(reloaded) == json.encode(config), config.name + ": the configuration reads back unchanged");
 
@@ -756,6 +757,7 @@ int main(int argc, char** argv) {
         std::cout << saved.engines.size() << " engines loaded\n";
         for (const auto& error : saved.errors) std::cout << "not loaded: " << error << '\n';
         for (const auto& warning : saved.warnings) std::cout << "corrected: " << warning << '\n';
+        for (const auto& line : saved.unreadKeys) std::cout << "not read: " << line << '\n';
         // The app's menu tells engines apart by name: a second one is not loaded.
         const auto shipped = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
         std::vector<std::string> names;

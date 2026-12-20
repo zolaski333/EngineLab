@@ -11,6 +11,10 @@ struct IndicatedWorkState final {
     /** And restricted further, to the exhaust stroke alone (see below). */
     double accumulatedExhaustStrokeJoules { 0.0 };
     double completedExhaustStrokeCycleJoules { 0.0 };
+    /** The two integrals above never reset: an energy ledger's running sums
+     *  (telemetry only). */
+    double lifetimeJoules { 0.0 };
+    double lifetimePumpingJoules { 0.0 };
     double previousVolumeLitres { 0.0 };
     double previousPressureKpa { 101.325 };
     bool initialised { false };

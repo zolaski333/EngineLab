@@ -55,6 +55,8 @@ struct Motored final {
     double driveTorqueNm {};
     double rpm {};
     double fuelGramsPerSecond {};
+    double manifoldKpa {};
+    double shaftRpm {};
     std::uint32_t brakingCylinders {};
 };
 
@@ -91,16 +93,41 @@ Motored motor(const EngineConfig& config, double rpm, std::uint32_t stage, doubl
         result.driveTorqueNm += controls.externalTorqueNm / sample;
         result.rpm += frame.state.rpm / sample;
         result.fuelGramsPerSecond += frame.state.fuelFlowGramsPerSecond / sample;
+        result.manifoldKpa += frame.state.manifoldPressureKpa / sample;
+        result.shaftRpm += frame.state.forcedInductionShaftSpeedRpm / sample;
         result.brakingCylinders = std::max(result.brakingCylinders, frame.state.engineBrakeCylinders);
     }
     return result;
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const auto designed = designCatalogueEngine(truckSix(EngineUse::truck), ENGINELAB_CATALOG_ROOT);
     require(designed.config.has_value(), "a truck six designs: " + designed.error);
     const auto& truck = *designed.config;
+    if (argc > 1 && std::string(argv[1]) == "--timing") {
+        // Measurement only: the brake's power at 2,100 rpm against its
+        // event's peak (deg after firing TDC) and lift, one at a time.
+        for (const auto speed : { 1'500.0, 2'100.0 }) {
+            const auto idle = motor(truck, speed, 0);
+            const auto braking = motor(truck, speed, 3);
+            const auto kw = (braking.driveTorqueNm - idle.driveTorqueNm) * speed * 2.0 * std::numbers::pi / 60.0 * 1.0e-3;
+            std::cout << "as designed at " << speed << " rpm: " << kw << " kW, " << kw / engineDisplacementLitres(truck)
+                      << " kW/L, manifold " << braking.manifoldKpa << " kPa\n";
+        }
+        const auto off = motor(truck, 2'100.0, 0);
+        for (const auto peak : { -40.0, -30.0, -20.0, -10.0, 0.0, 10.0 })
+            for (const auto lift : { 2.0, 3.0 }) {
+                auto variant = truck;
+                variant.engineBrake.peakAfterTdcDegrees = peak;
+                variant.engineBrake.valveLiftMm = lift;
+                const auto on = motor(variant, 2'100.0, 3);
+                const auto kw = (on.driveTorqueNm - off.driveTorqueNm) * 2'100.0 * 2.0 * std::numbers::pi / 60.0 * 1.0e-3;
+                std::cout << "peak " << peak << " deg, lift " << lift << " mm: " << kw << " kW, manifold "
+                          << on.manifoldKpa << " kPa, turbo " << on.shaftRpm << " rpm\n";
+            }
+        return 0;
+    }
     require(truck.engineBrake.fitted && truck.engineBrake.stageCount == 3, "a truck gets a three-stage engine brake");
     require(truck.transmission.shiftStyle == ShiftStyle::automatedManual
                 && truck.transmission.gearRatios.size() == 12,
@@ -116,7 +143,9 @@ int main() {
     const auto brakeKw = (on.driveTorqueNm - off.driveTorqueNm) * 2'100.0 * 2.0 * std::numbers::pi / 60.0 * 1.0e-3;
     std::cout << "EngineBrake: " << litres << " L six at " << on.rpm << " rpm: drag " << off.driveTorqueNm
               << " N m off, " << on.driveTorqueNm << " N m on: brake " << brakeKw << " kW ("
-              << brakeKw / litres << " kW/L; a production brake about 32), " << on.brakingCylinders << " cylinders\n";
+              << brakeKw / litres << " kW/L; a production brake about 32), " << on.brakingCylinders << " cylinders; manifold "
+              << off.manifoldKpa << " kPa off, " << on.manifoldKpa << " on; turbo " << off.shaftRpm << " / "
+              << on.shaftRpm << " rpm\n";
     require(std::abs(on.rpm - 2'100.0) < 50.0 && std::abs(off.rpm - 2'100.0) < 50.0, "the shaft is held at 2,100 rpm");
     require(on.brakingCylinders == 6, "the third stage brakes every cylinder");
     // The fuel cut, where the engine takes fuel without the brake: a pedal

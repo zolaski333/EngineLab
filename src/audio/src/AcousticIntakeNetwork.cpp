@@ -202,6 +202,8 @@ struct AcousticIntakeNetwork::Impl final {
 
     std::vector<Runner> runners;
     std::vector<Path> paths;
+    /** process()'s output, one entry per path lane; sized at construction. */
+    std::vector<StereoPressure> result = std::vector<StereoPressure>(defaultPathLanes);
     double sampleRateHz { 48'000.0 };
     double acousticTimeScale { 1.0 };
     double observerDistanceM { 1.0 };
@@ -215,10 +217,10 @@ struct AcousticIntakeNetwork::Impl final {
     explicit Impl(const EngineConfig& config)
         : observerConfig(config.acousticObserver) {
         if (config.cylinders.empty()) return;
-        const auto count = std::clamp<std::size_t>(
-            config.intakePaths.empty() ? 1U : config.intakePaths.size(), 1U,
-            maximumPaths);
+        const auto count = std::max<std::size_t>(
+            config.intakePaths.empty() ? 1U : config.intakePaths.size(), 1U);
         paths.resize(count);
+        result.assign(std::max(defaultPathLanes, count), StereoPressure {});
         for (std::size_t path = 0; path < count; ++path) {
             auto& compiled = paths[path];
             compiled.geometry = intakeGeometryAt(config, path);
@@ -382,9 +384,8 @@ bool AcousticIntakeNetwork::prepare(double sampleRateHz,
     }
     impl_->prepared = true;
     reset();
-    std::array<PathBoundary, maximumPaths> defaults {};
-    beginBlock(std::span<const PathBoundary>(
-        defaults.data(), impl_->paths.size()), 1.0);
+    const std::vector<PathBoundary> defaults(impl_->paths.size());
+    beginBlock(defaults, 1.0);
     // The default block seeds finite delay/loss targets. The first real block
     // must snap to its true gas state rather than sweep up from ambient.
     impl_->mediaInitialised = false;
@@ -561,11 +562,12 @@ void AcousticIntakeNetwork::updateBoundaryTargets(
     }
 }
 
-std::array<StereoPressure, AcousticIntakeNetwork::maximumPaths>
+std::span<const StereoPressure>
 AcousticIntakeNetwork::process(
     std::span<const CylinderBoundary> cylinders,
     float delayRampCoefficient) noexcept {
-    std::array<StereoPressure, maximumPaths> result {};
+    auto& result = impl_->result;
+    std::fill(result.begin(), result.end(), StereoPressure {});
     if (!impl_->prepared) return result;
     const auto ramp = std::clamp(delayRampCoefficient, 0.0F, 1.0F);
     // Two matched poles preserve a continuous first derivative when a host
@@ -926,6 +928,10 @@ std::size_t AcousticIntakeNetwork::runnerCount() const noexcept {
 
 std::size_t AcousticIntakeNetwork::pathCount() const noexcept {
     return impl_ ? impl_->paths.size() : 0U;
+}
+
+std::size_t AcousticIntakeNetwork::pathLanes() const noexcept {
+    return impl_ ? impl_->result.size() : defaultPathLanes;
 }
 
 AcousticIntakeNetwork::Diagnostics

@@ -13,11 +13,13 @@ namespace enginelab {
  * from audio-rate heuristics.
  */
 struct StructuralExcitationSample final {
-    std::array<float, 32> gasForceN {};
-    std::array<float, 32> inertiaForceN {};
-    std::array<float, 32> bearingReactionForceN {};
-    std::array<float, 32> sideThrustForceN {};
-    std::array<float, 32> crankReactionTorqueNm {};
+    /** Cylinder lanes of one chunk (CylinderPressureSample). */
+    static constexpr std::size_t cylinderLanes = 32;
+    std::array<float, cylinderLanes> gasForceN {};
+    std::array<float, cylinderLanes> inertiaForceN {};
+    std::array<float, cylinderLanes> bearingReactionForceN {};
+    std::array<float, cylinderLanes> sideThrustForceN {};
+    std::array<float, cylinderLanes> crankReactionTorqueNm {};
     std::size_t cylinderCount { 0 };
 };
 

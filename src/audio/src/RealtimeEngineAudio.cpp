@@ -81,10 +81,10 @@ RealtimeEngineAudio::RealtimeEngineAudio(FiringEventQueue& queue,
       exhaustAcousticQueue_(exhaustAcousticQueue),
       runners_(std::make_unique<RunnerWaveguides>()) {
     if (exhaustGraph != nullptr) {
-        std::array<std::uint32_t, maxRunners> cylinderIds {};
         const auto count = std::clamp<std::size_t>(static_cast<std::size_t>(
             std::lround(realtimeState_.cylinderCount.load(std::memory_order_relaxed))),
-            1U, maxRunners);
+            1U, realtimeState_.cylinderId.size());
+        std::vector<std::uint32_t> cylinderIds(count, 0U);
         for (std::size_t index = 0; index < count; ++index)
             cylinderIds[index] = realtimeState_.cylinderId[index].load(
                 std::memory_order_relaxed);
@@ -92,6 +92,9 @@ RealtimeEngineAudio::RealtimeEngineAudio(FiringEventQueue& queue,
             *exhaustGraph,
             std::span<const std::uint32_t>(cylinderIds.data(), count));
         if (compiled->valid()) {
+            configuredExhaustOutlets_ = std::max(compiled->outletCount(),
+                compiled->layoutOutletCount());
+            configuredExhaustDucts_ = compiled->layoutDuctCount();
             compiled->setOutletSolverLowBand(outletSolverLowBandHz_);
             compiled->setMufflerFlowNoiseEnabled(mufflerFlowNoiseEnabled_);
             acousticExhaustNetwork_ = std::move(compiled);
@@ -127,7 +130,12 @@ RealtimeEngineAudio::RealtimeEngineAudio(FiringEventQueue& queue,
         authoredObserverDistanceM_ = observerDistance;
         passByExhaustBehindM_ = std::isfinite(engineConfig->vehicle.wheelbaseM)
             ? std::clamp(engineConfig->vehicle.wheelbaseM, 0.0, 10.0) : 2.65;
+        configuredExhaustPaths_ = std::max<std::size_t>(1, engineConfig->exhaustPaths.size());
+        configuredIntakePaths_ = std::max<std::size_t>(1, engineConfig->intakePaths.size());
     }
+    // One impulse-response convolver per exhaust path of the engine.
+    convolutionBank_.setPathCount(std::max<std::size_t>(configuredExhaustPaths_,
+        realtimeState_.exhaustPathCount.load(std::memory_order_relaxed)));
     publishNetworksPresent();
 }
 
@@ -164,10 +172,10 @@ bool RealtimeEngineAudio::replaceExhaustGraph(const ExhaustGraph& graph) {
     const auto sampleRate = preparedSampleRate_.load(std::memory_order_acquire);
     // Not the network itself: the audio thread swaps it (audit A2-07).
     if (!exhaustNetworkPresent_.load(std::memory_order_acquire) || !(sampleRate > 0.0)) return false;
-    std::array<std::uint32_t, maxRunners> cylinderIds {};
     const auto count = std::clamp<std::size_t>(static_cast<std::size_t>(
         std::lround(realtimeState_.cylinderCount.load(std::memory_order_relaxed))),
-        1U, maxRunners);
+        1U, realtimeState_.cylinderId.size());
+    std::vector<std::uint32_t> cylinderIds(count, 0U);
     for (std::size_t index = 0; index < count; ++index)
         cylinderIds[index] = realtimeState_.cylinderId[index].load(std::memory_order_relaxed);
     auto handoff = std::make_unique<ExhaustNetworkHandoff>();
@@ -419,15 +427,88 @@ std::size_t RealtimeEngineAudio::runnerDelaySamples(double delaySeconds,
     return std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(safeDelay * safeRate)));
 }
 
+void RealtimeEngineAudio::sizeLanes() {
+    const auto publishedCylinders = std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(
+        std::max(0.0F, realtimeState_.cylinderCount.load(std::memory_order_relaxed)))));
+    const auto publishedPaths = static_cast<std::size_t>(
+        realtimeState_.exhaustPathCount.load(std::memory_order_relaxed));
+    // Whole chunks of the cylinder telemetry, so a chunk's lanes always land.
+    const auto pressureChunks = CylinderPressureSample::chunksFor(
+        publishedCylinders, configuredIntakePaths_, configuredExhaustOutlets_);
+    const auto acousticChunks = ExhaustAcousticSample::chunksFor(
+        configuredExhaustDucts_, configuredExhaustOutlets_);
+    cylinderLanes_ = pressureChunks * CylinderPressureSample::cylinderLanes;
+    pathLanes_ = std::max({ RealtimeConvolutionBank::defaultPaths, configuredExhaustPaths_,
+        configuredIntakePaths_, publishedPaths, convolutionBank_.pathCount() });
+    currentPressureSample_.sizeForChunks(pressureChunks);
+    nextPressureSample_.sizeForChunks(pressureChunks);
+    pressureReader_.sizeForChunks(pressureChunks);
+    currentExhaustAcousticSample_.sizeForChunks(acousticChunks);
+    nextExhaustAcousticSample_.sizeForChunks(acousticChunks);
+    exhaustAcousticReader_.sizeForChunks(acousticChunks);
+    const auto cylinders = cylinderLanes_;
+    const auto paths = pathLanes_;
+    for (auto* lanes : { &cylinderPressureRawPrevious_, &cylinderPressureHighPass_,
+             &cylinderPressureHighPassPrevious_, &cylinderPressureBandLimited_,
+             &exhaustPressureRawPrevious_, &exhaustPressureHighPass_,
+             &exhaustPressureHighPassPrevious_, &exhaustPressureBandLimited_,
+             &exhaustMeanPressurePa_, &exhaustMeanMassFlowKgPerSecond_,
+             &thermoacousticRunnerAdmittance_, &thermoacousticPortReflection_,
+             &runnerStiffnessRhoC2_, &blockRunnerAdmittance_, &blockRunnerAreaM2_,
+             &blockPortReflection_, &blockCylinderExhaustGain_, &sampleCylinderExhaustPulse_,
+             &waveguideArrived_ })
+        lanes->resize(cylinders);
+    for (auto* lanes : { &blockPathOpenness_, &blockPathGain_, &blockOutletAdmittance_,
+             &blockOutletAreaM2_, &blockCollectorReflection_, &blockPathMeanMassFlow_,
+             &blockIntakeDensitySum_, &blockIntakeSoundSpeedSum_, &blockIntakeWeights_,
+             &samplePathCollectorLeft_, &samplePathCollectorRight_, &samplePathExhaustLeft_,
+             &samplePathExhaustRight_, &samplePhysicalBlowdownLeft_, &samplePhysicalBlowdownRight_,
+             &samplePathDensitySum_, &samplePathSoundSpeedSum_, &samplePathMediumWeight_,
+             &samplePathMeanMassFlowSum_, &sampleIntakeDensitySum_, &sampleIntakeSoundSpeedSum_,
+             &sampleIntakeMediumWeight_, &waveguideOutput_, &waveguideWeightedIncidentSum_,
+             &waveguideJunctionAdmittance_, &waveguideJunctionPressure_ })
+        lanes->resize(paths);
+    portBoundary_.resize(cylinders);
+    portReflectionState_.resize(cylinders);
+    portSourceState_.resize(cylinders);
+    runnerWallLoss_.resize(cylinders);
+    runnerWallLossToJunction_.resize(cylinders);
+    runnerWallLossToPort_.resize(cylinders);
+    boundaryReconstructionPressure_.resize(cylinders);
+    boundaryReconstructionFlow_.resize(cylinders);
+    valveFlowAcousticSourceState_.resize(cylinders);
+    valveTurbulenceNoise_.resize(cylinders);
+    thermoacousticMeanInitialised_.resize(cylinders);
+    sampleCylinderExhaustPath_.resize(cylinders);
+    sampleIntakeBoundaries_.resize(cylinders);
+    sampleStructuralExcitation_.sizeFor(cylinders);
+    runners_->write.resize(cylinders);
+    runners_->delaySamples.resize(cylinders);
+    runners_->delayTargetSamples.resize(cylinders);
+    waveguideRunnerCount_.resize(paths);
+    blockPathMedia_.resize(paths);
+    blockIntakePaths_.resize(paths);
+    sampleIntakePathBoundaries_.resize(paths);
+    sampleObserverPressure_.resize(paths);
+    sampleJetNoisePressure_.resize(paths);
+    sampleInletPressure_.resize(paths);
+    blockDuctMedia_.resize(acousticChunks * ExhaustAcousticSample::maximumDucts);
+    blockOutletBoundaries_.resize(acousticChunks * ExhaustAcousticSample::maximumOutlets);
+    sampleOutletSolverFlow_.resize(pressureChunks * CylinderPressureSample::maximumExhaustOutlets);
+}
+
 void RealtimeEngineAudio::allocateDelayLines() {
     // The runtime publishes its static geometry in its constructor, which always
     // precedes ours, so the counts and delays below describe the engine actually
     // loaded. A structural engine change rebuilds both objects, so this never
     // observes a stale engine.
+    sizeLanes();
     allocatedRunners_ = std::clamp<std::size_t>(static_cast<std::size_t>(std::lround(
-        realtimeState_.cylinderCount.load(std::memory_order_relaxed))), 1, maxRunners);
+        realtimeState_.cylinderCount.load(std::memory_order_relaxed))), 1,
+        std::min(cylinderLanes_, realtimeState_.runnerDelaySeconds.size()));
     allocatedPaths_ = std::clamp<std::size_t>(
-        realtimeState_.exhaustPathCount.load(std::memory_order_relaxed), 1, maximumPaths);
+        realtimeState_.exhaustPathCount.load(std::memory_order_relaxed), 1,
+        std::min(pathLanes_, realtimeState_.exhaustPathGain.size()));
 
     const auto publishedSeconds = [](const std::atomic<float>& value) {
         const auto seconds = value.load(std::memory_order_relaxed);
@@ -574,6 +655,11 @@ void RealtimeEngineAudio::prepareSynthesis(double sampleRate, int maximumBlockSi
     // legitimate downstream propagation; inventing one here would make the
     // exhaust sound larger without improving the simulated source.
     convolutionBank_.prepare(sampleRate_, maximumBlockSize_, 2);
+    try {
+        listeningRoom_.prepare(sampleRate_, maximumBlockSize_);
+    } catch (const std::exception&) {
+        // Unprepared, the listening room leaves the sound as it is.
+    }
     // 2x oversampling for the master soft-clip so its harmonics do not alias
     // back down at high RPM (where fundamentals are already high).
     oversampler_ = std::make_unique<juce::dsp::Oversampling<float>>(
@@ -607,7 +693,7 @@ void RealtimeEngineAudio::release() noexcept {
     audioTimeSeconds_ = -eventLatencySeconds_; producerClock_ = 0.0;
     runners_->forward.clear();
     runners_->backward.clear();
-    runners_->write.fill(0);
+    runners_->write.fill(0U);
     for (auto& path : exhaustPaths_) {
         path.collectorReturn = 0.0F;
         std::fill(path.forwardWave.begin(), path.forwardWave.end(), 0.0F);
@@ -643,10 +729,12 @@ void RealtimeEngineAudio::release() noexcept {
     toneLowLeft_ = toneLowRight_ = 0.0F;
     exhaustRadiationLowLeft_ = exhaustRadiationLowRight_ = 0.0F;
     wetExhaustRadiationLowLeft_ = wetExhaustRadiationLowRight_ = 0.0F;
-    currentPressureSample_ = {}; nextPressureSample_ = {};
+    currentPressureSample_.clear(); nextPressureSample_.clear();
+    pressureReader_.reset();
     hasCurrentPressureSample_ = hasNextPressureSample_ = false;
-    currentExhaustAcousticSample_ = {};
-    nextExhaustAcousticSample_ = {};
+    currentExhaustAcousticSample_.clear();
+    nextExhaustAcousticSample_.clear();
+    exhaustAcousticReader_.reset();
     hasCurrentExhaustAcousticSample_ = false;
     hasNextExhaustAcousticSample_ = false;
     reactionVoices_.fill({});
@@ -670,13 +758,13 @@ void RealtimeEngineAudio::release() noexcept {
     thermoacousticRunnerAdmittance_.fill(0.0F);
     thermoacousticPortReflection_.fill(0.999F);
     runnerStiffnessRhoC2_.fill(0.0F);
-    thermoacousticMeanInitialised_.fill(false);
+    thermoacousticMeanInitialised_.fill(0U);
     // A stale boundary would let a new engine's runner reflect off the previous
     // engine's valve until the first pressure sample arrives.
-    portBoundary_.fill({});
+    portBoundary_.fill(PortBoundary {});
     for (auto& state : portReflectionState_) state.reset();
     for (auto& state : portSourceState_) state.reset();
-    runnerWallLoss_.fill({});
+    runnerWallLoss_.fill(DuctWallLoss::Coefficients {});
     for (auto& state : runnerWallLossToJunction_) state.reset();
     for (auto& state : runnerWallLossToPort_) state.reset();
     boundaryReconstruction_ = {};
@@ -728,14 +816,22 @@ void RealtimeEngineAudio::release() noexcept {
     legacyPathSamples_.store(0, std::memory_order_relaxed);
     invalidBoundarySamples_.store(0, std::memory_order_relaxed);
     convolutionBank_.reset();
+    listeningRoom_.reset();
     if (oversampler_) oversampler_->reset();
 }
 
 double RealtimeEngineAudio::pressureSourceSamplingFrequencyHz(
     const CylinderPressureSample& sample,
     double timestampIntervalSeconds) noexcept {
+    return pressureSourceSamplingFrequencyHz(
+        sample.mechanicalSamplingFrequencyHz, timestampIntervalSeconds);
+}
+
+double RealtimeEngineAudio::pressureSourceSamplingFrequencyHz(
+    float mechanicalSamplingFrequencyHz,
+    double timestampIntervalSeconds) noexcept {
     const auto publishedRate = static_cast<double>(
-        sample.mechanicalSamplingFrequencyHz);
+        mechanicalSamplingFrequencyHz);
     if (publishedRate > 0.0 && std::isfinite(publishedRate))
         return publishedRate;
     return timestampIntervalSeconds > 1.0e-7
@@ -973,9 +1069,9 @@ void RealtimeEngineAudio::renderSynthesis(
     }
     if (pressureQueue_) {
         if (!hasCurrentPressureSample_)
-            hasCurrentPressureSample_ = pressureQueue_->tryPop(currentPressureSample_);
+            hasCurrentPressureSample_ = pressureReader_.pop(*pressureQueue_, currentPressureSample_);
         if (hasCurrentPressureSample_ && !hasNextPressureSample_)
-            hasNextPressureSample_ = pressureQueue_->tryPop(nextPressureSample_);
+            hasNextPressureSample_ = pressureReader_.pop(*pressureQueue_, nextPressureSample_);
         if (hasCurrentPressureSample_)
             latestPayloadTime = std::max(latestPayloadTime, currentPressureSample_.timeSeconds);
         if (hasNextPressureSample_)
@@ -985,12 +1081,12 @@ void RealtimeEngineAudio::renderSynthesis(
     }
     if (exhaustAcousticQueue_) {
         if (!hasCurrentExhaustAcousticSample_)
-            hasCurrentExhaustAcousticSample_ =
-                exhaustAcousticQueue_->tryPop(currentExhaustAcousticSample_);
+            hasCurrentExhaustAcousticSample_ = exhaustAcousticReader_.pop(
+                *exhaustAcousticQueue_, currentExhaustAcousticSample_);
         if (hasCurrentExhaustAcousticSample_
             && !hasNextExhaustAcousticSample_)
-            hasNextExhaustAcousticSample_ =
-                exhaustAcousticQueue_->tryPop(nextExhaustAcousticSample_);
+            hasNextExhaustAcousticSample_ = exhaustAcousticReader_.pop(
+                *exhaustAcousticQueue_, nextExhaustAcousticSample_);
         if (hasCurrentExhaustAcousticSample_)
             latestPayloadTime = std::max(latestPayloadTime,
                 currentExhaustAcousticSample_.timeSeconds);
@@ -1124,6 +1220,18 @@ void RealtimeEngineAudio::renderSynthesis(
         .turbinePowerWatts.load(std::memory_order_relaxed));
     const auto blowOffMassFlow = std::max(0.0F, realtimeState_
         .blowOffMassFlowKgPerSecond.load(std::memory_order_relaxed));
+    // Owner's note N13: each turbocharger jet in its own gas, behind its
+    // switch (off: every jet takes the intake runners' mean, below).
+    const auto turboJetOwnMedia = forcedInductionAcoustics_ != nullptr
+        && turboJetOwnMedia_.load(std::memory_order_relaxed);
+    ForcedInductionAcoustics::JetMedia turboJetMedia {};
+    if (turboJetOwnMedia)
+        turboJetMedia = forcedInductionAcoustics_->jetMediaFor(ambientPressureKpa,
+            realtimeState_.ambientTemperatureC.load(std::memory_order_relaxed), boostRatio,
+            realtimeState_.turbineInletTemperatureC.load(std::memory_order_relaxed),
+            realtimeState_.turbineOutletPressureKpa.load(std::memory_order_relaxed),
+            turbinePowerWatts, std::max(0.0F, exhaustFlowGramsPerSecond * 0.001F), wastegateOpening);
+    if (forcedInductionAcoustics_) forcedInductionAcoustics_->setOwnJetMediaEnabled(turboJetOwnMedia);
     // Only paths that were allocated in prepare() have state to drive. The
     // runtime publishes the same count this was sized from, so clamping here is
     // a guard against a mismatched producer, not a routine narrowing.
@@ -1133,11 +1241,16 @@ void RealtimeEngineAudio::renderSynthesis(
                 std::memory_order_relaxed))),
         1, allocatedPaths_);
     const auto pathCountGain = 1.0F / std::sqrt(static_cast<float>(exhaustPathCount));
-    std::array<float, maximumPaths> pathOpenness {};
-    std::array<float, maximumPaths> pathGain {};
-    std::array<float, maximumPaths> outletAdmittance {};
-    std::array<float, maximumPaths> outletAreaM2 {};
-    std::array<float, maximumPaths> collectorReflection {};
+    // Per-block scratch: members sized at engine load, cleared as the old
+    // zero-initialised locals were.
+    auto& pathOpenness = blockPathOpenness_;
+    auto& pathGain = blockPathGain_;
+    auto& outletAdmittance = blockOutletAdmittance_;
+    auto& outletAreaM2 = blockOutletAreaM2_;
+    auto& collectorReflection = blockCollectorReflection_;
+    for (auto* lanes : { &pathOpenness, &pathGain, &outletAdmittance, &outletAreaM2,
+             &collectorReflection })
+        lanes->fill(0.0F);
     for (std::size_t path = 0; path < exhaustPathCount; ++path) {
         pathOpenness[path] = std::clamp(
             realtimeState_.exhaustPathOpenness[path].load(std::memory_order_relaxed), 0.15F, 1.45F);
@@ -1219,9 +1332,11 @@ void RealtimeEngineAudio::renderSynthesis(
         if (requested > limit) delayTruncations_.fetch_add(1, std::memory_order_relaxed);
         fdnDelaySamples_[line] = std::clamp<std::size_t>(requested, 1, limit);
     }
-    std::array<float, maxRunners> runnerAdmittance {};
-    std::array<float, maxRunners> runnerAreaM2 {};
-    std::array<float, maxRunners> portReflection {};
+    auto& runnerAdmittance = blockRunnerAdmittance_;
+    auto& runnerAreaM2 = blockRunnerAreaM2_;
+    auto& portReflection = blockPortReflection_;
+    runnerAdmittance.fill(0.0F);
+    runnerAreaM2.fill(0.0F);
     portReflection.fill(0.92F);
     const auto runnerDelayLimit = static_cast<float>(runners_->forward.stride - 2);
     for (std::size_t runner = 0; runner < allocatedRunners_; ++runner) {
@@ -1269,14 +1384,17 @@ void RealtimeEngineAudio::renderSynthesis(
             runnerAdmittance[runner] = runnerAreaM2[runner];
         }
     }
-    std::array<float, maxRunners> cylinderExhaustGain {};
+    auto& cylinderExhaustGain = blockCylinderExhaustGain_;
+    cylinderExhaustGain.fill(0.0F);
     for (std::size_t runner = 0; runner < allocatedRunners_; ++runner) {
         cylinderExhaustGain[runner] = std::clamp(
             realtimeState_.cylinderExhaustGain[runner].load(std::memory_order_relaxed), 0.0F, 8.0F);
     }
     if (acousticExhaustNetwork_) {
-        std::array<AcousticExhaustNetwork::Medium, maximumPaths> media {};
-        std::array<float, maximumPaths> meanMassFlow {};
+        auto& media = blockPathMedia_;
+        auto& meanMassFlow = blockPathMeanMassFlow_;
+        media.fill(AcousticExhaustNetwork::Medium {});
+        meanMassFlow.fill(0.0F);
         for (std::size_t path = 0; path < exhaustPathCount; ++path) {
             media[path] = {
                 exhaustPaths_[path].mediumDensityKgPerM3,
@@ -1290,10 +1408,10 @@ void RealtimeEngineAudio::renderSynthesis(
         // 20-25% fast and moved its resonances with it. Held between coupling
         // flushes and slewed per sample inside the network, so the step at each
         // flush never reaches a scattering coefficient.
-        std::array<AcousticExhaustNetwork::Medium,
-                   ExhaustAcousticSample::maximumDucts> ductMedia {};
-        std::array<AcousticExhaustNetwork::OutletBoundary,
-                   ExhaustAcousticSample::maximumOutlets> outletBoundaries {};
+        auto& ductMedia = blockDuctMedia_;
+        auto& outletBoundaries = blockOutletBoundaries_;
+        ductMedia.fill(AcousticExhaustNetwork::Medium {});
+        outletBoundaries.fill(AcousticExhaustNetwork::OutletBoundary {});
         auto ductMediumCount = std::size_t { 0 };
         auto outletBoundaryCount = std::size_t { 0 };
         if (hasCurrentExhaustAcousticSample_) {
@@ -1347,17 +1465,21 @@ void RealtimeEngineAudio::renderSynthesis(
         }
     }
     if (acousticIntakeNetwork_) {
-        std::array<AcousticIntakeNetwork::PathBoundary, maximumPaths> paths {};
-        std::array<float, maximumPaths> densitySum {};
-        std::array<float, maximumPaths> soundSpeedSum {};
-        std::array<float, maximumPaths> weights {};
+        auto& paths = blockIntakePaths_;
+        auto& densitySum = blockIntakeDensitySum_;
+        auto& soundSpeedSum = blockIntakeSoundSpeedSum_;
+        auto& weights = blockIntakeWeights_;
+        paths.fill(AcousticIntakeNetwork::PathBoundary {});
+        densitySum.fill(0.0F);
+        soundSpeedSum.fill(0.0F);
+        weights.fill(0.0F);
         if (hasCurrentPressureSample_) {
             const auto count = std::min<std::size_t>(
                 currentPressureSample_.cylinderCount,
                 currentPressureSample_.intakePathIndex.size());
             for (std::size_t cylinder = 0; cylinder < count; ++cylinder) {
                 const auto path = std::min<std::size_t>(
-                    currentPressureSample_.intakePathIndex[cylinder], maximumPaths - 1U);
+                    currentPressureSample_.intakePathIndex[cylinder], pathLanes_ - 1U);
                 const auto density = currentPressureSample_
                     .intakeRunnerDensityKgPerM3[cylinder];
                 const auto soundSpeed = currentPressureSample_
@@ -1369,7 +1491,7 @@ void RealtimeEngineAudio::renderSynthesis(
                     weights[path] += 1.0F;
                 }
             }
-            for (std::size_t path = 0; path < maximumPaths; ++path) {
+            for (std::size_t path = 0; path < pathLanes_; ++path) {
                 if (weights[path] > 0.0F) {
                     paths[path].densityKgPerM3 = densitySum[path] / weights[path];
                     paths[path].soundSpeedMps = soundSpeedSum[path] / weights[path];
@@ -1379,9 +1501,11 @@ void RealtimeEngineAudio::renderSynthesis(
                         .intakeThrottleConductanceAreaM2[path];
             }
         }
-        acousticIntakeNetwork_->beginBlock(paths, acousticTimeScale);
+        const auto pathSpan = std::span<const AcousticIntakeNetwork::PathBoundary>(
+            paths.data(), paths.size());
+        acousticIntakeNetwork_->beginBlock(pathSpan, acousticTimeScale);
         if (swappingIntakeNetwork_ != nullptr)
-            swappingIntakeNetwork_->network->beginBlock(paths, acousticTimeScale);
+            swappingIntakeNetwork_->network->beginBlock(pathSpan, acousticTimeScale);
     }
     float blockPeakObservedExhaustPressurePa = 0.0F;
     float blockPeakObservedExhaustJetNoisePressurePa = 0.0F;
@@ -1451,29 +1575,40 @@ void RealtimeEngineAudio::renderSynthesis(
         float physicalExhaustPressureWaveRight = 0.0F;
         float physicalExhaustJetLeft = 0.0F;
         float physicalExhaustJetRight = 0.0F;
-        std::array<float, maximumPaths> pathCollectorLeft {};
-        std::array<float, maximumPaths> pathCollectorRight {};
-        std::array<float, maximumPaths> pathExhaustLeft {};
-        std::array<float, maximumPaths> pathExhaustRight {};
-        std::array<float, maximumPaths> physicalBlowdownLeft {};
-        std::array<float, maximumPaths> physicalBlowdownRight {};
-        std::array<float, 32> cylinderExhaustPulse {};
+        // Per-sample scratch: members sized at engine load (sizeLanes), each
+        // cleared here as the old zero-initialised locals were.
+        auto& pathCollectorLeft = samplePathCollectorLeft_;
+        auto& pathCollectorRight = samplePathCollectorRight_;
+        auto& pathExhaustLeft = samplePathExhaustLeft_;
+        auto& pathExhaustRight = samplePathExhaustRight_;
+        auto& physicalBlowdownLeft = samplePhysicalBlowdownLeft_;
+        auto& physicalBlowdownRight = samplePhysicalBlowdownRight_;
+        auto& cylinderExhaustPulse = sampleCylinderExhaustPulse_;
         // The gas solver's outlet mouth flows at this sample's time, for the
         // far field's low band (setOutletSolverLowBand).
-        std::array<float, CylinderPressureSample::maximumExhaustOutlets> outletSolverFlow {};
+        auto& outletSolverFlow = sampleOutletSolverFlow_;
         std::size_t outletSolverFlowCount = 0;
-        std::array<std::uint8_t, 32> cylinderExhaustPath {};
-        std::array<float, maximumPaths> pathDensitySum {};
-        std::array<float, maximumPaths> pathSoundSpeedSum {};
-        std::array<float, maximumPaths> pathMediumWeight {};
-        std::array<float, maximumPaths> pathMeanMassFlowSum {};
-        StructuralExcitationSample structuralExcitation;
-        std::array<AcousticIntakeNetwork::CylinderBoundary, 32> intakeBoundaries {};
-        std::array<AcousticIntakeNetwork::PathBoundary, maximumPaths>
-            intakePathBoundaries {};
-        std::array<float, maximumPaths> intakeDensitySum {};
-        std::array<float, maximumPaths> intakeSoundSpeedSum {};
-        std::array<float, maximumPaths> intakeMediumWeight {};
+        auto& cylinderExhaustPath = sampleCylinderExhaustPath_;
+        auto& pathDensitySum = samplePathDensitySum_;
+        auto& pathSoundSpeedSum = samplePathSoundSpeedSum_;
+        auto& pathMediumWeight = samplePathMediumWeight_;
+        auto& pathMeanMassFlowSum = samplePathMeanMassFlowSum_;
+        auto& structuralExcitation = sampleStructuralExcitation_;
+        auto& intakeBoundaries = sampleIntakeBoundaries_;
+        auto& intakePathBoundaries = sampleIntakePathBoundaries_;
+        auto& intakeDensitySum = sampleIntakeDensitySum_;
+        auto& intakeSoundSpeedSum = sampleIntakeSoundSpeedSum_;
+        auto& intakeMediumWeight = sampleIntakeMediumWeight_;
+        for (auto* lanes : { &pathCollectorLeft, &pathCollectorRight, &pathExhaustLeft,
+                 &pathExhaustRight, &physicalBlowdownLeft, &physicalBlowdownRight,
+                 &cylinderExhaustPulse, &outletSolverFlow, &pathDensitySum,
+                 &pathSoundSpeedSum, &pathMediumWeight, &pathMeanMassFlowSum,
+                 &intakeDensitySum, &intakeSoundSpeedSum, &intakeMediumWeight })
+            lanes->fill(0.0F);
+        cylinderExhaustPath.fill(0U);
+        structuralExcitation.clear();
+        intakeBoundaries.fill(AcousticIntakeNetwork::CylinderBoundary {});
+        intakePathBoundaries.fill(AcousticIntakeNetwork::PathBoundary {});
         auto intakePathBoundariesAvailable = false;
         // Once established, the SI path is latched. A missing producer sample
         // lets the passive network ring down; it must never resurrect noise and
@@ -1559,25 +1694,27 @@ void RealtimeEngineAudio::renderSynthesis(
                     currentExhaustAcousticSample_.timeSeconds;
             }
             if (hasNextExhaustAcousticSample_) {
-                currentExhaustAcousticSample_ =
-                    nextExhaustAcousticSample_;
-                hasNextExhaustAcousticSample_ =
-                    exhaustAcousticQueue_->tryPop(
-                        nextExhaustAcousticSample_);
+                // A swap, not a copy: `next` is read only while
+                // hasNextExhaustAcousticSample_ says it holds a frame.
+                std::swap(currentExhaustAcousticSample_,
+                    nextExhaustAcousticSample_);
+                hasNextExhaustAcousticSample_ = exhaustAcousticReader_.pop(
+                    *exhaustAcousticQueue_, nextExhaustAcousticSample_);
             } else {
-                hasNextExhaustAcousticSample_ =
-                    exhaustAcousticQueue_->tryPop(
-                        nextExhaustAcousticSample_);
+                hasNextExhaustAcousticSample_ = exhaustAcousticReader_.pop(
+                    *exhaustAcousticQueue_, nextExhaustAcousticSample_);
             }
         }
         if (pressureQueue_ && hasCurrentPressureSample_) {
             const auto pressureTime = audioTimeSeconds_;
             while (hasNextPressureSample_ && nextPressureSample_.timeSeconds <= pressureTime) {
-                currentPressureSample_ = nextPressureSample_;
-                hasNextPressureSample_ = pressureQueue_->tryPop(nextPressureSample_);
+                // A swap, not a copy: `next` is read only while
+                // hasNextPressureSample_ says it holds a frame.
+                std::swap(currentPressureSample_, nextPressureSample_);
+                hasNextPressureSample_ = pressureReader_.pop(*pressureQueue_, nextPressureSample_);
             }
             if (!hasNextPressureSample_)
-                hasNextPressureSample_ = pressureQueue_->tryPop(nextPressureSample_);
+                hasNextPressureSample_ = pressureReader_.pop(*pressureQueue_, nextPressureSample_);
             const auto count = std::min<std::size_t>(currentPressureSample_.cylinderCount,
                 currentPressureSample_.pressureBar.size());
             if (count > 0) {
@@ -1586,7 +1723,7 @@ void RealtimeEngineAudio::renderSynthesis(
                 const auto denominator = hasNextPressureSample_
                     ? nextPressureSample_.timeSeconds - currentPressureSample_.timeSeconds : 0.0;
                 const auto telemetryRate = pressureSourceSamplingFrequencyHz(
-                    currentPressureSample_, denominator);
+                    currentPressureSample_.mechanicalSamplingFrequencyHz, denominator);
                 const auto physicalSampleInterval = telemetryRate > 0.0
                     ? 1.0 / telemetryRate : 0.0;
                 if (physicalSampleInterval > 0.0
@@ -1647,7 +1784,7 @@ void RealtimeEngineAudio::renderSynthesis(
                         outletSolverFlow[outlet] = std::lerp(current, next, f);
                     }
                 }
-                for (std::size_t path = 0; path < maximumPaths; ++path) {
+                for (std::size_t path = 0; path < pathLanes_; ++path) {
                     const auto currentThrottle = path
                             < currentPressureSample_.intakePathCount
                         ? currentPressureSample_
@@ -1715,7 +1852,7 @@ void RealtimeEngineAudio::renderSynthesis(
                         && intakeBoundary.soundSpeedMps > 0.0F;
                     const auto intakePath = std::min<std::size_t>(
                         currentPressureSample_.intakePathIndex[index],
-                        maximumPaths - 1U);
+                        pathLanes_ - 1U);
                     if (intakeBoundary.physical) {
                         intakeDensitySum[intakePath] +=
                             intakeBoundary.densityKgPerM3;
@@ -1980,7 +2117,7 @@ void RealtimeEngineAudio::renderSynthesis(
                             * std::sqrt((1.0F + pan) * 0.5F);
                     }
                 }
-                for (std::size_t path = 0; path < maximumPaths; ++path) {
+                for (std::size_t path = 0; path < pathLanes_; ++path) {
                     if (intakeMediumWeight[path] > 0.0F) {
                         intakePathBoundaries[path].densityKgPerM3 =
                             intakeDensitySum[path] / intakeMediumWeight[path];
@@ -2025,12 +2162,19 @@ void RealtimeEngineAudio::renderSynthesis(
                 const auto weight = static_cast<float>(std::clamp(
                     (static_cast<double>(intakeSwapSamples_) - warmupSamples) / fadeSamples,
                     0.0, 1.0));
-                for (std::size_t path = 0; path < inletPressure.size(); ++path) {
-                    inletPressure[path].leftPa += weight
-                        * (incomingPressure[path].leftPa - inletPressure[path].leftPa);
-                    inletPressure[path].rightPa += weight
-                        * (incomingPressure[path].rightPa - inletPressure[path].rightPa);
+                // The network's output is read-only: blend into scratch.
+                auto& blended = sampleInletPressure_;
+                const auto lanes = std::min(inletPressure.size(), blended.size());
+                for (std::size_t path = 0; path < lanes; ++path) {
+                    const auto incomingPath = path < incomingPressure.size()
+                        ? incomingPressure[path] : StereoPressure {};
+                    blended[path] = inletPressure[path];
+                    blended[path].leftPa += weight
+                        * (incomingPath.leftPa - blended[path].leftPa);
+                    blended[path].rightPa += weight
+                        * (incomingPath.rightPa - blended[path].rightPa);
                 }
+                inletPressure = std::span<const StereoPressure>(blended.data(), lanes);
                 if (static_cast<double>(++intakeSwapSamples_) >= warmupSamples + fadeSamples)
                     completeIntakeSwap();
             }
@@ -2072,7 +2216,7 @@ void RealtimeEngineAudio::renderSynthesis(
             // frozen engine (audit A2-02). A paused shaft drives nothing, so
             // the source's own telemetry smoothing rings it down.
             const auto running = publishedTimeScale > 0.01F ? 1.0F : 0.0F;
-            const ForcedInductionAcoustics::Input input {
+            ForcedInductionAcoustics::Input input {
                 .shaftSpeedRpm = running * fiShaftRpm,
                 .correctedAirFlowKgPerSecond = running * correctedAirFlow,
                 .pressureRatio = boostRatio,
@@ -2086,6 +2230,7 @@ void RealtimeEngineAudio::renderSynthesis(
                 .soundSpeedMps = soundSpeed,
                 .acousticTimeScale = acousticTimeScale
             };
+            if (turboJetOwnMedia) input.jetMedia = turboJetMedia;
             const auto forcedInductionPressurePa =
                 forcedInductionAcoustics_->process(input);
             blockPeakObservedForcedInductionPressurePa = std::max(
@@ -2198,6 +2343,7 @@ void RealtimeEngineAudio::renderSynthesis(
                     acousticExhaustNetwork_->lastTapPressurePa());
             auto jetNoisePressure =
                 acousticExhaustNetwork_->lastOutletJetNoisePressure();
+            auto exhaustLanes = std::min(observerPressure.size(), jetNoisePressure.size());
             if (swappingExhaustNetwork_ != nullptr) {
                 // A live exhaust change: the incoming network hears the same
                 // sources, silently while its pipes fill, then takes over.
@@ -2211,24 +2357,37 @@ void RealtimeEngineAudio::renderSynthesis(
                 const auto weight = static_cast<float>(std::clamp(
                     static_cast<double>(fadeSamples)
                         / static_cast<double>(exhaustSwapFadeSamples_), 0.0, 1.0));
-                for (std::size_t path = 0; path < observerPressure.size(); ++path) {
+                // The networks' outputs are read-only: blend into scratch.
+                auto& blendedPressure = sampleObserverPressure_;
+                auto& blendedJetNoise = sampleJetNoisePressure_;
+                exhaustLanes = std::min(exhaustLanes, blendedPressure.size());
+                for (std::size_t path = 0; path < exhaustLanes; ++path) {
                     const auto blend = [weight](auto from, auto to) {
                         return from + weight * (to - from);
                     };
-                    observerPressure[path].leftPa = blend(
-                        observerPressure[path].leftPa, incomingPressure[path].leftPa);
-                    observerPressure[path].rightPa = blend(
-                        observerPressure[path].rightPa, incomingPressure[path].rightPa);
-                    jetNoisePressure[path].leftPa = blend(
-                        jetNoisePressure[path].leftPa, incomingJetNoise[path].leftPa);
-                    jetNoisePressure[path].rightPa = blend(
-                        jetNoisePressure[path].rightPa, incomingJetNoise[path].rightPa);
+                    const auto incomingPath = path < incomingPressure.size()
+                        ? incomingPressure[path] : StereoPressure {};
+                    const auto incomingJet = path < incomingJetNoise.size()
+                        ? incomingJetNoise[path] : StereoPressure {};
+                    blendedPressure[path].leftPa = blend(
+                        observerPressure[path].leftPa, incomingPath.leftPa);
+                    blendedPressure[path].rightPa = blend(
+                        observerPressure[path].rightPa, incomingPath.rightPa);
+                    blendedJetNoise[path].leftPa = blend(
+                        jetNoisePressure[path].leftPa, incomingJet.leftPa);
+                    blendedJetNoise[path].rightPa = blend(
+                        jetNoisePressure[path].rightPa, incomingJet.rightPa);
                 }
+                observerPressure = std::span<const StereoPressure>(
+                    blendedPressure.data(), exhaustLanes);
+                jetNoisePressure = std::span<const StereoPressure>(
+                    blendedJetNoise.data(), exhaustLanes);
                 if (++exhaustSwapSamples_
                         >= exhaustSwapWarmupSamples_ + exhaustSwapFadeSamples_)
                     completeExhaustSwap();
             }
-            for (std::size_t path = 0; path < exhaustPathCount; ++path) {
+            const auto observedPaths = std::min(exhaustPathCount, exhaustLanes);
+            for (std::size_t path = 0; path < observedPaths; ++path) {
                 const auto adjustedLeftPa = observerPressure[path].leftPa
                     + (outletJetGain - 1.0F) * jetNoisePressure[path].leftPa;
                 const auto adjustedRightPa = observerPressure[path].rightPa
@@ -2273,9 +2432,10 @@ void RealtimeEngineAudio::renderSynthesis(
                 convolutionBank_.addInput(path, 1, sample, calibratedRight);
             }
         } else {
-            const auto collectorOut = processExhaustWaveguides(
+            processExhaustWaveguides(
                 cylinderExhaustPulse, cylinderExhaustPath, runnerAdmittance, portReflection,
                 portBoundary_, outletAdmittance, activeCylinderCount, exhaustPathCount);
+            const auto& collectorOut = waveguideOutput_;
             constexpr auto directWidth = 0.34F;
             for (std::size_t path = 0; path < exhaustPathCount; ++path) {
                 const auto exhaustExciteLeft = sampleUsesPhysicalExhaust
@@ -2890,6 +3050,13 @@ void RealtimeEngineAudio::renderSynthesis(
         minObservedLevelGain_.store(levelGainBlockMin, std::memory_order_relaxed);
     if (preLimiterBlockPeak > maxPreLimiterMagnitude_.load(std::memory_order_relaxed))
         maxPreLimiterMagnitude_.store(preLimiterBlockPeak, std::memory_order_relaxed);
+    // The listening room: the user's room impulse response, after the
+    // radiation and the pass-by propagation, before the output safety stages.
+    // Off (the default) it returns without touching a sample.
+    if (output.getNumChannels() > 0)
+        listeningRoom_.process(output.getWritePointer(0, startSample),
+            output.getNumChannels() > 1 ? output.getWritePointer(1, startSample) : nullptr,
+            sampleCount);
     // Pass 2: capture-mode post-shelf saturation and the transparent limiter
     // share one 2x domain. Product voicings all use this placement; keeping the
     // non-linearity above Nyquist prevents the former harsh folded top end.
@@ -3095,13 +3262,13 @@ void RealtimeEngineAudio::updateExhaustPreset(int preset) noexcept {
     presetFdngain_ = std::clamp(values.fdn * values.damping, 0.20F, 0.76F);
 }
 
-std::array<float, RealtimeEngineAudio::maximumPaths> RealtimeEngineAudio::processExhaustWaveguides(
-    const std::array<float, maxRunners>& pulse,
-    const std::array<std::uint8_t, maxRunners>& pathIndex,
-    const std::array<float, maxRunners>& runnerAdmittance,
-    const std::array<float, maxRunners>& portReflection,
-    const std::array<PortBoundary, maxRunners>& portBoundary,
-    const std::array<float, maximumPaths>& outletAdmittance,
+void RealtimeEngineAudio::processExhaustWaveguides(
+    const SizedArray<float>& pulse,
+    const SizedArray<std::uint8_t>& pathIndex,
+    const SizedArray<float>& runnerAdmittance,
+    const SizedArray<float>& portReflection,
+    const SizedArray<PortBoundary>& portBoundary,
+    const SizedArray<float>& outletAdmittance,
     std::size_t count, std::size_t pathCount) noexcept {
     // Bidirectional digital waveguide: each cylinder's blow-down pulse travels
     // its runner (a delay line) to a shared collector. The N-port scattering
@@ -3109,20 +3276,25 @@ std::array<float, RealtimeEngineAudio::maximumPaths> RealtimeEngineAudio::proces
     // which is the physical origin of collector cross-talk and header tuning
     // (e.g. flat-plane vs cross-plane V8 character emerges from firing order +
     // runner lengths, not from a preset).
-    const auto n = std::min({ count, maxRunners, allocatedRunners_ });
+    const auto n = std::min({ count, cylinderLanes_, allocatedRunners_ });
     pathCount = std::clamp<std::size_t>(pathCount, 1, allocatedPaths_);
     const auto stride = runners_->forward.stride;
     const auto mask = runners_->forward.mask;
-    std::array<float, maximumPaths> output {};
+    auto& output = waveguideOutput_;
+    output.fill(0.0F);
     if (n == 0) {
         for (std::size_t path = 0; path < pathCount; ++path)
             exhaustPaths_[path].collectorReturn = 0.0F;
-        return output;
+        return;
     }
-    std::array<float, maxRunners> arrived {};
-    std::array<float, maximumPaths> weightedIncidentSum {};
-    std::array<float, maximumPaths> junctionAdmittance {};
-    std::array<std::size_t, maximumPaths> runnerCount {};
+    auto& arrived = waveguideArrived_;
+    auto& weightedIncidentSum = waveguideWeightedIncidentSum_;
+    auto& junctionAdmittance = waveguideJunctionAdmittance_;
+    auto& runnerCount = waveguideRunnerCount_;
+    arrived.fill(0.0F);
+    weightedIncidentSum.fill(0.0F);
+    junctionAdmittance.fill(0.0F);
+    runnerCount.fill(0U);
     // Interpolated read at a fractional delay behind a line's write cursor.
     const auto readDelayed = [stride, mask](const float* line, std::size_t write,
                                             float delaySamples) {
@@ -3168,7 +3340,8 @@ std::array<float, RealtimeEngineAudio::maximumPaths> RealtimeEngineAudio::proces
     // Lossless pressure scattering junction.  Characteristic acoustic
     // admittance is proportional to tube area (rho*c is common here), hence
     // unequal primaries and collectors no longer behave as identical pipes.
-    std::array<float, maximumPaths> junctionPressure {};
+    auto& junctionPressure = waveguideJunctionPressure_;
+    junctionPressure.fill(0.0F);
     for (std::size_t path = 0; path < pathCount; ++path) {
         auto& collectorReturn = exhaustPaths_[path].collectorReturn;
         if (runnerCount[path] == 0) {
@@ -3222,7 +3395,6 @@ std::array<float, RealtimeEngineAudio::maximumPaths> RealtimeEngineAudio::proces
             junctionPressure[path] - arrived[i], 5.0e6F);
         runners_->write[i] = (runners_->write[i] + 1) & mask;
     }
-    return output;
 }
 
 float RealtimeEngineAudio::processMufflerFdn(ExhaustPathState& path, float sample) noexcept {

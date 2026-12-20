@@ -8,12 +8,75 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace enginelab {
+
+class EcuTunerComponent;
+
+/** How the selected map is shown: its cells, its curves (one line a load
+ *  row against engine speed) or its surface (a 3-D grid, dragged to turn). */
+enum class EcuMapViewMode { table, curves, surface };
+
+/** The selected map drawn instead of its cells (the curves or the surface
+ *  view). It draws what the tuner holds: the values as shown, the
+ *  selection, the comparison's reference and the operating point; it edits
+ *  nothing (edits stay in the table and the tool row). */
+class EcuMapView final : public juce::Component {
+public:
+    explicit EcuMapView(const EcuTunerComponent& owner) : owner_(owner) {}
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    /** Where cell `index`'s value is drawn, in this view's coordinates. */
+    [[nodiscard]] std::optional<juce::Point<float>> pointOf(std::size_t index) const;
+    /** Where the operating point is drawn (nothing off a speed/load map). */
+    [[nodiscard]] std::optional<juce::Point<float>> operatingPoint() const;
+    /** The surface's turn (radians about the vertical) and tilt. */
+    void setOrientation(double yaw, double pitch);
+
+    /** What the view draws: the map read from the tuner. */
+    struct Data final {
+        std::size_t columns { 0 };
+        std::size_t rows { 0 };
+        /** X breakpoints; Y breakpoints (one zero for a curve). */
+        std::vector<double> xs;
+        std::vector<double> ys;
+        /** Values as shown, and the comparison's (NaN where none). */
+        std::vector<double> values;
+        std::vector<double> reference;
+        double minimum { 0.0 };
+        double maximum { 1.0 };
+        int precision { 2 };
+        bool curve { false };
+        /** The operating point in cells, and the map's value there. */
+        std::optional<calibration::GridPoint> operating;
+        double operatingValue { 0.0 };
+    };
+
+private:
+    [[nodiscard]] bool collect(Data& data) const;
+    [[nodiscard]] juce::Rectangle<float> plotArea() const;
+    [[nodiscard]] juce::Point<float> curvePoint(const Data& data, double x, double value) const;
+    /** A grid position (cells) and a value projected on the surface. */
+    [[nodiscard]] juce::Point<float> surfacePoint(const Data& data, double column, double row, double value) const;
+    [[nodiscard]] float surfaceDepth(const Data& data, double column, double row) const;
+    void paintCurves(juce::Graphics&, const Data& data) const;
+    void paintSurface(juce::Graphics&, const Data& data) const;
+
+    const EcuTunerComponent& owner_;
+    double yaw_ { 0.65 };
+    double pitch_ { 0.62 };
+    double dragYaw_ { 0.0 };
+    double dragPitch_ { 0.0 };
+};
 
 /** ECU-style map editor backed by transactional realtime calibration snapshots. */
 class EcuTunerComponent final : public juce::Component, private juce::Timer {
@@ -69,7 +132,100 @@ public:
     /** The selector's pages, in its order. */
     [[nodiscard]] static std::vector<Page> pagesOf(const calibration::CalibrationSnapshot& snapshot);
 
+    /** The keyboard on the cells, as a spreadsheet's: the arrows move the
+     *  selected cell (Shift extends the block), Tab and Shift+Tab move along
+     *  a row, Ctrl+C and Ctrl+V copy and paste, Ctrl+A selects every cell,
+     *  Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Page Up and Page
+     *  Down step the selection, Escape restores the cell being typed. Enter
+     *  takes the typed value. Returns whether the key was used. */
+    bool handleKey(const juce::KeyPress& key);
+    bool keyPressed(const juce::KeyPress& key) override;
+    /** The selection as a spreadsheet's clipboard holds it (tabs and
+     *  newlines, the values as shown), also put on the system clipboard. */
+    juce::String copySelection();
+    /** Pastes a spreadsheet's clipboard text (tabs, semicolons or commas)
+     *  with its top-left cell on the selection's; one value fills the whole
+     *  selection. Published live as one edit (one undo step). */
+    bool pasteText(const juce::String& text);
+    /** Where Ctrl+C writes and Ctrl+V reads: the system clipboard (a test
+     *  gives its own string). */
+    std::function<void(const juce::String&)> writeClipboard;
+    std::function<juce::String()> readClipboard;
+    /** The number the Set, Add and % tools apply (tests type in it). */
+    [[nodiscard]] juce::TextEditor& amountField() noexcept { return amountField_; }
+    /** Shows a warning (a dialog in the app; a test keeps the text). */
+    std::function<void(const juce::String& title, const juce::String& message)> showWarning;
+    /** The page's table or curve as CSV (entryToCsv, the values as shown);
+     *  empty on a page of single values. */
+    [[nodiscard]] juce::String exportCsv() const;
+    /** Reads CSV into the page's table or curve, breakpoints and values,
+     *  published live as one edit; a refusal is shown and changes nothing. */
+    bool importCsv(const juce::String& csv);
+    /** Moves breakpoint `index` of the page's X (or Y) axis to the number
+     *  typed, as a double-click on the axis does: the cells re-interpolated
+     *  (the default) or kept (axisEditKeepsValues). One live edit. */
+    bool commitBreakpoint(bool yAxis, std::size_t index, const juce::String& text);
+    void setAxisEditKeepsValues(bool keep);
+    [[nodiscard]] bool axisEditKeepsValues() const noexcept { return axisEditKeepsValues_; }
+    /** The operating point's trace on the map: shown or not, how many
+     *  points it holds (the last 90 moves), and where the latest is drawn
+     *  (nothing on a page whose axes are not speed and load). */
+    void setTraceShown(bool shown);
+    [[nodiscard]] bool traceShown() const noexcept { return traceShown_; }
+    [[nodiscard]] std::size_t traceLength() const noexcept { return trace_.size(); }
+    [[nodiscard]] std::optional<juce::Point<float>> tracePosition() const;
+    /** The grid's area on screen (empty on a page of single values). */
+    [[nodiscard]] juce::Rectangle<int> gridArea() const noexcept { return gridArea_; }
+    /** The comparison: with the original (the tables as the tuner first
+     *  opened them this session, or as last loaded from a file), with
+     *  another calibration file (its JSON text), or none. While on, each
+     *  cell is tinted by its difference (warm above, cool below) and shows
+     *  it; the description line sums it up. A reference on other axes is
+     *  read at the map's breakpoints (calibration::differenceFrom). */
+    void compareWithOriginal();
+    bool compareWithJson(const std::string& json, const juce::String& name);
+    void stopComparing();
+    [[nodiscard]] bool comparing() const noexcept { return reference_.has_value(); }
+    /** Cell `index`'s difference from the reference, as shown; nothing when
+     *  not comparing or the reference lacks the map. */
+    [[nodiscard]] std::optional<double> cellDifference(std::size_t index) const;
+    [[nodiscard]] juce::String comparisonSummary() const { return comparisonSummary_; }
+    /** The map's cells, its curves or its surface (a page of single values
+     *  is always its rows). */
+    void setView(EcuMapViewMode mode);
+    [[nodiscard]] EcuMapViewMode view() const noexcept { return view_; }
+    /** The curves or surface view's component (hidden in the table view). */
+    [[nodiscard]] EcuMapView& mapView() noexcept { return mapView_; }
+    /** The selected cells (row-major), and a click on one (for tests). */
+    [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
+    void selectCell(std::size_t index);
+    /** The page shown now: its id, and the text of cell `index` (tests). */
+    [[nodiscard]] juce::String shownPageId() const { return selectedCalibrationId(); }
+    [[nodiscard]] juce::String cellText(std::size_t index) const;
+    /** Selects the selector's page of `id` (tests, and undo). */
+    void showPage(const std::string& id);
+
 private:
+    /** Hands the cells' keys to the tuner before a cell's own editor. */
+    struct CellKeys final : juce::KeyListener {
+        explicit CellKeys(EcuTunerComponent& owner) : owner_(owner) {}
+        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return owner_.handleKey(key); }
+        EcuTunerComponent& owner_;
+    };
+    /** The amount field's number (a decimal comma reads as a point) applied
+     *  to the selection: set to it, add it, or scale by it in percent. */
+    void applyAmount(calibration::CellOperation operation);
+    /** Commits every cell whose text was typed but not yet taken. */
+    void commitPending();
+    /** Shows the selected entry's values again after an edit, in the same
+     *  editors when its shape is unchanged (the typed cell keeps its focus),
+     *  otherwise rebuilt. */
+    void refreshValues();
+    /** Selects one cell (or extends the block to it) and focuses it. */
+    void moveSelectionTo(std::size_t index, bool extend);
+    void focusCell(std::size_t index);
+    /** The selection's bounding rectangle's top-left cell. */
+    [[nodiscard]] std::size_t selectionTopLeft() const;
     void timerCallback() override;
     void reloadFromSnapshot(bool preserveSelection = true);
     void rebuildCells();
@@ -85,6 +241,17 @@ private:
     void updateAntiLagButton();
     void chooseCalibrationToLoad();
     void chooseCalibrationToSave();
+    void showCsvMenu();
+    void updateAxisModeButton();
+    /** The cells' differences from the reference, and their tint. */
+    void updateDifferences();
+    void showCompareMenu();
+    void showViewMenu();
+    void updateViewVisibility();
+    void chooseReferenceFile();
+    [[nodiscard]] std::optional<juce::Point<float>> traceAt(double rpm, double load) const;
+    void chooseCsvToImport();
+    void chooseCsvToExport();
     void showIssues(const calibration::PublishResult&, const juce::String& title);
     [[nodiscard]] juce::String selectedCalibrationId() const;
     [[nodiscard]] const Page* selectedPage() const;
@@ -118,6 +285,12 @@ private:
     juce::TextButton stepUpButton_ { "+" };
     juce::TextButton percentDownButton_ { "-5 %" };
     juce::TextButton percentUpButton_ { "+5 %" };
+    /** "Set to" on the selection: a number, then Set (or Enter), Add or %. */
+    juce::Component amountBox_;
+    juce::TextEditor amountField_;
+    juce::TextButton setButton_ { "Set" };
+    juce::TextButton addButton_ { "Add" };
+    juce::TextButton scaleButton_ { "%" };
     juce::TextButton smoothButton_ { "Smooth" };
     juce::TextButton interpolateButton_ { "Interpolate" };
     juce::TextButton undoButton_ { "Undo" };
@@ -125,11 +298,36 @@ private:
     juce::Label selectionLabel_;
     std::vector<std::size_t> selection_;
     std::size_t selectionAnchor_ {};
+    /** The block's moving corner (the cell the arrows move from). */
+    std::size_t selectionCursor_ {};
+    CellKeys cellKeys_ { *this };
     std::vector<calibration::CalibrationEntry> undo_;
     std::vector<calibration::CalibrationEntry> redo_;
     juce::TextButton loadButton_ { "Load" };
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton refreshButton_ { "Reload" };
+    juce::TextButton csvButton_ { "CSV" };
+    juce::TextButton axisModeButton_;
+    juce::TextButton traceButton_;
+    static constexpr std::size_t traceCapacity = 90;
+    /** The operating point's last moves, (rpm, normalised load), oldest first. */
+    std::deque<std::pair<double, double>> trace_;
+    bool traceShown_ { true };
+    juce::Rectangle<int> gridArea_;
+    juce::TextButton compareButton_ { "Compare" };
+    /** The tables as first opened (or last loaded): "the original". */
+    calibration::CalibrationDraft original_;
+    std::optional<calibration::CalibrationDraft> reference_;
+    juce::String referenceName_;
+    /** Each cell's difference from the reference, as shown (NaN: none). */
+    std::vector<double> differences_;
+    int differencePrecision_ { 2 };
+    juce::String comparisonSummary_;
+    juce::TextButton viewButton_ { "View: table" };
+    EcuMapViewMode view_ { EcuMapViewMode::table };
+    EcuMapView mapView_ { *this };
+    friend class EcuMapView;
+    bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };
     bool vtecFittable_ { false };

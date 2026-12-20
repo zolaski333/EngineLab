@@ -81,6 +81,10 @@ struct ScenePoseInput final {
     std::uint32_t vtecHighCylinderMask {};
     /** Strength of the flame at the exhaust outlets, 0..1 (afterfire). */
     float afterfire {};
+    /** Each outlet flame's own strength, 0..1, in outletFlameDucts() order;
+        a negative entry, or a flame past the array, takes `afterfire`. */
+    std::array<float, 16> outletAfterfire { -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F,
+                                            -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F };
     /** Turbocharger shaft angle, degrees. */
     double turboShaftDegrees {};
     /** Gearbox input shaft angle, degrees, never wrapped: each output gear
@@ -217,6 +221,10 @@ public:
     /** Everything, down to the last exhaust outlet and the air intake mouth. */
     [[nodiscard]] const SceneBounds& systemBounds() const noexcept { return systemBounds_; }
     [[nodiscard]] const std::vector<SceneDuct>& ducts() const noexcept { return ducts_; }
+    /** The duct (ducts() index) each outlet flame stands at, in flame order. */
+    [[nodiscard]] const std::vector<std::size_t>& outletFlameDucts() const noexcept { return outletFlameDucts_; }
+    /** The part of each outlet flame, in the same order. */
+    [[nodiscard]] const std::vector<std::uint16_t>& outletFlameParts() const noexcept { return outletFlameParts_; }
     [[nodiscard]] std::size_t cylinderCount() const noexcept { return cylinders_.size(); }
     [[nodiscard]] const EngineConfig& config() const noexcept { return config_; }
     [[nodiscard]] const std::vector<PortAnchor>& intakePorts() const noexcept { return intakePorts_; }
@@ -512,6 +520,7 @@ private:
     float flywheelRadius_ {};
     /** Flames at the exhaust outlets, lit by an afterfire. */
     std::vector<std::uint16_t> outletFlameParts_;
+    std::vector<std::size_t> outletFlameDucts_;
     /** Parts left out of the engine framing (exhaust trunk, airbox, inlet duct). */
     std::vector<bool> farParts_;
     SceneBounds bounds_ {};

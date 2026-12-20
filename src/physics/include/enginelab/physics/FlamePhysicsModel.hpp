@@ -17,6 +17,10 @@ struct FlameConditions final {
     double residualDilutionSensitivity { 0.78 };
     double chamberTurbulenceIntensityRatio { 1.0 };
     std::uint32_t ignitionSiteCount { 1 };
+    /** A four-stroke piston engine, the kind NACA Report 616 measured: its
+     *  completeness is the sourced 0.97. A two-stroke or a rotary keeps the
+     *  older, unsourced curve (see combustionEfficiency). */
+    bool fourStrokePiston { true };
 };
 
 /** Persistent state of the flame kernel for one cylinder and one cycle. */
@@ -55,6 +59,11 @@ public:
                                                       double equivalenceRatio,
                                                       double temperatureK,
                                                       double pressurePa) noexcept;
+    /** The laminar speed's residual dilution: Poulos and Heywood's
+     * (1 - 4.062 f + 4.706 f^2) on Heywood's residual fraction f, converted
+     * from the products-only `burnedProductFraction` the cell carries. */
+    [[nodiscard]] static double residualDilutionFactor(const FuelConfig& fuel,
+                                                       double burnedProductFraction) noexcept;
     [[nodiscard]] static double turbulentFlameSpeedMps(const FuelConfig& fuel,
                                                         const FlameConditions& conditions) noexcept;
     [[nodiscard]] static double combustionEfficiency(const FlameConditions& conditions) noexcept;

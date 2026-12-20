@@ -10,6 +10,8 @@
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
+#include <enginelab/serialization/JsonEngineSerializer.hpp>
+#include <enginelab/serialization/YamlEngineSerializer.hpp>
 #include <enginelab/simulation/EngineSimulator.hpp>
 
 #include <algorithm>
@@ -107,13 +109,19 @@ struct HeldRun final {
     double boostStdDev { 0.0 };
     double boostMax { 0.0 };
     double shaftRpmMax { 0.0 };
-    double wheelDamage { 0.0 };
     bool overboostCut { false };
+    /** ActiveLimit::boostCreep in the measured window. */
+    bool boostCreep { false };
     double torqueNm { 0.0 };
     double lambdaMin { 1.0e9 };
     double lambdaMax { 0.0 };
     std::array<double, maximumTurbochargers> shaftRpm {};
     std::array<double, maximumTurbochargers> flowShare {};
+    /** A sequential pair at the run's end: its stage, its switches over the
+     *  measured window, and whether its charge-control valve is open. */
+    std::uint32_t sequentialStage { 0 };
+    std::uint32_t sequentialSwitches { 0 };
+    bool sequentialChargeValveOpen { false };
 };
 
 /** The ECU's boost table set flat at `gaugeKpa`. */
@@ -153,6 +161,7 @@ void publishOverboostMargin(SimpleEcuModel& ecu, double marginKpa) {
     const auto weight = 1.0 / static_cast<double>(frames - firstMeasured);
     HeldRun run;
     auto rpm = 0.0;
+    auto switchesAtWindow = 0U;
     for (auto frame = 0; frame < frames; ++frame) {
         const auto t = frame * frameSeconds;
         EngineControls controls;
@@ -163,12 +172,15 @@ void publishOverboostMargin(SimpleEcuModel& ecu, double marginKpa) {
         const auto state = rig->simulator->step(frameSeconds, controls).state;
         rpm = state.rpm;
         run.boostMax = std::max(run.boostMax, state.boostPressureRatio);
-        for (std::size_t index = 0; index < state.turbochargerCount; ++index) {
+        for (std::size_t index = 0; index < state.turbochargerCount; ++index)
             run.shaftRpmMax = std::max(run.shaftRpmMax, state.turbochargers[index].shaftSpeedRpm);
-            run.wheelDamage = std::max(run.wheelDamage, state.turbochargers[index].wheelDamage);
-        }
         run.overboostCut = run.overboostCut || hasActiveLimit(state.activeLimits, ActiveLimit::overboostCut);
+        run.sequentialStage = state.sequentialStage;
+        run.sequentialChargeValveOpen = state.sequentialChargeValveOpen;
+        if (frame == firstMeasured) switchesAtWindow = state.sequentialSwitchCount;
+        run.sequentialSwitches = state.sequentialSwitchCount - switchesAtWindow;
         if (frame < firstMeasured) continue;
+        run.boostCreep = run.boostCreep || hasActiveLimit(state.activeLimits, ActiveLimit::boostCreep);
         run.boostRatio += state.boostPressureRatio * weight;
         run.boostStdDev += state.boostPressureRatio * state.boostPressureRatio * weight;
         if (state.airFuelRatioValid) {
@@ -339,6 +351,157 @@ void aSmallBankSpinsSlower() {
     require(run.flowShare[0] < 0.4, "and its compressor passes the smaller share of the air");
 }
 
+/** A unit's size scales it as a count split does; all sizes 1 are the
+ *  shared unit itself, and the engine file keeps sizes and the radial turbine
+ *  flag (written only when set, so older files read back unchanged). */
+void unitSizesScaleAUnit() {
+    auto single = withPaths(withTurbocharger(makeDefaultInlineFour()), { { 1, 4 }, { 2, 3 } });
+    single.forcedInduction.compressorDesignMassFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(single);
+    auto sized = single;
+    sized.forcedInduction.turbochargerCount = 2;
+    require(turbochargerUnitsIdentical(sized.forcedInduction), "sizes of 1 are identical units");
+    const auto same = turbochargerUnit(sized.forcedInduction, 1);
+    require(same.turbineFlowAreaMm2 == sized.forcedInduction.turbineFlowAreaMm2
+            && same.shaftInertiaKgM2 == sized.forcedInduction.shaftInertiaKgM2
+            && same.designShaftSpeedRpm == sized.forcedInduction.designShaftSpeedRpm,
+        "a unit of size 1 is the shared one exactly");
+    sized.forcedInduction.unitSizes[1] = 0.5;
+    require(!turbochargerUnitsIdentical(sized.forcedInduction), "a size other than 1 makes the units unequal");
+    const auto half = turbochargerUnit(sized.forcedInduction, 1);
+    const auto byHand = asTwinUnits(single, 2).forcedInduction;
+    require(std::abs(half.turbineFlowAreaMm2 - byHand.turbineFlowAreaMm2) < 1.0e-9
+            && std::abs(half.wastegateFlowAreaMm2 - byHand.wastegateFlowAreaMm2) < 1.0e-9
+            && std::abs(half.shaftInertiaKgM2 / byHand.shaftInertiaKgM2 - 1.0) < 1.0e-12
+            && std::abs(half.designShaftSpeedRpm / byHand.designShaftSpeedRpm - 1.0) < 1.0e-12
+            && std::abs(half.compressorInducerDiameterMm / byHand.compressorInducerDiameterMm - 1.0) < 1.0e-12
+            && std::abs(half.compressorDesignMassFlowKgPerSecond / byHand.compressorDesignMassFlowKgPerSecond - 1.0)
+                < 1.0e-12,
+        "a unit of size 0.5 is the one split in two");
+    require(!validateEngineConfig(sized), "a sized unit is valid");
+    auto tiny = sized;
+    tiny.forcedInduction.unitSizes[0] = 0.05;
+    require(validateEngineConfig(tiny).has_value(), "a size under 0.1 is refused");
+    auto wideShare = sized;
+    wideShare.forcedInduction.sequentialPreSpoolAreaShare = 1.5;
+    require(validateEngineConfig(wideShare).has_value(), "a pre-spool share over 1 is refused");
+
+    sized.forcedInduction.turbineNozzleAndRotor = true;
+    const JsonEngineSerializer json;
+    const YamlEngineSerializer yaml;
+    for (const auto* serializer : { static_cast<const IEngineSerializer*>(&json),
+             static_cast<const IEngineSerializer*>(&yaml) }) {
+        const auto plain = serializer->encode(single);
+        require(plain.find("unit_sizes") == std::string::npos
+                && plain.find("turbine_nozzle_and_rotor") == std::string::npos
+                && plain.find("sequential_switch_rpm") == std::string::npos,
+            "an engine without them writes neither key");
+        const auto back = serializer->decode(serializer->encode(sized));
+        require(back.config.has_value() && back.config->forcedInduction.turbineNozzleAndRotor
+                && back.config->forcedInduction.unitSizes[0] == 1.0
+                && back.config->forcedInduction.unitSizes[1] == 0.5,
+            "the engine file keeps the sizes and the radial turbine flow");
+        require(back.unknownKeys.empty(), "and reads both keys (none left unread)");
+        auto paired = sized;
+        paired.forcedInduction.sequential = true;
+        paired.forcedInduction.sequentialSwitchRpm = 3'750.0;
+        paired.forcedInduction.sequentialPreSpoolRpm = 3'250.0;
+        paired.forcedInduction.sequentialPreSpoolAreaShare = 0.2;
+        paired.forcedInduction.sequentialValveSeconds = 0.15;
+        require(!validateEngineConfig(paired), "a sequential pair is valid");
+        const auto pairedBack = serializer->decode(serializer->encode(paired));
+        require(pairedBack.config.has_value() && pairedBack.config->forcedInduction.sequential
+                && pairedBack.config->forcedInduction.sequentialSwitchRpm == 3'750.0
+                && pairedBack.config->forcedInduction.sequentialPreSpoolRpm == 3'250.0
+                && pairedBack.config->forcedInduction.sequentialPreSpoolAreaShare == 0.2
+                && pairedBack.config->forcedInduction.sequentialValveSeconds == 0.15
+                && pairedBack.unknownKeys.empty(),
+            "the engine file keeps a sequential pair's keys and reads them all");
+        const auto plainBack = serializer->decode(plain);
+        require(plainBack.config.has_value() && !plainBack.config->forcedInduction.turbineNozzleAndRotor
+                && turbochargerUnitsIdentical(plainBack.config->forcedInduction),
+            "a file without them reads the defaults");
+    }
+}
+
+/** The V8 of `aSmallBankSpinsSlower` with each turbocharger sized to its
+ *  bank's gas (0.5 and 1.5 of the split unit). Identical units leave the
+ *  small one at 0.66 of the large one's share of its design speed, with 22 %
+ *  of the air; sized, the small one runs ahead of it (1.31 against 0.94 x
+ *  design when written: two cylinders' blowdowns on a quarter of the area)
+ *  and passes more of the air. */
+void unequalUnitsMatchTheirBanks() {
+    auto engine = asTwinUnits(withPaths(withTurbocharger(makeDefaultV8()),
+        { { 1, 2 }, { 3, 4, 5, 6, 7, 8 } }), 2);
+    engine.forcedInduction.unitSizes[0] = 0.5;
+    engine.forcedInduction.unitSizes[1] = 1.5;
+    require(!validateEngineConfig(engine), "valid fixture");
+    const auto run = heldFullLoad(engine, 9.0);
+    const auto small = run.shaftRpm[0] / turbochargerUnit(engine.forcedInduction, 0).designShaftSpeedRpm;
+    const auto large = run.shaftRpm[1] / turbochargerUnit(engine.forcedInduction, 1).designShaftSpeedRpm;
+    std::cout << "  V8, 2 + 6 cylinders on 0.5 + 1.5 units: shafts " << run.shaftRpm[0] << " / "
+              << run.shaftRpm[1] << " rpm (" << small << " / " << large << " x design), flow shares "
+              << run.flowShare[0] << " / " << run.flowShare[1] << ", boost " << run.boostRatio << '\n';
+    require(run.boostRatio > 1.2, "the fixture makes boost (else this proves nothing)");
+    require(small > large, "the unit sized to the small bank runs ahead of the other against its design speed");
+    require(run.flowShare[0] > 0.3, "and its compressor passes more than the 22 % an identical unit does");
+}
+
+/** A sequential pair (two half-size units of the I4 of
+ *  `twoIdenticalAreOneDouble`, switched at half the redline). Below the
+ *  switch the primary takes all the gas and passes all the air: its turbine
+ *  has half the pair's area, so the same flow holds a higher inlet pressure
+ *  and the shaft more work per kilogram (Watson and Janota 1982, 10.4, fig.
+ *  10.23), and its boost rises sooner than the parallel pair's (this I4
+ *  holds its target from low speed either way, so the gain is the spool;
+ *  the designed I6 of the journal, 2026-12-13, shows it held). Above it both
+ *  run, as the parallel pair, the charge valve open. Held at the switch speed
+ *  itself the hysteresis holds one stage: no hunting. */
+void sequentialPairSwitchesIn() {
+    auto single = withPaths(withTurbocharger(makeDefaultInlineFour()), { { 1, 4 }, { 2, 3 } });
+    single.forcedInduction.compressorDesignMassFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(single);
+    const auto parallel = asTwinUnits(single, 2);
+    auto sequential = parallel;
+    require(!sequential.forcedInduction.sequential, "a pair is parallel by default");
+    sequential.forcedInduction.sequential = true;
+    sequential.forcedInduction.sequentialSwitchRpm = std::round(0.5 * sequential.redlineRpm);
+    require(!validateEngineConfig(sequential), "valid sequential fixture");
+    const auto lowRpm = 0.3 * sequential.redlineRpm;
+    const auto highRpm = 0.75 * sequential.redlineRpm;
+    const auto parallelLow = heldFullLoad(parallel, 9.0, -1.0, lowRpm);
+    const auto sequentialLow = heldFullLoad(sequential, 9.0, -1.0, lowRpm);
+    const auto parallelHigh = heldFullLoad(parallel, 9.0, -1.0, highRpm);
+    const auto sequentialHigh = heldFullLoad(sequential, 9.0, -1.0, highRpm);
+    const auto atSwitch = heldFullLoad(sequential, 12.0, -1.0, sequential.forcedInduction.sequentialSwitchRpm);
+    const auto parallelSpool = secondsToBoost(parallel, lowRpm, 0.9);
+    const auto sequentialSpool = secondsToBoost(sequential, lowRpm, 0.9);
+    std::cout << "  I4 pair at " << lowRpm << " rpm: parallel boost " << parallelLow.boostRatio << ", "
+              << parallelLow.torqueNm << " N.m; sequential " << sequentialLow.boostRatio << ", "
+              << sequentialLow.torqueNm << " N.m, stage " << sequentialLow.sequentialStage << ", shafts "
+              << sequentialLow.shaftRpm[0] << " / " << sequentialLow.shaftRpm[1] << " rpm\n"
+              << "  at " << highRpm << " rpm: parallel " << parallelHigh.boostRatio << ", "
+              << parallelHigh.torqueNm << " N.m; sequential " << sequentialHigh.boostRatio << ", "
+              << sequentialHigh.torqueNm << " N.m, stage " << sequentialHigh.sequentialStage << ", flow shares "
+              << sequentialHigh.flowShare[0] << " / " << sequentialHigh.flowShare[1] << "\n"
+              << "  spool to 90 % at " << lowRpm << " rpm: parallel " << parallelSpool << " s, sequential "
+              << sequentialSpool << " s\n"
+              << "  held at the switch speed: stage " << atSwitch.sequentialStage << ", switches in the last 3 s "
+              << atSwitch.sequentialSwitches << ", boost sd " << atSwitch.boostStdDev << '\n';
+    require(parallelLow.boostRatio > 1.05, "the fixture makes boost at the low speed (else this proves nothing)");
+    require(sequentialLow.sequentialStage == 0U && sequentialLow.flowShare[1] == 0.0
+            && !sequentialLow.sequentialChargeValveOpen,
+        "below the switch the secondary stays shut off: no air through it");
+    require(sequentialLow.shaftRpm[1] < 0.2 * sequentialLow.shaftRpm[0], "and its shaft barely turns");
+    require(sequentialSpool < 0.8 * parallelSpool, "the primary alone spools sooner than the parallel pair");
+    require(sequentialLow.boostRatio > parallelLow.boostRatio - 0.01,
+        "and holds the same boost once spooled (its gate holding the target)");
+    require(sequentialHigh.sequentialStage == 2U && sequentialHigh.sequentialChargeValveOpen
+            && sequentialHigh.flowShare[1] > 0.4,
+        "above the switch both run and share the air");
+    require(std::abs(sequentialHigh.torqueNm - parallelHigh.torqueNm) < 0.03 * parallelHigh.torqueNm,
+        "and the pair makes the parallel pair's torque");
+    require(atSwitch.sequentialSwitches == 0U, "held at the switch speed the stage does not hunt");
+}
+
 /** The ECU's boost table is the boost: by default the configuration's
  *  wastegate ratio, and a lower table holds a lower boost. */
 void boostTableIsTheTarget() {
@@ -364,6 +527,7 @@ void boostTableIsTheTarget() {
     require(std::abs(lower.boostRatio - (1.0 + (expectedGaugeKpa - 20.0) / 101.325)) < 0.02,
         "a table 20 kPa lower holds a boost 20 kPa lower");
     require(lower.torqueNm < stock.torqueNm, "and the engine makes less torque");
+    require(!stock.boostCreep && !lower.boostCreep, "a wastegate holding its target is not creeping");
 }
 
 [[nodiscard]] EngineConfig catalogueEngine(std::string_view selector) {
@@ -480,17 +644,18 @@ void topSpeedLineCostsEfficiency() {
         "up to the line the efficiency is untouched, bit for bit");
     const auto over = compressorOverspeedEfficiencyScale(turbo, 1.09 * line);
     require(over > 0.45 && over < 0.55, "9 % past the line the wheel has about half its efficiency");
-    turbo.maximumShaftSpeedRpm = 200'000.0;
-    require(turboMaximumShaftSpeedRpm(turbo) == 200'000.0, "an authored line is kept");
-    require(compressorOverspeedEfficiencyScale(turbo, line) == 1.0, "and moves the collapse with it");
+    turbo.designShaftSpeedRpm = 200'000.0;
+    require(compressorOverspeedEfficiencyScale(turbo, line) == 1.0, "and the line moves with the design speed");
 }
 
 /** A petrol 2JZ given a methanol ratio at 60 MJ/kg -- 32 MJ per kilogram of
  *  oxygen, 2.5 times any real fuel, as an owner's Fuel edit made it -- ran
  *  its turbocharger to 3.5 x its design speed and ten bar at 6,000 rpm
  *  (journal 2026-11-11). Without a top speed line or an overboost cut it
- *  still runs away (3.59 bar, 1.33 x its line, at 5,000 rpm); with the line the shaft is held near it (and the wheel takes
- *  damage); with the ECU's cut set to 40 kPa (it is off by default) the
+ *  still ran away (3.59 bar, 1.33 x its line, at 5,000 rpm, measured while
+ *  the line could be set out of reach); with the line the shaft is held near
+ *  it, and the wheel is not damaged (the owner took the burst wheel out,
+ *  2026-11-27); with the ECU's cut set to 40 kPa (it is off by default) the
  *  boost stays by its target. */
 void runawayFuelIsHeld() {
     auto config = catalogueEngine("2JZ");
@@ -509,26 +674,41 @@ void runawayFuelIsHeld() {
     const auto topRpm = turboMaximumShaftSpeedRpm(config.forcedInduction);
     const auto targetRatio = config.forcedInduction.wastegatePressureRatio;
 
-    auto unlined = config;
-    unlined.forcedInduction.maximumShaftSpeedRpm = 1.0e9;
-    const auto free = heldFullLoad(unlined, 9.0, -1.0, 5'000.0, 0.0);
     const auto lined = heldFullLoad(config, 9.0, -1.0, 5'000.0, 0.0);
     const auto guarded = heldFullLoad(config, 9.0, -1.0, 5'000.0, 40.0);
-    std::cout << "  2JZ at 32 MJ/kg of oxygen, 5,000 rpm: no line, no cut: boost " << free.boostMax << ", shaft "
-              << free.shaftRpmMax << " rpm; line " << topRpm << " rpm: boost " << lined.boostMax << ", shaft "
-              << lined.shaftRpmMax << " rpm, wheel damage " << lined.wheelDamage << "; with the overboost cut: boost "
+    std::cout << "  2JZ at 32 MJ/kg of oxygen, 5,000 rpm: line " << topRpm << " rpm: boost " << lined.boostMax
+              << ", shaft " << lined.shaftRpmMax << " rpm, mean boost " << lined.boostRatio
+              << "; with the overboost cut: boost "
               << guarded.boostMax << ", shaft " << guarded.shaftRpmMax << " rpm, cut "
               << (guarded.overboostCut ? "yes" : "no") << '\n';
-    // Runs away = past both bounds the line must hold below (3.84 bar before
-    // the spark map stopped retarding boost; its fuller burn leaves the
-    // turbine less, 3.59 bar and 1.33 x the line after).
-    require(free.boostMax > 3.0 && free.shaftRpmMax > 1.3 * topRpm,
-            "without the line or the cut the fixture runs away (else this proves nothing)");
+    // Without the line it ran past both bounds (3.84 bar before the spark
+    // map stopped retarding boost; its fuller burn leaves the turbine less,
+    // 3.59 bar and 1.33 x the line after).
     require(lined.boostMax < 3.0 && lined.shaftRpmMax < 1.3 * topRpm,
         "the top speed line holds the shaft near it and the boost under 3.0");
-    require(lined.wheelDamage > 0.0, "and a wheel held past its line is damaged");
+    // The wheel no longer bursts: the boost holds over the measured window
+    // (a wheel burst inside it pulled the mean towards 1.0).
+    require(lined.boostRatio > 1.5, "a wheel held past its line keeps its boost");
     require(guarded.overboostCut && guarded.boostMax < targetRatio + 0.55,
         "the overboost cut holds the boost near its target");
+}
+
+/** A wastegate too small for its exhaust lets the boost past its target wide
+ *  open, and says so (the owner's 2JZ EXTREME: a 900 mm2 gate held 4.5 for
+ *  3.0, read as a fault in the controller; 2026-11-27). */
+void boostCreepIsNamed() {
+    auto config = catalogueEngine("2JZ");
+    const auto stockGate = config.forcedInduction.wastegateFlowAreaMm2;
+    config.forcedInduction.wastegateFlowAreaMm2 = 0.05 * stockGate;
+    require(!validateEngineConfig(config), "valid fixture");
+    const auto targetGaugeKpa = 30.0;
+    const auto targetRatio = 1.0 + targetGaugeKpa / 101.325;
+    const auto run = heldFullLoad(config, 9.0, targetGaugeKpa, 5'000.0);
+    std::cout << "  2JZ, wastegate " << config.forcedInduction.wastegateFlowAreaMm2 << " mm2 (stock " << stockGate
+              << "), target " << targetRatio << ": boost " << run.boostRatio << ", creep "
+              << (run.boostCreep ? "yes" : "no") << '\n';
+    require(run.boostRatio > targetRatio + 0.05, "a gate a twentieth of the stock one cannot hold 1.3");
+    require(run.boostCreep, "and the engine says the boost is creeping");
 }
 
 } // namespace
@@ -544,6 +724,12 @@ int main() {
     std::cout << "two identical = one double: ok\n";
     aSmallBankSpinsSlower();
     std::cout << "two plus six cylinders: ok\n";
+    unitSizesScaleAUnit();
+    std::cout << "unit sizes: ok\n";
+    unequalUnitsMatchTheirBanks();
+    std::cout << "unequal units on unequal banks: ok\n";
+    sequentialPairSwitchesIn();
+    std::cout << "sequential pair: ok\n";
     boostTableIsTheTarget();
     std::cout << "ECU boost table: ok\n";
     highBoostHoldsSteady();
@@ -554,5 +740,7 @@ int main() {
     std::cout << "top speed line: ok\n";
     runawayFuelIsHeld();
     std::cout << "runaway fuel held: ok\n";
+    boostCreepIsNamed();
+    std::cout << "boost creep: ok\n";
     return 0;
 }

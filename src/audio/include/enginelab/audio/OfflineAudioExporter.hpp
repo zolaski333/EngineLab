@@ -155,9 +155,29 @@ struct OfflineAudioExportResult final {
     std::vector<OfflineAudioStageSpeed> stageSpeeds;
 };
 
-/** Return the engine-relative crank/idle/rev/limiter/overrun showcase. */
+/** The idle and the rev limit an export runs to: the ones the ECU holds in
+ *  real time (`activeIdleTargetRpm`, `activeRevLimitRpm`) for `calibration`,
+ *  the configuration's own when there is none. */
+struct OfflineExportSpeeds final {
+    double idleRpm { 0.0 };
+    double revLimitRpm { 0.0 };
+    /** The limiter is not the configuration's own: the user moved it in the
+     *  ECU page, as `displayRedlineRpm` tells it. */
+    bool revLimitTuned { false };
+};
+
+[[nodiscard]] OfflineExportSpeeds offlineExportSpeeds(
+    const EngineConfig& engine,
+    const calibration::CalibrationSnapshot* calibration) noexcept;
+
+/** Return the engine-relative crank/idle/rev/limiter/overrun showcase, run
+ *  to the idle target and the rev limiter of `calibration` (the running
+ *  engine's ECU tables), or of the configuration when it is null. An untuned
+ *  limiter keeps the stage's historical 3 % over the redline (see the
+ *  definition: the catalogue's own limiters wait on an owner A/B). */
 [[nodiscard]] OfflineAudioScenario makeDefaultOfflineAudioScenario(
-    const EngineConfig& engine);
+    const EngineConfig& engine,
+    const calibration::CalibrationSnapshot* calibration = nullptr);
 
 /** Parse and strictly validate a schema-version 1 scenario JSON file. */
 [[nodiscard]] bool loadOfflineAudioScenario(

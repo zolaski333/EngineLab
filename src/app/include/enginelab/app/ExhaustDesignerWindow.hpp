@@ -5,8 +5,18 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include <functional>
+#include <vector>
 
 namespace enginelab {
+
+/** The designer's flow view as drawn at its last paint: its component ID is
+ *  "exhaust-flow" (the tests check its parts never overlap). */
+class ExhaustFlowView {
+public:
+    virtual ~ExhaustFlowView() = default;
+    /** Each part's box, one per drawn part. */
+    [[nodiscard]] virtual std::vector<juce::Rectangle<float>> nodeBoxes() const = 0;
+};
 
 /**
  * Non-destructive editor for the configurable exhaust network of an engine.

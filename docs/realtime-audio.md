@@ -19,6 +19,17 @@ Three SPSC queues separate the responsibilities:
 - `FiringEvent` carries the combustion phasing, misfires, knock and the sources
   not tied to the physical exhaust.
 
+The two samples are fixed-size chunks (the queues copy them by value): a
+`CylinderPressureSample` carries 32 cylinders, 8 intake paths and 16 outlets,
+an `ExhaustAcousticSample` 64 ducts and 32 outlets. An engine with more
+pushes several chunks back to back, each with the engine's totals and its
+`chunkIndex`/`chunkCount`; `TelemetryFrameReader` joins them into one frame
+sized when the engine loads and drops a frame whose chunks are not all there.
+Every catalogue engine fits one chunk, so its copies and its sound are those
+of before the chunks; a V16 two-stroke (16 intake paths) pushes two a
+sub-step. The runtime's decimation decides on a frame's first chunk and
+forwards the rest with it.
+
 Flows are signed, in kg/s. A negative value represents a real reversion from
 the network back into the cylinder. Each physics frame maps its simulation
 times onto a wall-clock window that starts when the frame starts, windows never
@@ -204,8 +215,9 @@ from panning. A measured stereo IR can add the room or cabin downstream.
 
 ## Impulse responses
 
-`RealtimeConvolutionBank` holds up to eight partitioned convolutions,
-preallocated outside the callback. The application loads an IR only if the path
+`RealtimeConvolutionBank` holds one partitioned convolution per exhaust path
+(never fewer than eight), preallocated outside the callback when the engine
+loads. The application loads an IR only if the path
 explicitly declares `impulse_response` in JSON/YAML. Without a declared file,
 the result is the computed free field.
 
@@ -230,6 +242,54 @@ Decoding outside the callback is centralised in `ImpulseResponseLoader`. The
 tests open a shipped IR and explicitly reject the missing-file and corrupt-WAV
 cases.
 
+## Listening room
+
+`ListeningRoom` is an optional listening environment: the user's own room
+impulse response (a WAV, AIFF or FLAC file), convolved with the finished
+sound. VISION.md allows it as a generic element ("the response of a listening
+environment"); EngineLab ships no response and never synthesises one. It is
+unrelated to the per-path IRs above, which sit inside the exhaust mix.
+
+- **Where**: the last stage of `renderSynthesis`, after the radiation, the
+  pass-by propagation, the tone shelf, the DC blocker, the reconstruction
+  filter, the volume and the leveler; only the oversampled soft limiter and
+  the final clamp, which protect the device, follow it. The stems are taken
+  before it; a pass-by recording (the device's output) includes it, while the
+  offline exports and loop packs (their own renderer) are rendered without it.
+- **Off by default**. Off, or once a switch-off's 20 ms fade has ended,
+  `process()` returns without touching a sample: the AudioRenderHarness WAVs
+  are byte-identical to a build without it.
+- **Convolution**: `juce::dsp::Convolution`, zero latency, non-uniform
+  partitions with a 1,024-sample head, so dry and wet stay aligned. A mono
+  response is applied to both channels, a stereo one left to left and right to
+  right; JUCE resamples it to the processing rate. Up to 3 s: a longer tail
+  is cut with a 20 ms fade, and the interface says so.
+- **Cost**: a callback must finish every block, so the worst block counts,
+  not the mean. `EngineLabListeningRoomBench` times the stage alone: a
+  longer head lowers the mean but makes one block in each head-length pay the
+  tail's whole transform. With the 1,024 head, a 3 s stereo room costs 2.7 %
+  of a 256-sample block on average and 11 % at p99 (5.4 s: 4.2 and 20 %;
+  a 4,096 head: 2.5 and 29 %), on the reference PC (journal 2026-12-20).
+- **Level**: a response is normalised to unit energy (its loudest channel's
+  sum of squares is 1), so white noise keeps its level through the room. JUCE
+  scales a response by 0.125 / sqrt(energy); the stage undoes it with a gain
+  of 8, so a delta is exactly a wire. Wet/dry is linear (25, 50, 75 or 100 %
+  wet in the menu), ramped over 20 ms, as are switching on and off.
+- **Threads**: the file is decoded and checked off the audio thread
+  (`ListeningRoom::decode`: missing, unreadable, empty, silent or non-finite
+  files are refused with their reason, and the room heard stays). The decoded
+  response reaches the audio thread through a one-slot mailbox and is handed
+  to JUCE's wait-free `loadImpulseResponse` from the audio thread, as JUCE
+  requires; JUCE builds the new engine on its own thread and crossfades over
+  50 ms. Memory is freed by the loading side only. `EngineLab.ListeningRoom`
+  checks that a file changed while playing, from another thread, allocates
+  nothing on the audio thread and does not click.
+- **Interface**: More (⋯) > *Listening room*: Off, On, *Load impulse
+  response…*, the mix. The entry reads "Listening room: off" or the file and
+  its mix. The choice is saved in `listening-room.json` beside `units.json`
+  and restored at start-up; a file that no longer loads leaves the room off
+  and the menu says why.
+
 ## Other layers
 
 `AcousticIntakeNetwork` propagates the valve flows through the runners, the
@@ -241,6 +301,19 @@ sources are independent, its telemetry steps are reconstructed at audio rate
 and the total flow is conserved when it splits between turbine and wastegate.
 The broadband filter now keeps the RMS pressure derived from its configured
 power. See also §21–24 of the architecture document.
+
+Every jet of a turbocharger (inducer, turbine, wastegate, blow-off valve)
+forms, by default, in one gas: the intake runners' mean density and speed of
+sound (about 1.6-2.7 kg/m3 and 360-385 m/s at boost on the catalogue).
+`RealtimeEngineAudio::setTurboJetOwnMediaEnabled(true)` (off by default; a
+sound change that waits on the owner's A/B, journal 2026-12-06) gives each its
+own (`ForcedInductionAcoustics::jetMediaFor`): ambient air at the inducer, the
+compressed charge at the blow-off valve, the turbine outlet's pressure at the
+turbine inlet temperature less the turbine's work (0.32-0.57 kg/m3, 490-690
+m/s) at the turbine, and the same pressure unexpanded at the wastegate. The
+tones keep the mean. `AudioRenderHarness --turbo-jet-media` and
+`AbClipRenderer --turbo-jet-media` measure and render it;
+`RealtimeBudgetHarness --with-audio --turbo-jet-media` measures its cost.
 
 For the estimated structural modes, the longitudinal participation follows the
 explicit cylinder order within each bank. The previous modulo on the global
@@ -401,7 +474,10 @@ during the shift and would fail a continuous signal.
 
 ## Known limitations
 
-- eight paths and 32 cylinders maximum;
+- 32 cylinders maximum (the simulator's limit, not audio's); paths are not
+  capped: every per-path and per-cylinder buffer of the renderer is sized
+  when the engine loads, never fewer than 8 paths and 32 cylinders, so a
+  catalogue engine runs the arrays it always did;
 - plane, linear acoustics for the audio band;
 - no mean-flow correction of radiation;
 - estimated structural modes when no sourced NVH section is provided;

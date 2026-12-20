@@ -294,4 +294,80 @@ inline void drawResidualZoneThroughExhaust(ScavengeResidualZone& zone,
     scaleResidualZone(zone, 1.0 - drawn / zoneMass);
 }
 
+/** A cylinder's measured scavenging curve (Blair, Design and Simulation of
+ * Two-Stroke Engines, SAE 1996, Sec. 3.3.1-3.3.2): on the single-cycle gas
+ * rig (constant volume, isothermal, isobaric) the scavenging efficiency by
+ * volume follows
+ *
+ *     ln(1 - SE_v) = K0 + K1 SR_v + K2 SR_v^2              (Eq. 3.3.3)
+ *
+ * with K0, K1 and K2 fitted per cylinder (his Fig. 3.16: YAM14, a good 5-port
+ * loop cylinder, 0.029204, -1.0508, -0.34226). No two-phase model
+ * (displacement then mixing, Benson-Brandham) fits any cylinder QUB tested:
+ * their log slopes lie between -1 and -2. The gas leaving through the exhaust
+ * port then has the volumetric purity (Eq. 3.3.12)
+ *
+ *     Pi_e = 1 + (K1 + 2 K2 SR_v) exp(K0 + K1 SR_v + K2 SR_v^2)
+ *
+ * and a simulation finds SR_v from the cylinder's present SE_v by inverting
+ * Eq. 3.3.3 (his Sec. 3.3.4). `enabled` false: the front race above. */
+struct ScavengeCurve final {
+    bool enabled { false };
+    double k0 { 0.0 };
+    double k1 { 0.0 };
+    double k2 { 0.0 };
+};
+
+/** SR_v on the curve where the cylinder's scavenging efficiency by volume is
+ * `scavengingEfficiencyV`: the root of K2 x^2 + K1 x + (K0 - ln(1 - SE_v)) = 0
+ * on the curve's rising branch, in the conjugate form 2c / (-K1 + sqrt(D)),
+ * which holds for K2 of either sign and for K2 = 0. Zero below the curve's
+ * own SE at SR = 0 (K0 < 0); the turning point SR* = -K1 / 2K2 past the
+ * curve's top (K2 > 0). */
+[[nodiscard]] inline double scavengeRatioOnCurve(const ScavengeCurve& curve,
+    double scavengingEfficiencyV) noexcept {
+    const auto se = std::clamp(scavengingEfficiencyV, 0.0, 1.0 - 1.0e-12);
+    const auto c = curve.k0 - std::log(1.0 - se);
+    const auto discriminant = std::max(0.0, curve.k1 * curve.k1 - 4.0 * curve.k2 * c);
+    const auto denominator = -curve.k1 + std::sqrt(discriminant);
+    if (!(denominator > 0.0)) return 0.0;
+    return std::max(0.0, 2.0 * c / denominator);
+}
+
+/** Blair's Eq. 3.3.12: the volumetric purity of the gas entering the exhaust
+ * port at scavenge ratio `scavengeRatioV`, held in [0, 1]. */
+[[nodiscard]] inline double exhaustPortPurityOnCurve(const ScavengeCurve& curve,
+    double scavengeRatioV) noexcept {
+    const auto x = std::max(0.0, scavengeRatioV);
+    const auto purity = 1.0 + (curve.k1 + 2.0 * curve.k2 * x)
+        * std::exp(curve.k0 + curve.k1 * x + curve.k2 * x * x);
+    return std::clamp(purity, 0.0, 1.0);
+}
+
+/** The mixed fraction (as `scavengeMixedFraction` returns it) that makes the
+ * exhaust outflow carry Blair's purity.
+ *
+ * The port is offered a mass share w of the residual zone's gas and 1 - w of
+ * the cylinder's mean; with one temperature and one pressure, volume is
+ * moles, so the delivered charge's volume fraction in the mean is SE_v and in
+ * the outflow
+ *
+ *     Pi_e = (1 - w) SE_v / M_mean / (w / M_zone + (1 - w) / M_mean)
+ *
+ * (M: molar masses), solved for w. A purity at or above the cylinder's own
+ * (a curve steeper than mixing never gives one, a short-circuiting cylinder
+ * such as YAM12 does at low SR_v) is held at mixing: the zone can hold fresh
+ * charge back, it cannot send it out first. */
+[[nodiscard]] inline double mixedFractionOnCurve(const ScavengeCurve& curve,
+    double scavengingEfficiencyV, double zoneMolarMassKg,
+    double meanMolarMassKg) noexcept {
+    if (!(zoneMolarMassKg > 0.0) || !(meanMolarMassKg > 0.0)) return 1.0;
+    const auto se = std::clamp(scavengingEfficiencyV, 0.0, 1.0);
+    const auto purity = exhaustPortPurityOnCurve(curve, scavengeRatioOnCurve(curve, se));
+    if (!(purity < se)) return 1.0;
+    const auto residual = (se - purity) / meanMolarMassKg;
+    const auto share = residual / (purity / zoneMolarMassKg + residual);
+    return 1.0 - std::clamp(share, 0.0, 1.0);
+}
+
 } // namespace enginelab

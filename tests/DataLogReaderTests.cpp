@@ -67,7 +67,11 @@ void checkRoundTrip() {
     require(log.rows() == 1'000, "every row is kept");
     require(log.skippedRows == 0 && log.issues.empty(), "no row is skipped");
     require(log.timeName == "time_s", "the time column is named");
-    require(log.channels.size() == 19, "the logger's 19 numeric channels: got " + std::to_string(log.channels.size()));
+    // Every header field but the time and the limits is a number.
+    const auto header = DataLogger::header();
+    const auto numeric = static_cast<std::size_t>(std::count(header.begin(), header.end(), ',')) - 1;
+    require(log.channels.size() == numeric, "the logger's " + std::to_string(numeric) + " numeric channels: got "
+                                                + std::to_string(log.channels.size()));
     require(log.textChannels.size() == 1 && log.textChannels[0].name == "limits", "limits is a text channel");
     require(log.textChannels[0].table.size() == 2, "limits holds two distinct values");
     require(log.textChannels[0].table[log.textChannels[0].rows[0]] == "rev_limiter", "row 0's limit");

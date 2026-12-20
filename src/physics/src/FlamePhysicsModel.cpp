@@ -26,27 +26,49 @@ double FlamePhysicsModel::laminarFlameSpeedMps(const FuelConfig& fuel,
         * std::pow(pressureRatio, beta) * fuelCalibration, 0.01, 8.0);
 }
 
+double FlamePhysicsModel::residualDilutionFactor(const FuelConfig& fuel,
+                                                 double burnedProductFraction) noexcept {
+    // The cell's burned fraction counts combustion products alone; the
+    // nitrogen that came with their oxygen stays in the inert species. A
+    // stoichiometric exhaust is P product moles against P + 3.7619 O, so
+    // Heywood's residual fraction is that ratio times the products' share
+    // (x3.766 for gasoline).
+    const auto products = std::max(1.0e-6, fuel.productMolesPerFuelMole);
+    const auto oxygen = std::max(0.0, fuel.oxygenMolesPerFuelMole);
+    const auto residual = std::clamp(burnedProductFraction, 0.0, 1.0)
+        * (products + 3.7619 * oxygen) / products;
+    // Poulos and Heywood (SAE 830334, eq. 25), from Rhodes and Keck's
+    // indolene data: S_L x (1 - 4.062 f + 4.706 f^2). The quadratic turns
+    // up past its minimum (0.124 at f 0.43), where it describes nothing.
+    const auto f = std::clamp(residual, 0.0, 0.43);
+    return 1.0 - 4.062 * f + 4.706 * f * f;
+}
+
 double FlamePhysicsModel::turbulentFlameSpeedMps(const FuelConfig& fuel,
                                                   const FlameConditions& conditions) noexcept {
     const auto laminar = laminarFlameSpeedMps(fuel, conditions.equivalenceRatio,
                                                conditions.temperatureK, conditions.pressurePa);
-    // The load term slows a throttled flame; it stops at a full cylinder.
-    // Turbulence intensity follows the piston, not the intake pressure, so
-    // boost does not stir the charge harder: letting the term run to a load
-    // of 1.5 burned a boosted charge up to 36 % faster than the same engine
-    // unboosted, and the earlier, higher peak pressure knocked.
+    // Turbulence intensity follows the piston, not the intake pressure
+    // (Tabaczynski, SAE 770647): neither a throttle nor boost changes how
+    // hard the charge is stirred. A throttled flame is slow because its
+    // charge holds more residual (Hires, Tabaczynski and Novak), which the
+    // dilution below carries; a load term on top of it counted that twice.
     const auto turbulence = std::max(0.0, conditions.meanPistonSpeedMps)
         * std::clamp(conditions.chamberTurbulenceIntensityRatio, 0.1, 4.0)
-        * std::clamp(fuel.turbulenceFlameSpeedGain, 0.0, 8.0)
-        * (0.28 + 0.72 * std::clamp(conditions.load, 0.0, 1.0));
-    const auto dilutionAttenuation = std::clamp(1.0 - conditions.residualDilutionSensitivity
-        * std::clamp(conditions.burnedGasFraction, 0.0, 0.85), 0.25, 1.0);
+        * std::clamp(fuel.turbulenceFlameSpeedGain, 0.0, 8.0);
+    // Residual gas dilutes the laminar speed (Poulos and Heywood). The
+    // turbulent front feels it as S_L^(2/3): Hires, Tabaczynski and Novak
+    // (SAE 780232, eqs. 19, 30, 33) burn an entrained eddy in lambda/S_L,
+    // so the burn rate goes as (u' S_L)^(2/3) L^(1/3) / nu^(1/3).
+    const auto laminarDilution = residualDilutionFactor(fuel,
+        conditions.burnedGasFraction);
+    const auto turbulentDilution = std::cbrt(laminarDilution * laminarDilution);
     // In a running SI engine the integral turbulent flame speed scales with
     // turbulence intensity (u'), not with sqrt(u'/S_L).  The previous square-
     // root closure limited high-speed flames to a few m/s and left most fuel
     // unburned at EVO. The coefficient represents the fraction of the bulk
     // piston-driven turbulence effective at wrinkling the flame front.
-    const auto turbulentContribution = turbulence * 1.12;
+    const auto turbulentContribution = turbulence * 1.29;
     // Dilution must attenuate the laminar component too.  Using S_L as the
     // lower clamp silently cancelled the residual-gas term at low turbulence.
     //
@@ -65,7 +87,7 @@ double FlamePhysicsModel::turbulentFlameSpeedMps(const FuelConfig& fuel,
         * std::clamp(conditions.temperatureK, 250.0, 3'500.0));
     const auto maximumFlameSpeedMps =
         maximumDeflagrationMach * acousticSpeedMps;
-    return std::clamp((laminar + turbulentContribution) * dilutionAttenuation,
+    return std::clamp(laminar * laminarDilution + turbulentContribution * turbulentDilution,
                       laminar * 0.25, maximumFlameSpeedMps);
 }
 
@@ -73,7 +95,21 @@ double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig
                                                 const FlameConditions& conditions) noexcept {
     const auto temperatureRatio = std::clamp(700.0 / std::max(250.0, conditions.temperatureK), 0.25, 3.0);
     const auto pressureRatio = std::clamp(101'325.0 / std::max(20'000.0, conditions.pressurePa), 0.05, 5.0);
-    const auto mixturePenalty = 1.0 + std::pow(std::abs(conditions.equivalenceRatio - 1.05), 1.35) * 1.8;
+    // The mixture term. Lean of stoichiometric a four-stroke's follows Quader,
+    // SAE 741055, fig. 19 (CFR, propane, 1,200 rpm, MBT spark; the delay is
+    // the ion gaps' T - 2t, the time a constant-speed flame does not
+    // explain): read off its curve, the delay over its value at phi 1.0 is
+    // 1.11, 1.64, 2.08 and 2.91 at phi 0.9, 0.8, 0.75 and the lean limit
+    // 0.675; 1 + 29 (1 - phi)^2.4 passes within 3 % of each. The older term,
+    // unsourced, gave 1.10, 1.24, 1.31 and 1.43. Rich of 1.0 (no data there),
+    // and for two-strokes and rotaries (outside the source), it stays.
+    const auto unsourcedMixturePenalty = [](double equivalenceRatio) {
+        return 1.0 + std::pow(std::abs(equivalenceRatio - 1.05), 1.35) * 1.8;
+    };
+    const auto mixturePenalty = conditions.fourStrokePiston && conditions.equivalenceRatio < 1.0
+        ? unsourcedMixturePenalty(1.0)
+            * (1.0 + 29.0 * std::pow(1.0 - std::max(0.0, conditions.equivalenceRatio), 2.4))
+        : unsourcedMixturePenalty(conditions.equivalenceRatio);
     const auto residualPenalty = 1.0 + std::clamp(conditions.burnedGasFraction, 0.0, 0.9)
         * calibration.residualDilutionSensitivity;
     return std::clamp(calibration.baseIgnitionDelaySeconds
@@ -83,14 +119,36 @@ double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig
 }
 
 double FlamePhysicsModel::combustionEfficiency(const FlameConditions& conditions) noexcept {
-    const auto phiError = conditions.equivalenceRatio - 1.08;
-    const auto mixtureEfficiency = std::clamp(1.0 - 0.72 * phiError * phiError, 0.18, 1.0);
-    const auto dilutionEfficiency = std::clamp(1.0 - 1.15
-        * std::clamp(conditions.burnedGasFraction, 0.0, 0.75), 0.20, 1.0);
-    const auto turbulenceEfficiency = std::clamp(0.82
-        + std::max(0.0, conditions.meanPistonSpeedMps) * 0.018, 0.82, 1.0);
-    return std::clamp(0.94 * mixtureEfficiency * dilutionEfficiency * turbulenceEfficiency,
-                      0.12, 0.94);
+    if (!conditions.fourStrokePiston) {
+        // Two-strokes and rotaries: outside the source below (six
+        // single-cylinder four-strokes and a radial). The older curve,
+        // unsourced, stays until a source covers them: their designs were
+        // measured on it (two-strokes within 2 % of their makers, journal
+        // 2026-10-28), and on 0.97 the RD350 gained 3-13 % of torque and its
+        // idle hunted, the 13B 5-17 % (journal 2026-11-28).
+        const auto phiError = conditions.equivalenceRatio - 1.08;
+        const auto mixtureEfficiency = std::clamp(1.0 - 0.72 * phiError * phiError, 0.18, 1.0);
+        const auto dilutionEfficiency = std::clamp(1.0 - 1.15
+            * std::clamp(conditions.burnedGasFraction, 0.0, 0.75), 0.20, 1.0);
+        const auto turbulenceEfficiency = std::clamp(0.82
+            + std::max(0.0, conditions.meanPistonSpeedMps) * 0.018, 0.82, 1.0);
+        return std::clamp(0.94 * mixtureEfficiency * dilutionEfficiency * turbulenceEfficiency,
+                          0.12, 0.94);
+    }
+    // Gerrish and Voss, NACA Report 616 (1938), p. 142 and fig. 4: the
+    // combustion efficiency of spark engines "is approximately constant at a
+    // value of about 97 percent for lean mixtures" and rises about linearly
+    // with the air-fuel ratio for rich ones. The rich rise is the oxygen the
+    // charge lacks, which the flame's burnable fuel (min(fuel, O2 needed))
+    // already takes away before this factor applies, so the share of the
+    // burnable fuel that burns is 0.97 at every mixture (fig. 4 reads
+    // ~0.67-0.70 at A/F 10, 0.97 x lambda 0.69). Their efficiency counts the
+    // heat left in CO, H2 and CH4 (Orsat analysis, no heavier hydrocarbon
+    // found), six single-cylinder engines and a radial, 1,500-2,100 rpm.
+    // Nothing here depends on dilution or piston speed: a slow or diluted
+    // flame still burning at exhaust opening is stopped there, and what it
+    // had not reached leaves unburnt.
+    return 0.97;
 }
 
 void FlamePhysicsModel::ignite(FlameEvent& event, const FuelConfig& fuel,

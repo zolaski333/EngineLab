@@ -30,6 +30,8 @@ struct MenuState final {
     juce::String abKey {};
     juce::String dynoKey {};
     juce::String fullScreenKey {};
+    /** The More menu's listening-room entry (listeningRoomLabel()). */
+    juce::String listeningRoom { "Listening room: off" };
 };
 
 struct MenuEntry final {
@@ -42,7 +44,7 @@ struct MenuEntry final {
     /** A rule above it, and a heading when `heading` is not empty. */
     bool separatorBefore { false };
     juce::String heading {};
-    /** Its items are built by the main component (Units). */
+    /** Its items are built by the main component (Units, Listening room). */
     bool subMenu { false };
 };
 

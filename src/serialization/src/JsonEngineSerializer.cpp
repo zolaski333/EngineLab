@@ -1,5 +1,7 @@
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
+#include "EngineKeyTracking.hpp"
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -7,12 +9,14 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 
 namespace enginelab {
 namespace {
-using Json = nlohmann::json;
+// Every object remembers the keys the decoder asked of it (EngineKeyTracking).
+using Json = detail::TrackedJson;
 
 /** The keys read as whole numbers (std::uint32_t). nlohmann converts 1.9
  *  to 1 and 4294967305 to 9 without a word, so an invalid value became
@@ -366,6 +370,7 @@ void readCarburettor(const Json& intake, CarburettorConfig& carburettor) {
             {"response_frequency_hz", cams.continuousControl.responseFrequencyHz}, {"samples", continuousSamples}}} };
     if (cams.exhaustPortHeadAreaFraction > 0.0)
         json["exhaust_port_head_area_fraction"] = cams.exhaustPortHeadAreaFraction;
+    if (cams.exhaustPortDiameterMm > 0.0) json["exhaust_port_diameter_mm"] = cams.exhaustPortDiameterMm;
     return json;
 }
 
@@ -380,6 +385,7 @@ void readCarburettor(const Json& intake, CarburettorConfig& carburettor) {
     value.intakeFlowCoefficient = cams.value("intake_flow_coefficient", value.intakeFlowCoefficient);
     value.exhaustFlowCoefficient = cams.value("exhaust_flow_coefficient", value.exhaustFlowCoefficient);
     value.exhaustPortHeadAreaFraction = cams.value("exhaust_port_head_area_fraction", 0.0);
+    value.exhaustPortDiameterMm = cams.value("exhaust_port_diameter_mm", 0.0);
     value.variableProfileEnabled = cams.value("variable_profile_enabled", false);
     value.switchRpm = cams.value("switch_rpm", value.switchRpm);
     value.switchThrottle = cams.value("switch_throttle", value.switchThrottle);
@@ -598,8 +604,7 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
                                {"turbulent_jet_noise_coefficient", config.forcedInduction.turbulentJetNoiseCoefficient},
                                {"turbocharger_count", config.forcedInduction.turbochargerCount},
                                {"compressor_design_mass_flow_kg_s", config.forcedInduction.compressorDesignMassFlowKgPerSecond},
-                               {"intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness},
-                               {"maximum_shaft_speed_rpm", config.forcedInduction.maximumShaftSpeedRpm}}},
+                               {"intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness}}},
         {"thermal", {{"regulated", config.thermal.regulated},
                       {"regulated_coolant_c", config.thermal.regulatedCoolantTemperatureC},
                       {"regulated_oil_c", config.thermal.regulatedOilTemperatureC},
@@ -750,6 +755,37 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
                       {"wheelbase_m", config.vehicle.wheelbaseM},
                       {"center_of_gravity_height_m", config.vehicle.centerOfGravityHeightM},
                       {"maximum_brake_force_n", config.vehicle.maximumBrakeForceN}}} }} };
+    // Who wrote the file, for the message of a reader that cannot read all of
+    // it; nothing reads a decision off it.
+    document["enginelab_version"] = std::string(engineLabVersion());
+    // Written only when set, so a file without them writes back as it was.
+    if (config.forcedInduction.turbineNozzleAndRotor)
+        document["engine"]["forced_induction"]["turbine_nozzle_and_rotor"] = true;
+    if (std::any_of(config.forcedInduction.unitSizes.begin(), config.forcedInduction.unitSizes.end(),
+            [](double size) { return size != 1.0; }))
+        document["engine"]["forced_induction"]["unit_sizes"] = config.forcedInduction.unitSizes;
+    {
+        // A sequential pair's keys, written once any of them is set.
+        const auto& turbo = config.forcedInduction;
+        const ForcedInductionConfig plain {};
+        if (turbo.sequential || turbo.sequentialSwitchRpm != plain.sequentialSwitchRpm
+            || turbo.sequentialSwitchBoostShare != plain.sequentialSwitchBoostShare
+            || turbo.sequentialHysteresisRpm != plain.sequentialHysteresisRpm
+            || turbo.sequentialReturnBoostShare != plain.sequentialReturnBoostShare
+            || turbo.sequentialPreSpoolRpm != plain.sequentialPreSpoolRpm
+            || turbo.sequentialPreSpoolAreaShare != plain.sequentialPreSpoolAreaShare
+            || turbo.sequentialValveSeconds != plain.sequentialValveSeconds) {
+            auto& forced = document["engine"]["forced_induction"];
+            forced["sequential"] = turbo.sequential;
+            forced["sequential_switch_rpm"] = turbo.sequentialSwitchRpm;
+            forced["sequential_switch_boost_share"] = turbo.sequentialSwitchBoostShare;
+            forced["sequential_hysteresis_rpm"] = turbo.sequentialHysteresisRpm;
+            forced["sequential_return_boost_share"] = turbo.sequentialReturnBoostShare;
+            forced["sequential_pre_spool_rpm"] = turbo.sequentialPreSpoolRpm;
+            forced["sequential_pre_spool_area_share"] = turbo.sequentialPreSpoolAreaShare;
+            forced["sequential_valve_s"] = turbo.sequentialValveSeconds;
+        }
+    }
     // The voicing itself lives in the catalogue's voicing files: an engine
     // names the one it speaks with, so a copy keeps its voice.
     if (!config.audioVoicingKey.empty())
@@ -812,6 +848,10 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         // Only an authored inlet tract: an orifice carburettor's file is unchanged.
         if (config.twoStroke.inletTractLengthMm > 0.0)
             document["engine"]["two_stroke"]["inlet_tract"] = { {"length_mm", config.twoStroke.inletTractLengthMm}, {"diameter_mm", config.twoStroke.inletTractDiameterMm}, {"slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm} };
+        // Only a measured scavenging curve: a front-race file is unchanged.
+        if (config.twoStroke.scavengeCurve.enabled)
+            document["engine"]["two_stroke"]["scavenge_curve"] = { {"k0", config.twoStroke.scavengeCurve.k0},
+                {"k1", config.twoStroke.scavengeCurve.k1}, {"k2", config.twoStroke.scavengeCurve.k2} };
         // Only authored windows: a file with one rectangle per port is unchanged.
         const auto windowsJson = [](const std::vector<TwoStrokePortWindow>& windows) {
             Json list = Json::array();
@@ -842,6 +882,9 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
             document["engine"]["two_stroke"]["transfer_ducts"] = ducts;
         }
     }
+    // Written only when set, so an engine without it saves as it always did.
+    if (config.solver.exhaustOutletRefinementMm > 0.0)
+        document["engine"]["solver"]["exhaust_outlet_refinement_mm"] = config.solver.exhaustOutletRefinementMm;
     // Only a measured limit: an uncalibrated file is unchanged.
     if (!config.ignition.knockLimitCurve.empty()) {
         Json knockLimitCurve = Json::array();
@@ -853,24 +896,58 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     return document.dump(2);
 }
 
-EngineDecodeResult JsonEngineSerializer::decode(std::string_view text) const noexcept {
-    return decode(text, nullptr);
+namespace {
+/** The keys under `node` the decoder never asked for, as paths (an array's
+    elements share theirs: `name[]`). Below a key it did ask for, the same
+    question again: a known block can hold an unknown key. */
+void collectUnreadKeys(const Json& node, const std::string& path, std::set<std::string>& unread) {
+    if (node.is_object()) {
+        const auto& object = node.get_ref<const Json::object_t&>();
+        for (const auto& [key, child] : object) {
+            auto childPath = detail::keyPath(path, key);
+            if (!object.requested(key)) unread.insert(std::move(childPath));
+            else collectUnreadKeys(child, childPath, unread);
+        }
+    } else if (node.is_array()) {
+        for (const auto& item : node) collectUnreadKeys(item, path + "[]", unread);
+    }
 }
 
-EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
-                                                std::vector<std::string>* repairs) const noexcept {
+/** The keys asked of each object under `node`, by its path. */
+void collectVocabulary(const Json& node, const std::string& path, detail::KeyVocabulary& vocabulary) {
+    if (node.is_object()) {
+        const auto& object = node.get_ref<const Json::object_t&>();
+        auto& known = vocabulary[path];
+        known.insert(object.requestedKeys().begin(), object.requestedKeys().end());
+        for (const auto& [key, child] : object) collectVocabulary(child, detail::keyPath(path, key), vocabulary);
+    } else if (node.is_array()) {
+        for (const auto& item : node) collectVocabulary(item, path + "[]", vocabulary);
+    }
+}
+
+/** The engine of a parsed document. The schema is read first: a newer
+    file's refusal names the versions before anything else can fail. */
+EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::string>* repairs) noexcept {
     try {
-        const auto document = Json::parse(text);
-        const auto& engine = document.at("engine");
-        if (const auto& schema = document.at("schema_version"); !isUnsigned32(schema))
+        const auto& schema = document.at("schema_version");
+        if (!isUnsigned32(schema))
             return { std::nullopt, "Engine value is not a whole number from 0 to 4294967295: schema_version = "
                 + schema.dump() };
-        if (auto error = wholeNumberError(engine)) return { std::nullopt, std::move(*error) };
+        // Informational: a version string that is not one is ignored.
+        std::string writtenBy;
+        if (const auto version = document.find("enginelab_version");
+                version != document.end() && version->is_string())
+            writtenBy = version->get<std::string>();
         EngineConfig config;
-        config.schemaVersion = document.at("schema_version").get<std::uint32_t>();
+        config.schemaVersion = schema.get<std::uint32_t>();
         if (config.schemaVersion < minimumSupportedEngineSchemaVersion
-                || config.schemaVersion > currentEngineSchemaVersion)
-            return { std::nullopt, "Unsupported schema version" };
+                || config.schemaVersion > currentEngineSchemaVersion) {
+            EngineDecodeResult refused(std::nullopt, unsupportedEngineSchemaError(config.schemaVersion, writtenBy));
+            refused.writtenBy = std::move(writtenBy);
+            return refused;
+        }
+        const auto& engine = document.at("engine");
+        if (auto error = wholeNumberError(engine)) return { std::nullopt, std::move(*error) };
         config.name = engine.at("name").get<std::string>();
         const auto cycle = engine.at("cycle").get<std::string>();
         if (cycle == "four_stroke") config.cycle = EngineCycle::fourStroke;
@@ -958,7 +1035,21 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
             config.forcedInduction.turbochargerCount = forced.value("turbocharger_count", config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced.value("compressor_design_mass_flow_kg_s", config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced.value("intercooler_effectiveness", config.forcedInduction.intercoolerEffectiveness);
-            config.forcedInduction.maximumShaftSpeedRpm = forced.value("maximum_shaft_speed_rpm", config.forcedInduction.maximumShaftSpeedRpm);
+            config.forcedInduction.turbineNozzleAndRotor = forced.value("turbine_nozzle_and_rotor", config.forcedInduction.turbineNozzleAndRotor);
+            if (forced.contains("unit_sizes")) {
+                const auto sizes = forced.at("unit_sizes").get<std::vector<double>>();
+                for (std::size_t unit = 0; unit < std::min(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
+                    config.forcedInduction.unitSizes[unit] = sizes[unit];
+            }
+            auto& turbo = config.forcedInduction;
+            turbo.sequential = forced.value("sequential", turbo.sequential);
+            turbo.sequentialSwitchRpm = forced.value("sequential_switch_rpm", turbo.sequentialSwitchRpm);
+            turbo.sequentialSwitchBoostShare = forced.value("sequential_switch_boost_share", turbo.sequentialSwitchBoostShare);
+            turbo.sequentialHysteresisRpm = forced.value("sequential_hysteresis_rpm", turbo.sequentialHysteresisRpm);
+            turbo.sequentialReturnBoostShare = forced.value("sequential_return_boost_share", turbo.sequentialReturnBoostShare);
+            turbo.sequentialPreSpoolRpm = forced.value("sequential_pre_spool_rpm", turbo.sequentialPreSpoolRpm);
+            turbo.sequentialPreSpoolAreaShare = forced.value("sequential_pre_spool_area_share", turbo.sequentialPreSpoolAreaShare);
+            turbo.sequentialValveSeconds = forced.value("sequential_valve_s", turbo.sequentialValveSeconds);
         }
         if (engine.contains("thermal")) {
             const auto& thermal = engine.at("thermal");
@@ -1055,6 +1146,14 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
                 config.twoStroke.inletTractLengthMm = node.value("length_mm", config.twoStroke.inletTractLengthMm);
                 config.twoStroke.inletTractDiameterMm = node.value("diameter_mm", config.twoStroke.inletTractDiameterMm);
                 config.twoStroke.inletTractSlideFromReedMm = node.value("slide_from_reed_mm", config.twoStroke.inletTractSlideFromReedMm);
+            }
+            if (ports.contains("scavenge_curve")) {
+                const auto& node = ports.at("scavenge_curve");
+                auto& curve = config.twoStroke.scavengeCurve;
+                curve.enabled = true;
+                curve.k0 = node.value("k0", curve.k0);
+                curve.k1 = node.value("k1", curve.k1);
+                curve.k2 = node.value("k2", curve.k2);
             }
             const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
                 if (!ports.contains(key)) return;
@@ -1322,6 +1421,7 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
             config.solver.maximumMechanicalFrequencyHz = solver.value("maximum_frequency_hz", config.solver.maximumMechanicalFrequencyHz);
             config.solver.maximumCrankDegreesPerStep = solver.value("maximum_crank_deg_per_step", config.solver.maximumCrankDegreesPerStep);
             config.solver.gasSubsteps = solver.value("gas_substeps", config.solver.gasSubsteps);
+            config.solver.exhaustOutletRefinementMm = solver.value("exhaust_outlet_refinement_mm", config.solver.exhaustOutletRefinementMm);
         }
         if (engine.contains("banks")) {
             for (const auto& item : engine.at("banks")) {
@@ -1544,7 +1644,39 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
         normaliseEngineConfig(config);
         if (repairs != nullptr) *repairs = repairEngineConfigRanges(config);
         if (const auto error = validateEngineConfig(config)) return { std::nullopt, *error };
-        return { std::move(config), {} };
+        EngineDecodeResult decoded(std::move(config));
+        decoded.writtenBy = std::move(writtenBy);
+        return decoded;
     } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
+}
+} // namespace
+
+EngineDecodeResult JsonEngineSerializer::decode(std::string_view text) const noexcept {
+    return decode(text, nullptr);
+}
+
+EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
+                                                std::vector<std::string>* repairs) const noexcept {
+    try {
+        const auto document = Json::parse(text);
+        auto decoded = decodeEngineDocument(document, repairs);
+        if (decoded) {
+            std::set<std::string> unread;
+            collectUnreadKeys(document, {}, unread);
+            decoded.unknownKeys.assign(unread.begin(), unread.end());
+        }
+        return decoded;
+    } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
+}
+
+detail::KeyVocabulary detail::engineKeyVocabulary(const EngineConfig& config) {
+    KeyVocabulary vocabulary;
+    try {
+        const auto document = Json::parse(JsonEngineSerializer {}.encode(config));
+        if (decodeEngineDocument(document, nullptr)) collectVocabulary(document, {}, vocabulary);
+    } catch (const std::exception&) {
+        vocabulary.clear();
+    }
+    return vocabulary;
 }
 } // namespace enginelab
