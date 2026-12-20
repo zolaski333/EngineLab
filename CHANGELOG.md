@@ -92,6 +92,21 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **The ECU tuner edits a map as a calibration tool does.** The keyboard
+  moves through the cells (arrows, Shift to select a block, Tab, Page Up /
+  Page Down to step, Ctrl+Z / Ctrl+Y); Ctrl+C / Ctrl+V copy and paste a
+  block to and from a spreadsheet (a French one's semicolons and decimal
+  commas included). A number beside the tool row sets the selection to it,
+  adds it or scales by it in percent. A map exports to CSV and reads a CSV
+  of the same size back, breakpoints and values. A double-click on a speed
+  or load breakpoint moves it, the cells re-interpolated so the engine runs
+  as before at every breakpoint (or kept, with *Axes: keep values*). The
+  operating point is traced on the map where the ECU reads it, with its
+  last moves; *Compare* tints each cell by its difference from the original
+  or from another calibration file; *View* shows the map as curves (one
+  line a load against speed) or as a 3-D surface. Every edit goes live
+  through the same store as a typed cell, one undo step each; nothing
+  changes until a map is edited.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow
