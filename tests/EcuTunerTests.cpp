@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -157,6 +158,80 @@ void checkKeyboardAndClipboard(const enginelab::EngineConfig& config) {
     snapshot(tuner, "ecu-tuner-keyboard.png");
 }
 
+template <typename T>
+[[nodiscard]] T* child(juce::Component& parent, const std::function<bool(T&)>& match) {
+    for (auto* component : parent.getChildren())
+        if (auto* typed = dynamic_cast<T*>(component); typed != nullptr && match(*typed)) return typed;
+    return nullptr;
+}
+
+[[nodiscard]] juce::TextButton& button(juce::Component& parent, const juce::String& text) {
+    auto* found = child<juce::TextButton>(parent, [&](juce::TextButton& candidate) {
+        return candidate.getButtonText() == text;
+    });
+    require(found != nullptr, "the tuner has a " + text.toStdString() + " button");
+    return *found;
+}
+
+void checkSetTo(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    auto* amount = &tuner.amountField();
+    require(amount->isShowing() || amount->getParentComponent() != nullptr, "the tool row has an amount field");
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    const std::vector<std::size_t> block { 0, 1, columns, columns + 1 };
+    const auto blockIs = [&](double expected) {
+        const auto values = afrTable(*bench.store).values;
+        return std::all_of(block.begin(), block.end(), [&](std::size_t index) { return near(values[index], expected); });
+    };
+    amount->setText("13", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(13.0), "Set sets every selected cell to the number");
+    require(near(afrTable(*bench.store).values[2], original.values[2]), "a cell outside the selection keeps its value");
+    amount->setText("0,5", false);
+    button(tuner, "Add").onClick();
+    require(blockIs(13.5), "Add adds the number (a decimal comma reads)");
+    amount->setText("-10", false);
+    button(tuner, "%").onClick();
+    require(blockIs(13.5 * 0.9), "% scales by the number in percent");
+    amount->setText("12.25", false);
+    amount->onReturnKey();
+    require(blockIs(12.25), "Enter in the field sets the selection");
+    amount->setText("abc", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(12.25), "a field that is not a number changes nothing");
+    amount->setText("99", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(original.metadata.hardLimits.maximum.value_or(99.0)), "Set clamps to the map's hard limits");
+    require(tuner.handleKey(ctrl('Z')) && blockIs(12.25), "Set is one undo step");
+
+    // On methanol the map reads in methanol AFR: Set takes that number.
+    constexpr double methanol = 6.47;
+    tuner.setFuel("Methanol M100", methanol, false);
+    tuner.selectCell(0);
+    amount->setText("5.8", false);
+    button(tuner, "Set").onClick();
+    const auto scale = methanol / calibration::ecuLimits::petrolStoichiometricAirFuelRatio;
+    require(near(afrTable(*bench.store).values[0], 5.8 / scale), "Set on methanol stores petrol AFR");
+    require(tuner.cellText(0) == "5.80", "and the cell reads the methanol AFR typed");
+
+    tuner.setSessionLocked(true);
+    amount->setText("11", false);
+    button(tuner, "Set").onClick();
+    require(near(afrTable(*bench.store).values[0], 5.8 / scale), "a locked tuner sets nothing");
+    tuner.setSessionLocked(false);
+    tuner.setSize(720 - 16, 520 - 30);
+    for (const auto* name : { "Set", "Add", "%", "Undo", "Redo" }) {
+        const auto& tool = button(tuner, name);
+        require(tool.getRight() <= tuner.getWidth() - 12, std::string("at the narrowest window ") + name + " fits");
+    }
+    snapshot(tuner, "ecu-tuner-set-to.png");
+}
+
 } // namespace
 
 int main() {
@@ -166,6 +241,7 @@ int main() {
         [](const auto& entry) { return entry.config.name.find("LS3") != std::string::npos; });
     require(ls3 != catalog.entries.end(), "the catalogue has the LS3");
     checkKeyboardAndClipboard(ls3->config);
+    checkSetTo(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

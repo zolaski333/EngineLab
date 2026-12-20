@@ -88,6 +88,8 @@ public:
      *  gives its own string). */
     std::function<void(const juce::String&)> writeClipboard;
     std::function<juce::String()> readClipboard;
+    /** The number the Set, Add and % tools apply (tests type in it). */
+    [[nodiscard]] juce::TextEditor& amountField() noexcept { return amountField_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -104,6 +106,9 @@ private:
         bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return owner_.handleKey(key); }
         EcuTunerComponent& owner_;
     };
+    /** The amount field's number (a decimal comma reads as a point) applied
+     *  to the selection: set to it, add it, or scale by it in percent. */
+    void applyAmount(calibration::CellOperation operation);
     /** Commits every cell whose text was typed but not yet taken. */
     void commitPending();
     /** Shows the selected entry's values again after an edit, in the same
@@ -163,6 +168,12 @@ private:
     juce::TextButton stepUpButton_ { "+" };
     juce::TextButton percentDownButton_ { "-5 %" };
     juce::TextButton percentUpButton_ { "+5 %" };
+    /** "Set to" on the selection: a number, then Set (or Enter), Add or %. */
+    juce::Component amountBox_;
+    juce::TextEditor amountField_;
+    juce::TextButton setButton_ { "Set" };
+    juce::TextButton addButton_ { "Add" };
+    juce::TextButton scaleButton_ { "%" };
     juce::TextButton smoothButton_ { "Smooth" };
     juce::TextButton interpolateButton_ { "Interpolate" };
     juce::TextButton undoButton_ { "Undo" };

@@ -86,6 +86,20 @@ EcuTunerComponent::EcuTunerComponent(
     percentDownButton_.onClick = [this] { applyTool(CellOperation::scalePercent, -5.0); };
     percentUpButton_.onClick = [this] { applyTool(CellOperation::scalePercent, 5.0); };
     smoothButton_.onClick = [this] { applyTool(CellOperation::smooth, 0.0); };
+    amountField_.setName("amount");
+    amountField_.setJustification(juce::Justification::centred);
+    amountField_.setTextToShowWhenEmpty("value", ui::colours::muted);
+    amountField_.setTooltip("A number for the selected cells: Set (or Enter) sets them to it, Add adds it, % scales "
+                            "them by it in percent (-10 takes a tenth off). Typed as the cells read.");
+    amountField_.onReturnKey = [this] { applyAmount(CellOperation::set); };
+    // In a box of its own: the tuner's direct text editors are its cells.
+    amountBox_.addAndMakeVisible(amountField_);
+    setButton_.setTooltip("Sets every selected cell to the number beside it.");
+    addButton_.setTooltip("Adds the number beside it to every selected cell (a negative one takes it off).");
+    scaleButton_.setTooltip("Scales every selected cell by the number beside it, in percent.");
+    setButton_.onClick = [this] { applyAmount(CellOperation::set); };
+    addButton_.onClick = [this] { applyAmount(CellOperation::add); };
+    scaleButton_.onClick = [this] { applyAmount(CellOperation::scalePercent); };
     interpolateButton_.onClick = [this] { applyTool(CellOperation::interpolate, 0.0); };
     undoButton_.onClick = [this] { stepHistory(true); };
     redoButton_.onClick = [this] { stepHistory(false); };
@@ -94,10 +108,11 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 15> components {
+    const std::array<juce::Component*, 19> components {
         &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &statusLabel_, &descriptionLabel_,
         &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_, &smoothButton_,
-        &interpolateButton_, &undoButton_, &redoButton_, &selectionLabel_
+        &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_, &redoButton_,
+        &selectionLabel_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
@@ -640,8 +655,10 @@ void EcuTunerComponent::updateToolState() {
     const auto editable = !sessionLocked_ && !selection_.empty();
     const auto* entry = draft_.find(toolEntryId());
     const auto isGrid = entry != nullptr && !std::holds_alternative<calibration::ScalarCalibration>(*entry);
-    for (auto* button : { &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_ })
+    for (auto* button : { &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
+                          &setButton_, &addButton_, &scaleButton_ })
         button->setEnabled(editable);
+    amountField_.setReadOnly(sessionLocked_);
     smoothButton_.setEnabled(editable && isGrid);
     interpolateButton_.setEnabled(editable && isGrid && selection_.size() > 1);
     undoButton_.setEnabled(!sessionLocked_ && !undo_.empty());
@@ -683,6 +700,20 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
     }
     selectionCursor_ = index;
     updateToolState();
+}
+
+void EcuTunerComponent::applyAmount(calibration::CellOperation operation) {
+    if (sessionLocked_ || selection_.empty()) return;
+    commitPending();
+    double amount = 0.0;
+    if (!parseFinite(amountField_.getText().replaceCharacter(',', '.'), amount)) {
+        statusLabel_.setText("Type a number in the field beside Set first.", juce::dontSendNotification);
+        return;
+    }
+    // Set and Add are typed as the cells read (the fuel's own AFR); a
+    // percentage is a percentage.
+    if (operation != calibration::CellOperation::scalePercent) amount /= displayScaleOf(toolEntryId());
+    applyTool(operation, amount);
 }
 
 juce::String EcuTunerComponent::cellText(std::size_t index) const {
@@ -1053,17 +1084,30 @@ void EcuTunerComponent::resized() {
     refreshButton_.setBounds(top.removeFromLeft(105));
     descriptionLabel_.setBounds(12, 50, getWidth() - 24, 22);
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
+    // The tool row fits the window's narrowest content (680 px) exactly;
+    // the selection's line goes beside the status when it has no room left.
     auto tools = juce::Rectangle<int>(12, getHeight() - 68, getWidth() - 24, 28);
     for (auto* button : { &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_ }) {
-        button->setBounds(tools.removeFromLeft(button == &stepDownButton_ || button == &stepUpButton_ ? 38 : 56));
+        button->setBounds(tools.removeFromLeft(button == &stepDownButton_ || button == &stepUpButton_ ? 38 : 52));
         tools.removeFromLeft(4);
     }
-    tools.removeFromLeft(8);
-    smoothButton_.setBounds(tools.removeFromLeft(80)); tools.removeFromLeft(4);
-    interpolateButton_.setBounds(tools.removeFromLeft(108)); tools.removeFromLeft(12);
-    undoButton_.setBounds(tools.removeFromLeft(64)); tools.removeFromLeft(4);
-    redoButton_.setBounds(tools.removeFromLeft(64)); tools.removeFromLeft(12);
-    selectionLabel_.setBounds(tools);
+    tools.removeFromLeft(4);
+    smoothButton_.setBounds(tools.removeFromLeft(68)); tools.removeFromLeft(4);
+    interpolateButton_.setBounds(tools.removeFromLeft(92)); tools.removeFromLeft(10);
+    amountBox_.setBounds(tools.removeFromLeft(64)); tools.removeFromLeft(4);
+    amountField_.setBounds(amountBox_.getLocalBounds());
+    setButton_.setBounds(tools.removeFromLeft(42)); tools.removeFromLeft(4);
+    addButton_.setBounds(tools.removeFromLeft(42)); tools.removeFromLeft(4);
+    scaleButton_.setBounds(tools.removeFromLeft(36)); tools.removeFromLeft(10);
+    undoButton_.setBounds(tools.removeFromLeft(46)); tools.removeFromLeft(4);
+    redoButton_.setBounds(tools.removeFromLeft(46)); tools.removeFromLeft(12);
+    if (tools.getWidth() >= 220) {
+        selectionLabel_.setBounds(tools);
+    } else {
+        auto status = statusLabel_.getBounds();
+        statusLabel_.setBounds(status.removeFromLeft(status.getWidth() / 2));
+        selectionLabel_.setBounds(status);
+    }
 
     if (!cellIds_.empty()) {
         // A group page: one row per setting, its name then its value, between
