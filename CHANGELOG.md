@@ -126,6 +126,12 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **An engine file that names the `direct_injection` part injects on the
+  intake stroke.** The part injected late in compression, so its
+  injectors could deliver only a sixth of the cycle: a turbocharged
+  five-cylinder ran lean and misfired at full load from 4,500 rpm. It now
+  uses the engine designer's window. Designed engines are unchanged.
+
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
   They now take 12 mm2 a litre, as the engine designer sizes it.

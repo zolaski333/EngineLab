@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The direct-injection part's window: late compression, now the intake stroke
+
+- The DSG session's lead (2026-11-06): an Audi I5 copy naming `injection: direct_injection` misfired at 6,100 rpm WOT. `DynoSweepHarness --catalog-root` copy, `--step 500`: fuel flat at 16.3 g/s from 4,500 rpm, lambda 0.84 -> 0.95 / 1.08 / 1.17 / 1.21 (4,500-6,000), torque 341 N.m at 6,000 against the port I5's 435.
+- Cause: the part's window was 570-690 deg (late compression, a stratified timing); 120 of 720 deg caps five 20 g/s injectors at 16.7 g/s. The designer already replaces it by the intake stroke, 420-600 (Zhao, Lai and Harrington 1999), and sizes the flow.
+- Fixed in the part (no catalogue engine names it; every designed engine sets its own angles): lambda 0.81-0.84 to 6,500, torque 503 / 505 / 442 N.m at 2,000 / 3,500 / 6,000 (port 474 / 477 / 435: charge cooling, as the designed K20's +5.6 %). Fuel tops at 24.9 g/s: a 2.5 L at 2.5 bar fills this part's 20 g/s near 6,000 rpm (the real EA855 adds port injection).
+- `EngineLab.EngineDesign` checks the part's window; it fails with the old part (runtime file, same binary). Not measured: the app, a two-stroke.
+
 ## 2026-12-20 — The gas-dynamics test's 0xC0000005 after "passed": not reproduced on main
 
 - `EngineLabGasDynamicsTests` run 30 times on main (2347d73), alone under the lock: 30 exits 0. The gas-dynamics library starts no thread, so nothing outlives `main`.

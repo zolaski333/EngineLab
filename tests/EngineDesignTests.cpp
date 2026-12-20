@@ -791,6 +791,17 @@ void fuelSystemsAreDesigned() {
             && std::abs(direct.config->injection.startAngleDegrees - 420.0) < 1.0e-9
             && std::abs(direct.config->injection.endAngleDegrees - 600.0) < 1.0e-9,
         "a direct-injected petrol four injects on its intake stroke, for a homogeneous charge");
+    // The part a hand-written engine file names (`injection: direct_injection`)
+    // injects on the same intake stroke. Its window was 570-690 deg, late in
+    // compression (a stratified lean-burn timing the zero-dimensional charge
+    // does not hold): 120 deg of 720 capped five 20 g/s injectors at 16.7 g/s,
+    // and an Audi I5 copy ran lambda 0.84 -> 1.21 from 4,500 rpm at full
+    // load, misfiring at 6,100 (journal 2026-12-20).
+    const auto& part = parts().injections.at("direct_injection");
+    require(part.mode == InjectionMode::direct
+            && std::abs(part.startAngleDegrees - 420.0) < 1.0e-9
+            && std::abs(part.endAngleDegrees - 600.0) < 1.0e-9,
+        "the direct-injection part injects on the intake stroke, as the designer does");
 
     spec.fuelSystem = FuelSystem::carburettor;
     const auto carb = designed(spec);
