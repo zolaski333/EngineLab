@@ -102,6 +102,7 @@ set exhaust_afterfire.reaction_efficiency = 95 percent
 set exhaust_afterfire.overrun_minimum_rpm = 3000 rpm
 set exhaust_afterfire.overrun_maximum_throttle = 2 percent
 set solver.gas_substeps = 3
+set solver.exhaust_outlet_refinement_mm = 0.3 m
 set forced_induction.enabled = true
 set forced_induction.type = turbo
 set forced_induction.pressure_ratio = 1.35
@@ -177,6 +178,8 @@ ignition point 1000 rpm, 14 deg
     requireNear(config.exhaustAfterfire.overrunMaximumThrottle, 0.02, 1.0e-12,
                 "overrun afterfire throttle gate should accept percentages");
     require(config.solver.gasSubsteps == 3, "integer property should be assigned exactly");
+    requireNear(config.solver.exhaustOutletRefinementMm, 300.0, 1.0e-9,
+                "the outlet refinement's reach should convert from metres to millimetres");
     require(config.forcedInduction.enabled, "boolean setting should be assigned");
     requireNear(config.cylinders[1].ignitionOffsetDegrees, -2.0, 1.0e-12,
                 "single-cylinder selector should address IDs, not indices");

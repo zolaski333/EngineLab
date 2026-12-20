@@ -22,6 +22,13 @@ struct ExhaustNetworkDiscretisation final {
      * times finer than the target. 1 cuts every duct to the target. */
     double taperedDuctRefinement { 1.0 };
     double taperAreaRatio { 1.25 };
+    /** Opt-in (an engine's `solver.exhaust_outlet_refinement_mm`): each
+     *  outlet walks upstream, duct by duct, until a junction or this reach,
+     *  and those ducts are cut to the network's own CFL length, so the time
+     *  step is unchanged and only the cell count grows. A coarse cell there
+     *  lets the ambient's oxygen reach the valve at idle (journal
+     *  2026-11-02). Zero, the default, leaves the mesh untouched. */
+    double outletRefinementReachM { 0.0 };
 
     [[nodiscard]] bool valid() const noexcept;
 };
@@ -290,6 +297,11 @@ public:
     [[nodiscard]] bool makeRestriction(std::size_t interfaceIndex) noexcept;
 
 private:
+    /** ExhaustNetworkDiscretisation::outletRefinementReachM, applied once
+     *  the cell counts and outlets are known. */
+    static void refineOutletEnds(ExhaustNetworkLayout& layout,
+                                 const ExhaustNetworkDiscretisation& discretisation);
+
     ExhaustNetworkDiscretisation discretisation_ {};
     std::vector<CompiledExhaustDuct> ducts_;
     std::vector<CompiledExhaustJunction> junctions_;

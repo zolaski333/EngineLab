@@ -371,8 +371,8 @@ public:
     [[nodiscard]] const ExhaustGraph& exhaustGraph() const noexcept { return exhaust_; }
     /**
      * Resize or remesh the exhaust of the running engine without restarting
-     * it: the exhaust of `edited` (its `exhaust` and `exhaustPaths`; nothing
-     * else is read) replaces the running one at the next 240 Hz boundary, and
+     * it: the exhaust of `edited` (its `exhaust`, `exhaustPaths`, `exhaustValve`
+     * and `solver.exhaustOutletRefinementMm`; nothing else is read) replaces the running one at the next 240 Hz boundary, and
      * the new gas network takes over the gas and wall state of the old one.
      * `targetCellLengthM` remeshes it; absent keeps the current mesh.
      *

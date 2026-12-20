@@ -61,6 +61,22 @@ constexpr std::size_t maximumComponents = 256;
     }
 }
 
+/** The exhaust network's cells at the engine's production mesh, its fine
+ *  outlet mesh (solver.exhaustOutletRefinementMm) included; zero when it does
+ *  not compile. The time step is the CFL length's; the work is the cells'. */
+[[nodiscard]] std::size_t exhaustCellCount(const EngineConfig& config) {
+    try {
+        const auto graph = ExhaustGraph::makeForEngine(config);
+        auto mesh = gasdynamics::realtimeExhaustFeedbackDiscretisation();
+        mesh.targetCellLengthM = EngineSimulator::productionExhaustCellLengthM(config);
+        mesh.outletRefinementReachM = config.solver.exhaustOutletRefinementMm * 0.001;
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(graph, mesh);
+        return layout.valid() ? layout.totalCellCount() : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
 [[nodiscard]] const char* componentTypeName(ExhaustComponentType type) noexcept {
     switch (type) {
     case ExhaustComponentType::pipe: return "Pipe";
@@ -640,14 +656,20 @@ public:
 
         auto pathTools = bounds.removeFromTop(34);
         pathTools.removeFromLeft(290);
-        pathCylinderSelector_.setBounds(pathTools.removeFromLeft(220).reduced(2, 3));
-        pathTools.removeFromLeft(6);
-        destinationPathSelector_.setBounds(pathTools.removeFromLeft(220).reduced(2, 3));
-        pathTools.removeFromLeft(6);
-        moveCylinderButton_.setBounds(pathTools.removeFromLeft(130).reduced(2, 3));
         redoButton_.setBounds(pathTools.removeFromRight(80).reduced(2, 3));
         pathTools.removeFromRight(4);
         undoButton_.setBounds(pathTools.removeFromRight(80).reduced(2, 3));
+        pathTools.removeFromRight(10);
+        fineOutletToggle_.setBounds(pathTools.removeFromRight(150).reduced(2, 3));
+        pathTools.removeFromRight(10);
+        // The two selectors share what is left, 220 px each at most: the
+        // window's 1,100 px minimum leaves them ~160.
+        const auto selectorWidth = std::clamp((pathTools.getWidth() - 6 - 6 - 130) / 2, 100, 220);
+        pathCylinderSelector_.setBounds(pathTools.removeFromLeft(selectorWidth).reduced(2, 3));
+        pathTools.removeFromLeft(6);
+        destinationPathSelector_.setBounds(pathTools.removeFromLeft(selectorWidth).reduced(2, 3));
+        pathTools.removeFromLeft(6);
+        moveCylinderButton_.setBounds(pathTools.removeFromLeft(130).reduced(2, 3));
         bounds.removeFromTop(5);
 
         statusLabel_.setBounds(bounds.removeFromBottom(29));
@@ -814,6 +836,15 @@ private:
         moveCylinderButton_.setTooltip(
             "Moves the cylinder to the chosen path and repairs the roots of the custom DAG.");
         moveCylinderButton_.onClick = [this] { moveCylinderToPath(); };
+        fineOutletToggle_.setButtonText("Fine outlet mesh");
+        fineOutletToggle_.setTooltip(
+            "Off by default. Cuts the last 0.3 m before each outlet into the network's finest cells, so "
+            "outside air no longer leaks back to the valves through one coarse cell at idle (the idle "
+            "control hides that air in the engine speed; a carburettor cannot). Same time step, more "
+            "cells, more work; the sound moves a little. Saved with the engine.");
+        fineOutletToggle_.setComponentID("exhaust-fine-outlet");
+        fineOutletToggle_.setColour(juce::ToggleButton::textColourId, ui::colours::label);
+        fineOutletToggle_.onClick = [this] { setFineOutletMesh(fineOutletToggle_.getToggleState()); };
 
         componentList_.setModel(&componentModel_);
         componentList_.setRowHeight(26);
@@ -938,6 +969,7 @@ private:
         addAndMakeVisible(pathCylinderSelector_);
         addAndMakeVisible(destinationPathSelector_);
         addAndMakeVisible(moveCylinderButton_);
+        addAndMakeVisible(fineOutletToggle_);
         addAndMakeVisible(undoButton_);
         addAndMakeVisible(redoButton_);
         addAndMakeVisible(graphCanvas_);
@@ -1031,8 +1063,21 @@ private:
         connectionList_.updateContent();
         mappingList_.updateContent();
         loadSelectedComponent();
+        fineOutletToggle_.setToggleState(working_.solver.exhaustOutletRefinementMm > 0.0,
+                                         juce::dontSendNotification);
         graphCanvas_.repaint();
         resized();
+    }
+
+    /** The engine's opt-in outlet refinement (SolverConfig), as one undo step. */
+    void setFineOutletMesh(bool on) {
+        const auto wanted = on ? defaultExhaustOutletRefinementMm : 0.0;
+        if ((working_.solver.exhaustOutletRefinementMm > 0.0) == on) return;
+        rememberForUndo();
+        working_.solver.exhaustOutletRefinementMm = wanted;
+        setStatus(on ? juce::String("Fine outlet mesh on (the last 0.3 m before each outlet). "
+                                    "Validate and apply to hear it.")
+                     : juce::String("Fine outlet mesh off. Validate and apply to hear it."), false);
     }
 
     [[nodiscard]] std::optional<std::uint32_t> selectedPathCylinderId() const {
@@ -2206,6 +2251,14 @@ private:
         } else {
             text += " (solver cost unchanged).";
         }
+        // The fine outlet mesh keeps the time step and adds cells.
+        if (working_.solver.exhaustOutletRefinementMm != baseline_.solver.exhaustOutletRefinementMm) {
+            const auto before = exhaustCellCount(baseline_);
+            const auto after = exhaustCellCount(working_);
+            if (before > 0 && after > 0)
+                text += " Exhaust cells " + juce::String(static_cast<int>(before)) + " -> "
+                    + juce::String(static_cast<int>(after)) + " (fine outlet mesh).";
+        }
         return text;
     }
 
@@ -2284,6 +2337,7 @@ private:
     juce::ComboBox pathCylinderSelector_;
     juce::ComboBox destinationPathSelector_;
     juce::TextButton moveCylinderButton_;
+    juce::ToggleButton fineOutletToggle_;
     juce::TextButton undoButton_;
     juce::TextButton redoButton_;
     juce::Label statusLabel_;

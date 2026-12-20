@@ -1007,7 +1007,19 @@ struct SolverConfig final {
     double maximumMechanicalFrequencyHz { 60'000.0 };
     double maximumCrankDegreesPerStep { 2.0 };
     std::uint32_t gasSubsteps { 1 };
+    /** Opt-in, mm: the exhaust ducts within this reach upstream of each
+     *  outlet are cut to the network's own CFL length (its shortest cell),
+     *  so the time step is unchanged and only the cell count grows. A coarse
+     *  cell there lets the outside air's oxygen reach the valve at idle (a
+     *  designed sport 125 traps 1.8 x the charge it delivers; journals
+     *  2026-11-02 and 2026-12-19).
+     *  Zero, the default, leaves the mesh as it was. */
+    double exhaustOutletRefinementMm { 0.0 };
 };
+
+/** The reach the app's "Fine outlet mesh" switch sets, mm: the one measured
+ *  (journal 2026-11-02). */
+inline constexpr double defaultExhaustOutletRefinementMm = 300.0;
 
 struct TransmissionConfig final {
     std::vector<double> gearRatios { 2.97, 2.07, 1.43, 1.00, 0.84, 0.56 };

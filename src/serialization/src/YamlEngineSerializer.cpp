@@ -706,7 +706,11 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "mechanical_frequency_hz" << YAML::Value << config.solver.mechanicalFrequencyHz
         << YAML::Key << "maximum_frequency_hz" << YAML::Value << config.solver.maximumMechanicalFrequencyHz
         << YAML::Key << "maximum_crank_deg_per_step" << YAML::Value << config.solver.maximumCrankDegreesPerStep
-        << YAML::Key << "gas_substeps" << YAML::Value << config.solver.gasSubsteps << YAML::EndMap
+        << YAML::Key << "gas_substeps" << YAML::Value << config.solver.gasSubsteps;
+    // Written only when set, so an engine without it saves as it always did.
+    if (config.solver.exhaustOutletRefinementMm > 0.0)
+        out << YAML::Key << "exhaust_outlet_refinement_mm" << YAML::Value << config.solver.exhaustOutletRefinementMm;
+    out << YAML::EndMap
         << YAML::Key << "banks" << YAML::Value << YAML::BeginSeq;
     for (const auto& bank : config.banks) {
         out << YAML::BeginMap << YAML::Key << "id" << YAML::Value << bank.id
@@ -1551,6 +1555,7 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.solver.maximumMechanicalFrequencyHz = solver["maximum_frequency_hz"].as<double>(config.solver.maximumMechanicalFrequencyHz);
             config.solver.maximumCrankDegreesPerStep = solver["maximum_crank_deg_per_step"].as<double>(config.solver.maximumCrankDegreesPerStep);
             config.solver.gasSubsteps = solver["gas_substeps"].as<std::uint32_t>(config.solver.gasSubsteps);
+            config.solver.exhaustOutletRefinementMm = solver["exhaust_outlet_refinement_mm"].as<double>(config.solver.exhaustOutletRefinementMm);
         }
         if (const auto banks = engine["banks"]) {
             for (const auto& item : banks) {

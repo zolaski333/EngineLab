@@ -717,6 +717,7 @@ bool MainComponent::applyExhaustEdit(const EngineConfig& requested) {
     config_.exhaust = runtime_->engineConfig().exhaust;
     config_.exhaustPaths = runtime_->engineConfig().exhaustPaths;
     config_.exhaustValve = runtime_->engineConfig().exhaustValve;
+    config_.solver.exhaustOutletRefinementMm = runtime_->engineConfig().solver.exhaustOutletRefinementMm;
     // A valve fitted or removed live shows or hides its switch; the mode the
     // runtime holds carries on.
     controls_.setExhaustValveFitted(exhaustValveFitted(config_));
