@@ -72,9 +72,11 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         break;
     }
     case TopMenu::listen: {
-        // Hearing it: the mix and voicing, and the car driving past.
+        // Hearing it: the mix and voicing, the car driving past, and what
+        // shapes the sound.
         add("window.audio", utf8("Audio workshop…"));
         add("window.passBy", utf8("Pass-by…"));
+        add("window.whySound", utf8("Why this sound…"));
         break;
     }
     case TopMenu::more: {

@@ -9,7 +9,10 @@
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/app/TopBar.hpp>
+#include <enginelab/app/TopMenus.hpp>
+#include <enginelab/app/WhySoundWindow.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/diagnostics/SoundExplanation.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -280,6 +283,67 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+// Listen > Why this sound: its menu entry, and its statements laid out one
+// under the other at every width the window allows, none outside the panel,
+// none on another, every estimate marked.
+void checkWhySound(const enginelab::EngineCatalogLoadResult& catalog) {
+    using enginelab::ui::SoundExplanationView;
+    const auto listen = enginelab::ui::menuEntries(enginelab::ui::TopMenu::listen, {});
+    require(std::any_of(listen.begin(), listen.end(), [](const auto& entry) { return entry.id == "window.whySound"; }),
+            "Listen has Why this sound");
+    for (const auto* name : { "LS3", "Big Twin", "13B" }) {
+        const auto engine = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [name](const auto& entry) { return entry.config.name.find(name) != std::string::npos; });
+        require(engine != catalog.entries.end(), std::string("catalog has the ") + name);
+        auto state = std::make_unique<enginelab::EngineState>();
+        state->runningState = enginelab::RunningState::running;
+        state->rpm = 3'000.0;
+        state->exhaustTemperatureC = 700.0;
+        state->throttle = 0.4;
+        const auto sections = enginelab::explainSound(enginelab::analyseSoundGeometry(engine->config), *state);
+        std::size_t lines = 0, estimates = 0;
+        for (const auto& section : sections) {
+            lines += section.lines.size();
+            for (const auto& line : section.lines) estimates += line.estimate ? 1U : 0U;
+        }
+        SoundExplanationView view;
+        view.setSize(720, 100);
+        view.setSections(sections);
+        auto previousHeight = 0;
+        // 404 is the window's 420 px floor less a scroll bar; 1,200 a wide one.
+        for (const auto width : { 1'200, 720, 560, 404 }) {
+            const auto rows = view.layoutFor(width);
+            require(rows.size() == 1 + sections.size() + lines, "an intro, a heading a section, a row a statement");
+            std::size_t marked = 0;
+            for (std::size_t index = 0; index < rows.size(); ++index) {
+                const auto& row = rows[index];
+                const auto where = std::string(name) + " at " + std::to_string(width) + " px, row " + std::to_string(index);
+                require(row.bounds.getX() >= SoundExplanationView::margin
+                            && row.bounds.getRight() <= width - SoundExplanationView::margin,
+                        where + " stays inside the margins");
+                require(row.bounds.getHeight() >= 12, where + " has at least one line of text");
+                if (row.kind == SoundExplanationView::Row::Kind::line)
+                    require(row.bounds.getX() >= SoundExplanationView::margin + SoundExplanationView::markerWidth,
+                            where + " leaves the estimate marker its margin");
+                if (index > 0) require(row.bounds.getY() >= rows[index - 1].bounds.getBottom(),
+                                       where + " starts below the row before");
+                marked += row.estimate ? 1U : 0U;
+            }
+            require(marked == estimates, "every estimate is marked");
+            require(view.preferredHeight(width) == rows.back().bounds.getBottom() + SoundExplanationView::margin,
+                    "the panel is as tall as its rows");
+            require(view.preferredHeight(width) >= previousHeight, "a narrower panel wraps taller, never shorter");
+            previousHeight = view.preferredHeight(width);
+        }
+        view.setSize(560, view.preferredHeight(560));
+        const auto laidOut = view.rows();
+        view.setSections(sections);
+        require(view.rows().size() == laidOut.size() && view.getHeight() == view.preferredHeight(560),
+                "the same statements again change nothing");
+        if (std::string(name) == "LS3") snapshot(view, "why-this-sound-560.png");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -296,7 +360,8 @@ int main() {
     checkTopBar();
     checkTelemetry(catalog);
     checkReadouts(catalog);
-    std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
+    checkWhySound(catalog);
+    std::cout << "App layout: theme, key map, top bar, telemetry, readouts and why-this-sound PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     return 0;
 }

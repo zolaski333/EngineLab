@@ -9,6 +9,7 @@
 #include <enginelab/app/FuelWindow.hpp>
 #include <enginelab/app/PassByWindow.hpp>
 #include <enginelab/app/WavRecorder.hpp>
+#include <enginelab/app/WhySoundWindow.hpp>
 #include <enginelab/app/EngineViewport.hpp>
 #include <enginelab/app/EngineDesignerWindow.hpp>
 #include <enginelab/app/ExhaustDesignerWindow.hpp>
@@ -343,6 +344,7 @@ private:
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;
     std::unique_ptr<PassByWindow> passByWindow_;
+    std::unique_ptr<WhySoundWindow> whySoundWindow_;
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

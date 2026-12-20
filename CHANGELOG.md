@@ -92,6 +92,15 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **Why this sound (Listen menu).** A read-only window says, for the
+  running engine, what shapes its sound: the firing order and intervals
+  (even or not, and how often the pattern repeats), which cylinders meet in
+  each exhaust collector and how far apart their pulses arrive, the lengths
+  from port to collector and to the outlet, the mufflers, X- and H-pipes,
+  turbos and intake, and the live speed, load, limiter, fuel cut and
+  afterfire. Everything comes from the engine's geometry and the published
+  telemetry; pipe resonances and muffler losses are textbook estimates and
+  say so. Metric units only. Physics and sound unchanged.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow
