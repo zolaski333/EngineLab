@@ -69,6 +69,12 @@ EcuTunerComponent::EcuTunerComponent(
     loadButton_.onClick = [this] { chooseCalibrationToLoad(); };
     saveButton_.onClick = [this] { chooseCalibrationToSave(); };
     refreshButton_.onClick = [this] { reloadFromSnapshot(); };
+    csvButton_.onClick = [this] { showCsvMenu(); };
+    csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
+                          "and values).");
+    showWarning = [this](const juce::String& title, const juce::String& message) {
+        ui::showMessage(this, juce::MessageBoxIconType::WarningIcon, title, message);
+    };
     vtecButton_.onClick = [this] { pressVtecButton(); };
     antiLagButton_.onClick = [this] { pressAntiLagButton(); };
     antiLagButton_.setTooltip("Anti-lag: with your foot off, the throttle held open, a late spark and a share of the "
@@ -108,11 +114,11 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 19> components {
-        &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &statusLabel_, &descriptionLabel_,
-        &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_, &smoothButton_,
-        &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_, &redoButton_,
-        &selectionLabel_
+    const std::array<juce::Component*, 20> components {
+        &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
+        &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
+        &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
+        &redoButton_, &selectionLabel_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
@@ -763,6 +769,18 @@ void EcuTunerComponent::refreshValues() {
     }
     const auto& metadata = calibration::metadataOf(*entry);
     const auto scale = displayScaleOf(id);
+    // The axes' breakpoints may have moved (a CSV, an axis edit).
+    const auto relabel = [](std::vector<std::unique_ptr<juce::Label>>& labels, const std::vector<double>& breakpoints,
+                            int precision) {
+        for (std::size_t index = 0; index < labels.size() && index < breakpoints.size(); ++index)
+            labels[index]->setText(number(breakpoints[index], precision), juce::dontSendNotification);
+    };
+    if (const auto* curve = std::get_if<calibration::CalibrationCurve1D>(entry)) {
+        relabel(xLabels_, curve->axis.breakpoints, 0);
+    } else if (const auto* table = std::get_if<calibration::CalibrationTable2D>(entry)) {
+        relabel(xLabels_, table->xAxis.breakpoints, 0);
+        relabel(yLabels_, table->yAxis.breakpoints, 2);
+    }
     const auto [low, high] = std::minmax_element(values.begin(), values.end());
     for (std::size_t index = 0; index < values.size(); ++index) {
         const auto text = number(values[index] * scale, metadata.displayPrecision);
@@ -1038,6 +1056,81 @@ void EcuTunerComponent::chooseCalibrationToSave() {
     });
 }
 
+juce::String EcuTunerComponent::exportCsv() const {
+    if (!cellIds_.empty()) return {};
+    const auto id = selectedCalibrationId().toStdString();
+    const auto* entry = draft_.find(id);
+    return entry != nullptr ? utf8(calibration::entryToCsv(*entry, displayScaleOf(id))) : juce::String {};
+}
+
+bool EcuTunerComponent::importCsv(const juce::String& csv) {
+    if (sessionLocked_ || !cellIds_.empty()) return false;
+    commitPending();
+    const auto id = selectedCalibrationId().toStdString();
+    const auto* current = draft_.find(id);
+    if (current == nullptr) return false;
+    auto edited = *current;
+    std::string error;
+    if (!calibration::entryFromCsv(edited, csv.toStdString(), displayScaleOf(id), error)) {
+        if (showWarning) showWarning("CSV not read", utf8(error));
+        return false;
+    }
+    const auto previous = *current;
+    if (!publishEdit(std::move(edited), previous)) return false;
+    refreshValues();
+    statusLabel_.setText("Revision " + juce::String(baseRevision_) + utf8("  ·  CSV read into ") + utf8(id),
+                         juce::dontSendNotification);
+    return true;
+}
+
+void EcuTunerComponent::showCsvMenu() {
+    juce::PopupMenu menu;
+    const auto table = cellIds_.empty() && !exportCsv().isEmpty();
+    menu.addItem(1, "Export this map as CSV...", table);
+    menu.addItem(2, "Import a CSV into this map...", table && !sessionLocked_);
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&csvButton_), [safe](int choice) {
+        if (!safe) return;
+        if (choice == 1) safe->chooseCsvToExport();
+        if (choice == 2) safe->chooseCsvToImport();
+    });
+}
+
+void EcuTunerComponent::chooseCsvToExport() {
+    const auto csv = exportCsv();
+    if (csv.isEmpty()) return;
+    fileChooser_ = std::make_unique<juce::FileChooser>("Export the map as CSV",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+            .getChildFile(selectedCalibrationId() + ".csv"), "*.csv");
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode
+        | juce::FileBrowserComponent::warnAboutOverwriting, [safe, csv](const juce::FileChooser& chooser) {
+        if (!safe) return;
+        auto file = chooser.getResult();
+        if (file != juce::File {}) {
+            if (!file.hasFileExtension("csv")) file = file.withFileExtension("csv");
+            if (!file.replaceWithText(csv) && safe->showWarning)
+                safe->showWarning("CSV export failed", "The file could not be written.");
+        }
+        safe->fileChooser_.reset();
+    });
+}
+
+void EcuTunerComponent::chooseCsvToImport() {
+    if (sessionLocked_) return;
+    fileChooser_ = std::make_unique<juce::FileChooser>("Import a CSV into the map", juce::File {}, "*.csv;*.txt");
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    fileChooser_->launchAsync(juce::FileBrowserComponent::openMode
+        | juce::FileBrowserComponent::canSelectFiles, [safe](const juce::FileChooser& chooser) {
+        if (!safe) return;
+        const auto file = chooser.getResult();
+        if (file.existsAsFile() && file.getSize() <= 2 * 1024 * 1024) safe->importCsv(file.loadFileAsString());
+        else if (file != juce::File {} && safe->showWarning)
+            safe->showWarning("CSV import failed", "File missing or larger than 2 MiB.");
+        safe->fileChooser_.reset();
+    });
+}
+
 void EcuTunerComponent::timerCallback() {
     if (sessionLocked_) return;
     const auto reload = hotReloader_->poll();
@@ -1076,12 +1169,13 @@ void EcuTunerComponent::resized() {
         antiLagButton_.setBounds(top.removeFromRight(124));
         top.removeFromRight(8);
     }
-    // The buttons after the selector take 329 px.
-    mapSelector_.setBounds(top.removeFromLeft(std::clamp(top.getWidth() - 329, 150, 330)));
+    // The buttons after the selector take 314 px.
+    mapSelector_.setBounds(top.removeFromLeft(std::clamp(top.getWidth() - 314, 150, 330)));
     top.removeFromLeft(8);
-    loadButton_.setBounds(top.removeFromLeft(92)); top.removeFromLeft(6);
-    saveButton_.setBounds(top.removeFromLeft(112)); top.removeFromLeft(6);
-    refreshButton_.setBounds(top.removeFromLeft(105));
+    loadButton_.setBounds(top.removeFromLeft(76)); top.removeFromLeft(6);
+    saveButton_.setBounds(top.removeFromLeft(76)); top.removeFromLeft(6);
+    refreshButton_.setBounds(top.removeFromLeft(84)); top.removeFromLeft(6);
+    csvButton_.setBounds(top.removeFromLeft(58));
     descriptionLabel_.setBounds(12, 50, getWidth() - 24, 22);
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
     // The tool row fits the window's narrowest content (680 px) exactly;

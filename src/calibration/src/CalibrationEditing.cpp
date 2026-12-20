@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <functional>
 #include <system_error>
 #include <limits>
 #include <type_traits>
@@ -86,6 +87,64 @@ bool applyToGrid(const CalibrationMetadata& metadata, const Grid& grid,
     }
     for (const auto index : cells) values[index] = clampToLimits(metadata, values[index]);
     return values != before;
+}
+
+/** Text cut into rows of cells: by tabs, semicolons or commas (the first
+ *  found in that order, for the whole text), blank lines skipped, each cell
+ *  trimmed of spaces and quotes. */
+struct TextTable final {
+    std::vector<std::vector<std::string>> rows;
+    /** Tabs or semicolons: a decimal comma reads as a point. */
+    bool decimalComma { false };
+};
+
+[[nodiscard]] TextTable splitText(std::string_view text) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+    const auto separator = text.find('\t') != std::string_view::npos ? '\t'
+        : text.find(';') != std::string_view::npos ? ';' : ',';
+    const auto trim = [](std::string_view value) {
+        while (!value.empty() && (value.front() == ' ' || value.front() == '"' || value.front() == '\''))
+            value.remove_prefix(1);
+        while (!value.empty() && (value.back() == ' ' || value.back() == '"' || value.back() == '\''
+                                  || value.back() == '\r'))
+            value.remove_suffix(1);
+        return value;
+    };
+    TextTable table;
+    table.decimalComma = separator != ',';
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        auto end = text.find('\n', start);
+        if (end == std::string_view::npos) end = text.size();
+        const auto line = trim(text.substr(start, end - start));
+        start = end + 1;
+        if (line.empty()) continue;
+        std::vector<std::string> cells;
+        std::size_t cellStart = 0;
+        while (cellStart <= line.size()) {
+            auto cellEnd = line.find(separator, cellStart);
+            if (cellEnd == std::string_view::npos) cellEnd = line.size();
+            cells.emplace_back(trim(line.substr(cellStart, cellEnd - cellStart)));
+            cellStart = cellEnd + 1;
+        }
+        table.rows.push_back(std::move(cells));
+    }
+    return table;
+}
+
+[[nodiscard]] bool parseNumber(std::string cell, bool decimalComma, double& value) {
+    if (decimalComma) std::replace(cell.begin(), cell.end(), ',', '.');
+    if (!cell.empty() && cell.front() == '+') cell.erase(cell.begin());
+    if (cell.empty()) return false;
+    const auto [parsedEnd, error] = std::from_chars(cell.data(), cell.data() + cell.size(), value);
+    return error == std::errc {} && parsedEnd == cell.data() + cell.size() && std::isfinite(value);
+}
+
+/** The shortest text that reads back as the same double. */
+[[nodiscard]] std::string shortest(double value) {
+    std::array<char, 64> buffer {};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    return error == std::errc {} ? std::string(buffer.data(), end) : std::string("0");
 }
 
 } // namespace
@@ -192,43 +251,17 @@ std::string cellBlockToText(const CellBlock& block, int precision) {
 }
 
 CellBlock cellBlockFromText(std::string_view text) {
-    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
-    const auto separator = text.find('\t') != std::string_view::npos ? '\t'
-        : text.find(';') != std::string_view::npos ? ';' : ',';
-    const auto decimalComma = separator != ',';
-    const auto trim = [](std::string_view value) {
-        while (!value.empty() && (value.front() == ' ' || value.front() == '"' || value.front() == '\''))
-            value.remove_prefix(1);
-        while (!value.empty() && (value.back() == ' ' || value.back() == '"' || value.back() == '\''
-                                  || value.back() == '\r'))
-            value.remove_suffix(1);
-        return value;
-    };
+    const auto table = splitText(text);
     CellBlock block;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        auto end = text.find('\n', start);
-        if (end == std::string_view::npos) end = text.size();
-        const auto line = trim(text.substr(start, end - start));
-        start = end + 1;
-        if (line.empty()) continue;
+    for (const auto& cells : table.rows) {
         std::vector<double> row;
-        std::size_t cellStart = 0;
-        while (cellStart <= line.size()) {
-            auto cellEnd = line.find(separator, cellStart);
-            if (cellEnd == std::string_view::npos) cellEnd = line.size();
-            std::string cell(trim(line.substr(cellStart, cellEnd - cellStart)));
-            cellStart = cellEnd + 1;
-            if (decimalComma) std::replace(cell.begin(), cell.end(), ',', '.');
+        for (const auto& cell : cells) {
             if (cell.empty()) {
                 row.push_back(std::numeric_limits<double>::quiet_NaN());
                 continue;
             }
-            if (cell.front() == '+') cell.erase(cell.begin());
             double value = 0.0;
-            const auto [parsedEnd, error] = std::from_chars(cell.data(), cell.data() + cell.size(), value);
-            if (error != std::errc {} || parsedEnd != cell.data() + cell.size() || !std::isfinite(value))
-                return {};
+            if (!parseNumber(cell, table.decimalComma, value)) return {};
             row.push_back(value);
         }
         // Trailing empty cells (a spreadsheet's ragged export) are dropped;
@@ -264,6 +297,118 @@ bool pasteCells(CalibrationEntry& entry, std::size_t topLeft, const CellBlock& b
     for (std::size_t index = 0; index < cells.size(); ++index)
         changed = applyCellOperation(entry, { cells[index] }, CellOperation::set, pasted[index]) || changed;
     return changed;
+}
+
+std::string entryToCsv(const CalibrationEntry& entry, double valueScale) {
+    std::string csv;
+    const auto row = [&csv](const std::string& head, const auto& numbers, double scale) {
+        csv += head;
+        for (const auto value : numbers) {
+            csv += ',';
+            csv += shortest(value * scale);
+        }
+        csv += '\n';
+    };
+    if (const auto* curve = std::get_if<CalibrationCurve1D>(&entry)) {
+        row(curve->axis.metadata.id.empty() ? std::string("axis") : curve->axis.metadata.id,
+            curve->axis.breakpoints, 1.0);
+        row(curve->metadata.id, curve->values, valueScale);
+    } else if (const auto* table = std::get_if<CalibrationTable2D>(&entry)) {
+        row(table->metadata.id, table->xAxis.breakpoints, 1.0);
+        const auto columns = table->xAxis.breakpoints.size();
+        for (std::size_t y = 0; y < table->yAxis.breakpoints.size(); ++y) {
+            const auto first = table->values.begin() + static_cast<std::ptrdiff_t>(std::min(y * columns, table->values.size()));
+            const auto last = table->values.begin()
+                + static_cast<std::ptrdiff_t>(std::min((y + 1) * columns, table->values.size()));
+            row(shortest(table->yAxis.breakpoints[y]), std::vector<double>(first, last), valueScale);
+        }
+    }
+    return csv;
+}
+
+bool entryFromCsv(CalibrationEntry& entry, std::string_view csv, double valueScale, std::string& error) {
+    if (!(valueScale > 0.0) || !std::isfinite(valueScale)) valueScale = 1.0;
+    if (std::holds_alternative<ScalarCalibration>(entry)) {
+        error = "A single value has no CSV form: type it.";
+        return false;
+    }
+    const auto text = splitText(csv);
+    auto rows = text.rows;
+    // A spreadsheet pads short rows with empty cells: drop trailing ones.
+    for (auto& cells : rows)
+        while (cells.size() > 1 && cells.back().empty()) cells.pop_back();
+    const auto shape = gridShapeOf(entry);
+    const auto curve = std::holds_alternative<CalibrationCurve1D>(entry);
+    const auto expectedRows = curve ? std::size_t { 2 } : shape.rows + 1;
+    const auto describe = [&] {
+        return curve ? "a curve's CSV is 2 rows (its breakpoints, then its values) of "
+                + std::to_string(shape.columns + 1) + " cells"
+            : "this table's CSV is " + std::to_string(expectedRows) + " rows of " + std::to_string(shape.columns + 1)
+                + " cells: the X breakpoints, then one row a Y breakpoint and its values";
+    };
+    if (rows.size() != expectedRows) {
+        error = "The file has " + std::to_string(rows.size()) + " rows; " + describe() + ".";
+        return false;
+    }
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        if (rows[row].size() != shape.columns + 1) {
+            error = "Row " + std::to_string(row + 1) + " has " + std::to_string(rows[row].size()) + " cells; "
+                + describe() + ".";
+            return false;
+        }
+    }
+    const auto number = [&](std::size_t row, std::size_t column, double& value) {
+        if (parseNumber(rows[row][column], text.decimalComma, value)) return true;
+        error = "Row " + std::to_string(row + 1) + ", cell " + std::to_string(column + 1) + " (\""
+            + rows[row][column] + "\") is not a number.";
+        return false;
+    };
+    std::vector<double> xBreakpoints(shape.columns);
+    std::vector<double> yBreakpoints;
+    std::vector<double> values;
+    for (std::size_t column = 0; column < shape.columns; ++column)
+        if (!number(0, column + 1, xBreakpoints[column])) return false;
+    for (std::size_t row = 1; row < rows.size(); ++row) {
+        if (!curve) {
+            double breakpoint = 0.0;
+            if (!number(row, 0, breakpoint)) return false;
+            yBreakpoints.push_back(breakpoint);
+        }
+        for (std::size_t column = 0; column < shape.columns; ++column) {
+            double value = 0.0;
+            if (!number(row, column + 1, value)) return false;
+            values.push_back(value / valueScale);
+        }
+    }
+    const auto increasing = [](const std::vector<double>& axis) {
+        return std::adjacent_find(axis.begin(), axis.end(), std::greater_equal<>()) == axis.end();
+    };
+    if (!increasing(xBreakpoints) || !increasing(yBreakpoints)) {
+        error = std::string("The ") + (increasing(xBreakpoints) ? "Y" : "X")
+            + " breakpoints must rise strictly from one to the next.";
+        return false;
+    }
+    const auto& metadata = metadataOf(entry);
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        const auto value = values[index];
+        const auto low = metadata.hardLimits.minimum.value_or(-std::numeric_limits<double>::infinity());
+        const auto high = metadata.hardLimits.maximum.value_or(std::numeric_limits<double>::infinity());
+        if (value >= low && value <= high) continue;
+        error = "Row " + std::to_string(index / shape.columns + 2) + ", cell "
+            + std::to_string(index % shape.columns + 2) + ": " + shortest(value * valueScale)
+            + " is outside the map's limits (" + shortest(low * valueScale) + " to " + shortest(high * valueScale) + ").";
+        return false;
+    }
+    if (auto* curveEntry = std::get_if<CalibrationCurve1D>(&entry)) {
+        curveEntry->axis.breakpoints = std::move(xBreakpoints);
+        curveEntry->values = std::move(values);
+    } else if (auto* table = std::get_if<CalibrationTable2D>(&entry)) {
+        table->xAxis.breakpoints = std::move(xBreakpoints);
+        table->yAxis.breakpoints = std::move(yBreakpoints);
+        table->values = std::move(values);
+    }
+    error.clear();
+    return true;
 }
 
 } // namespace enginelab::calibration

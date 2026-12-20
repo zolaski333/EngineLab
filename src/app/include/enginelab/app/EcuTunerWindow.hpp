@@ -90,6 +90,14 @@ public:
     std::function<juce::String()> readClipboard;
     /** The number the Set, Add and % tools apply (tests type in it). */
     [[nodiscard]] juce::TextEditor& amountField() noexcept { return amountField_; }
+    /** Shows a warning (a dialog in the app; a test keeps the text). */
+    std::function<void(const juce::String& title, const juce::String& message)> showWarning;
+    /** The page's table or curve as CSV (entryToCsv, the values as shown);
+     *  empty on a page of single values. */
+    [[nodiscard]] juce::String exportCsv() const;
+    /** Reads CSV into the page's table or curve, breakpoints and values,
+     *  published live as one edit; a refusal is shown and changes nothing. */
+    bool importCsv(const juce::String& csv);
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -135,6 +143,9 @@ private:
     void updateAntiLagButton();
     void chooseCalibrationToLoad();
     void chooseCalibrationToSave();
+    void showCsvMenu();
+    void chooseCsvToImport();
+    void chooseCsvToExport();
     void showIssues(const calibration::PublishResult&, const juce::String& title);
     [[nodiscard]] juce::String selectedCalibrationId() const;
     [[nodiscard]] const Page* selectedPage() const;
@@ -189,6 +200,7 @@ private:
     juce::TextButton loadButton_ { "Load" };
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton refreshButton_ { "Reload" };
+    juce::TextButton csvButton_ { "CSV" };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };
     bool vtecFittable_ { false };

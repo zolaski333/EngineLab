@@ -80,4 +80,26 @@ struct CellBlock final {
  *  limits. Returns whether any value changed. */
 bool pasteCells(CalibrationEntry& entry, std::size_t topLeft, const CellBlock& block);
 
+/**
+ * A table or curve as CSV, as a spreadsheet opens it. A table: a first row of
+ * the entry's id then the X breakpoints, then one row a Y breakpoint, the Y
+ * breakpoint first, then its values. A curve: a first row of the axis's id
+ * then its breakpoints, a second row of the entry's id then its values.
+ * Breakpoints as stored; values times `valueScale` (the tuner's display
+ * scale: a methanol AFR map is written in methanol AFR). Numbers in their
+ * shortest exact form, a point for decimals. Empty for a scalar.
+ */
+[[nodiscard]] std::string entryToCsv(const CalibrationEntry& entry, double valueScale = 1.0);
+
+/**
+ * Reads CSV laid out as entryToCsv writes it (commas; or semicolons or tabs,
+ * with decimal commas) into `entry`: its breakpoints and values, values
+ * divided by `valueScale`. The first cell (an id) is not checked, so one
+ * map's CSV can go into another of the same size. Refused, `entry`
+ * untouched and `error` saying why, when the size differs from the entry's,
+ * a cell is not a number, an axis is not strictly increasing or a value is
+ * outside the entry's hard limits.
+ */
+bool entryFromCsv(CalibrationEntry& entry, std::string_view csv, double valueScale, std::string& error);
+
 } // namespace enginelab::calibration

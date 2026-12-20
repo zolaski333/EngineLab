@@ -5,6 +5,7 @@
 // ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each screen checked.
 
 #include <enginelab/app/EcuTunerWindow.hpp>
+#include <enginelab/calibration/CalibrationEditing.hpp>
 #include <enginelab/calibration/CalibrationStore.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
@@ -65,6 +66,7 @@ struct Bench final {
     std::shared_ptr<calibration::CalibrationStore> store = std::make_shared<calibration::CalibrationStore>();
     std::unique_ptr<enginelab::EcuTunerComponent> tuner;
     juce::String clipboard;
+    juce::String warning;
 
     explicit Bench(const enginelab::EngineConfig& config) {
         require(store->publish(calibration::makeDefaultEcuCalibration(config), { 0, "engine-default" }).published,
@@ -73,6 +75,9 @@ struct Bench final {
         tuner->setSize(980, 620);
         tuner->writeClipboard = [this](const juce::String& text) { clipboard = text; };
         tuner->readClipboard = [this] { return clipboard; };
+        tuner->showWarning = [this](const juce::String& title, const juce::String& message) {
+            warning = title + ": " + message;
+        };
         tuner->showPage(std::string(calibration::keys::targetAirFuelRatio));
         require(tuner->shownPageId() == juce::String(std::string(calibration::keys::targetAirFuelRatio)),
                 "the tuner shows the AFR table");
@@ -232,6 +237,48 @@ void checkSetTo(const enginelab::EngineConfig& config) {
     snapshot(tuner, "ecu-tuner-set-to.png");
 }
 
+void checkCsv(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto csv = tuner.exportCsv();
+    require(csv.toStdString() == calibration::entryToCsv(original), "the CSV is the shown map's");
+    const auto lines = juce::StringArray::fromLines(csv.trimEnd());
+    require(static_cast<std::size_t>(lines.size()) == original.yAxis.breakpoints.size() + 1
+                && lines[0].startsWith(juce::String(std::string(calibration::keys::targetAirFuelRatio)) + ","),
+            "one row of X breakpoints under the map's id, one row a load");
+
+    // A spreadsheet's edit read back: a moved breakpoint and a new value.
+    auto edited = original;
+    edited.xAxis.breakpoints[1] = (edited.xAxis.breakpoints[0] + edited.xAxis.breakpoints[1]) / 2.0;
+    edited.values[0] = 12.34;
+    require(tuner.importCsv(calibration::entryToCsv(edited)), "a CSV of the map's size is read");
+    const auto read = afrTable(*bench.store);
+    require(read.values == edited.values && read.xAxis.breakpoints == edited.xAxis.breakpoints,
+            "its breakpoints and values are live in the store");
+    require(tuner.cellText(0) == "12.34", "the cells show them");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).values == original.values
+                && afrTable(*bench.store).xAxis.breakpoints == original.xAxis.breakpoints,
+            "one undo takes the whole CSV back");
+
+    const auto before = afrTable(*bench.store).values;
+    require(!tuner.importCsv("fuel.target_afr,1000,2000\n0.5,13,13\n") && bench.warning.contains("rows")
+                && afrTable(*bench.store).values == before,
+            "a CSV of another size is refused, says why and changes nothing: " + bench.warning.toStdString());
+
+    // Methanol: written and read in methanol AFR.
+    constexpr double methanol = 6.47;
+    const auto scale = methanol / calibration::ecuLimits::petrolStoichiometricAirFuelRatio;
+    tuner.setFuel("Methanol M100", methanol, false);
+    require(tuner.exportCsv().toStdString() == calibration::entryToCsv(original, scale), "a methanol map's CSV reads in methanol AFR");
+    require(tuner.importCsv(tuner.exportCsv()), "and reads back");
+    const auto roundTrip = afrTable(*bench.store);
+    for (std::size_t index = 0; index < roundTrip.values.size(); ++index)
+        require(near(roundTrip.values[index], original.values[index], 1.0e-9), "through the same scale");
+    tuner.setSessionLocked(true);
+    require(!tuner.importCsv(calibration::entryToCsv(edited)), "a locked tuner reads no CSV");
+}
+
 } // namespace
 
 int main() {
@@ -242,6 +289,7 @@ int main() {
     require(ls3 != catalog.entries.end(), "the catalogue has the LS3");
     checkKeyboardAndClipboard(ls3->config);
     checkSetTo(ls3->config);
+    checkCsv(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

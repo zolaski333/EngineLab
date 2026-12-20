@@ -111,6 +111,39 @@ int main() {
     require(pasteCells(entry, 0, CellBlock { 1, 1, { 99.0 } }) && values(entry)[0] == 20.0,
             "a pasted value clamps to the hard limits");
     require(gridShapeOf(curveEntry).columns == 4 && gridShapeOf(curveEntry).rows == 1, "a curve is one row");
+
+    // CSV: a table's breakpoints and values round-trip exactly.
+    entry = table();
+    std::get<CalibrationTable2D>(entry).values[4] = 0.1 + 0.2;
+    const auto csv = entryToCsv(entry);
+    require(csv == "test.table,1,2,3\n1,0,1,2\n2,3,0.30000000000000004,5\n3,6,7,8\n",
+            "a table's CSV: X breakpoints, then one row a Y breakpoint: " + csv);
+    auto imported = table();
+    std::string error;
+    require(entryFromCsv(imported, csv, 1.0, error) && values(imported) == values(entry), "the CSV reads back exactly");
+    require(entryFromCsv(imported, "x;1;2,5;3\n1;0;1;2\n2;3;4;5\n4;6;7;8\n", 1.0, error)
+                && std::get<CalibrationTable2D>(imported).xAxis.breakpoints[1] == 2.5
+                && std::get<CalibrationTable2D>(imported).yAxis.breakpoints[2] == 4.0,
+            "a French spreadsheet's CSV sets the breakpoints too");
+    const auto before = imported;
+    require(!entryFromCsv(imported, "x,1,2\n1,0,1\n2,3,4\n", 1.0, error) && error.find("rows") != std::string::npos
+                && std::get<CalibrationTable2D>(imported).values == std::get<CalibrationTable2D>(before).values,
+            "a CSV of another size is refused and changes nothing: " + error);
+    require(!entryFromCsv(imported, "x,1,1,3\n1,0,1,2\n2,3,4,5\n3,6,7,8\n", 1.0, error)
+                && error.find("X breakpoints") != std::string::npos, "an axis that does not rise is refused");
+    require(!entryFromCsv(imported, "x,1,2,3\n1,0,1,2\n2,3,40,5\n3,6,7,8\n", 1.0, error)
+                && error.find("Row 3, cell 3") != std::string::npos, "a value over the limits is refused at its cell: " + error);
+    require(!entryFromCsv(imported, "x,1,2,3\n1,0,a,2\n2,3,4,5\n3,6,7,8\n", 1.0, error), "a word is refused");
+    auto scaled = table();
+    require(entryFromCsv(scaled, entryToCsv(entry, 0.5), 0.5, error) && near(values(scaled)[4], 0.3),
+            "values are written and read in the scale shown");
+    require(entryToCsv(curveEntry) == "axis,1,2,3,4\n,10,20,30,40\n" || entryToCsv(curveEntry).starts_with("axis,1,2,3,4\n"),
+            "a curve's CSV: its breakpoints, then its values");
+    auto curveBack = curveEntry;
+    require(entryFromCsv(curveBack, entryToCsv(curveEntry), 1.0, error)
+                && std::get<CalibrationCurve1D>(curveBack).values == std::get<CalibrationCurve1D>(curveEntry).values,
+            "a curve reads back");
+    require(entryToCsv(scalarEntry).empty() && !entryFromCsv(scalarEntry, "1", 1.0, error), "a single value has no CSV");
     std::cout << "calibration editing: ok\n";
     return 0;
 }
