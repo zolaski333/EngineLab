@@ -18,6 +18,66 @@
 
 namespace enginelab {
 
+class EcuTunerComponent;
+
+/** How the selected map is shown: its cells, its curves (one line a load
+ *  row against engine speed) or its surface (a 3-D grid, dragged to turn). */
+enum class EcuMapViewMode { table, curves, surface };
+
+/** The selected map drawn instead of its cells (the curves or the surface
+ *  view). It draws what the tuner holds: the values as shown, the
+ *  selection, the comparison's reference and the operating point; it edits
+ *  nothing (edits stay in the table and the tool row). */
+class EcuMapView final : public juce::Component {
+public:
+    explicit EcuMapView(const EcuTunerComponent& owner) : owner_(owner) {}
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    /** Where cell `index`'s value is drawn, in this view's coordinates. */
+    [[nodiscard]] std::optional<juce::Point<float>> pointOf(std::size_t index) const;
+    /** Where the operating point is drawn (nothing off a speed/load map). */
+    [[nodiscard]] std::optional<juce::Point<float>> operatingPoint() const;
+    /** The surface's turn (radians about the vertical) and tilt. */
+    void setOrientation(double yaw, double pitch);
+
+    /** What the view draws: the map read from the tuner. */
+    struct Data final {
+        std::size_t columns { 0 };
+        std::size_t rows { 0 };
+        /** X breakpoints; Y breakpoints (one zero for a curve). */
+        std::vector<double> xs;
+        std::vector<double> ys;
+        /** Values as shown, and the comparison's (NaN where none). */
+        std::vector<double> values;
+        std::vector<double> reference;
+        double minimum { 0.0 };
+        double maximum { 1.0 };
+        int precision { 2 };
+        bool curve { false };
+        /** The operating point in cells, and the map's value there. */
+        std::optional<calibration::GridPoint> operating;
+        double operatingValue { 0.0 };
+    };
+
+private:
+    [[nodiscard]] bool collect(Data& data) const;
+    [[nodiscard]] juce::Rectangle<float> plotArea() const;
+    [[nodiscard]] juce::Point<float> curvePoint(const Data& data, double x, double value) const;
+    /** A grid position (cells) and a value projected on the surface. */
+    [[nodiscard]] juce::Point<float> surfacePoint(const Data& data, double column, double row, double value) const;
+    [[nodiscard]] float surfaceDepth(const Data& data, double column, double row) const;
+    void paintCurves(juce::Graphics&, const Data& data) const;
+    void paintSurface(juce::Graphics&, const Data& data) const;
+
+    const EcuTunerComponent& owner_;
+    double yaw_ { 0.65 };
+    double pitch_ { 0.62 };
+    double dragYaw_ { 0.0 };
+    double dragPitch_ { 0.0 };
+};
+
 /** ECU-style map editor backed by transactional realtime calibration snapshots. */
 class EcuTunerComponent final : public juce::Component, private juce::Timer {
 public:
@@ -130,6 +190,12 @@ public:
      *  not comparing or the reference lacks the map. */
     [[nodiscard]] std::optional<double> cellDifference(std::size_t index) const;
     [[nodiscard]] juce::String comparisonSummary() const { return comparisonSummary_; }
+    /** The map's cells, its curves or its surface (a page of single values
+     *  is always its rows). */
+    void setView(EcuMapViewMode mode);
+    [[nodiscard]] EcuMapViewMode view() const noexcept { return view_; }
+    /** The curves or surface view's component (hidden in the table view). */
+    [[nodiscard]] EcuMapView& mapView() noexcept { return mapView_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -180,6 +246,8 @@ private:
     /** The cells' differences from the reference, and their tint. */
     void updateDifferences();
     void showCompareMenu();
+    void showViewMenu();
+    void updateViewVisibility();
     void chooseReferenceFile();
     [[nodiscard]] std::optional<juce::Point<float>> traceAt(double rpm, double load) const;
     void chooseCsvToImport();
@@ -255,6 +323,10 @@ private:
     std::vector<double> differences_;
     int differencePrecision_ { 2 };
     juce::String comparisonSummary_;
+    juce::TextButton viewButton_ { "View: table" };
+    EcuMapViewMode view_ { EcuMapViewMode::table };
+    EcuMapView mapView_ { *this };
+    friend class EcuMapView;
     bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };

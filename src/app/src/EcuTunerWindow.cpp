@@ -86,6 +86,10 @@ EcuTunerComponent::EcuTunerComponent(
                               "or with another calibration file: each cell is tinted by its difference, warm above, "
                               "cool below, and shows it.");
     compareButton_.onClick = [this] { showCompareMenu(); };
+    viewButton_.setTooltip("The map as its cells (to edit), its curves (one line a load against speed) or its "
+                           "surface (3-D, dragged to turn).");
+    viewButton_.onClick = [this] { showViewMenu(); };
+    addChildComponent(mapView_);
     csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
                           "and values).");
     showWarning = [this](const juce::String& title, const juce::String& message) {
@@ -130,11 +134,11 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 23> components {
+    const std::array<juce::Component*, 24> components {
         &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
         &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
-        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_, &compareButton_
+        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_, &compareButton_, &viewButton_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
@@ -1031,6 +1035,8 @@ void EcuTunerComponent::setTraceShown(bool shown) {
 }
 
 void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
+    // The curves and the surface draw their own selection and trace.
+    if (mapView_.isVisible()) return;
     graphics.setColour(ui::colours::intake);
     for (const auto index : selection_)
         if (index < valueEditors_.size())
@@ -1439,6 +1445,9 @@ void EcuTunerComponent::resized() {
     mapRow.removeFromLeft(8);
     compareButton_.setBounds(mapRow.removeFromLeft(120));
     mapRow.removeFromLeft(8);
+    viewButton_.setBounds(mapRow.removeFromLeft(std::min(98, std::max(0, mapRow.getWidth()))));
+    updateViewVisibility();
+    mapView_.setBounds(12, 96, std::max(0, getWidth() - 24), std::max(0, getHeight() - 96 - 76));
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
     // The tool row fits the window's narrowest content (680 px) exactly;
     // the selection's line goes beside the status when it has no room left.
@@ -1509,6 +1518,374 @@ void EcuTunerComponent::resized() {
         valueEditors_[index]->setBounds(originX + static_cast<int>(x) * cellWidth + 2,
             originY + static_cast<int>(y) * cellHeight + 2, cellWidth - 4, cellHeight - 4);
     }
+}
+
+void EcuTunerComponent::setView(EcuMapViewMode mode) {
+    view_ = mode;
+    viewButton_.setButtonText(mode == EcuMapViewMode::table ? "View: table"
+                              : mode == EcuMapViewMode::curves ? "View: curves" : "View: surface");
+    updateViewVisibility();
+    resized();
+    repaint();
+}
+
+void EcuTunerComponent::updateViewVisibility() {
+    // A table or a curve has views; a page of single values is its rows.
+    const auto grid = cellIds_.empty() && !xLabels_.empty();
+    const auto drawn = grid && view_ != EcuMapViewMode::table;
+    viewButton_.setVisible(grid);
+    mapView_.setVisible(drawn);
+    for (auto& editor : valueEditors_) editor->setVisible(!drawn);
+    for (auto* labels : { &xLabels_, &yLabels_ })
+        for (auto& label : *labels) label->setVisible(!drawn);
+}
+
+void EcuTunerComponent::showViewMenu() {
+    juce::PopupMenu menu;
+    menu.addItem(1, "Table (the cells, to edit)", true, view_ == EcuMapViewMode::table);
+    menu.addItem(2, "Curves (one line a load, against speed)", true, view_ == EcuMapViewMode::curves);
+    menu.addItem(3, "Surface (3-D; drag to turn, double-click to reset)", true, view_ == EcuMapViewMode::surface);
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&viewButton_), [safe](int choice) {
+        if (!safe || choice == 0) return;
+        safe->setView(choice == 1 ? EcuMapViewMode::table
+                      : choice == 2 ? EcuMapViewMode::curves : EcuMapViewMode::surface);
+    });
+}
+
+bool EcuMapView::collect(Data& data) const {
+    const auto& tuner = owner_;
+    if (!tuner.cellIds_.empty()) return false;
+    const auto id = tuner.selectedCalibrationId().toStdString();
+    const auto* entry = tuner.draft_.find(id);
+    if (entry == nullptr) return false;
+    const auto scale = tuner.displayScaleOf(id);
+    data.precision = calibration::metadataOf(*entry).displayPrecision;
+    if (const auto* curve = std::get_if<calibration::CalibrationCurve1D>(entry)) {
+        data.curve = true;
+        data.xs = curve->axis.breakpoints;
+        data.ys = { 0.0 };
+        data.values = curve->values;
+    } else if (const auto* table = std::get_if<calibration::CalibrationTable2D>(entry)) {
+        data.xs = table->xAxis.breakpoints;
+        data.ys = table->yAxis.breakpoints;
+        data.values = table->values;
+    } else {
+        return false;
+    }
+    data.columns = data.xs.size();
+    data.rows = data.ys.size();
+    if (data.columns == 0 || data.rows == 0 || data.values.size() != data.columns * data.rows) return false;
+    for (auto& value : data.values) value *= scale;
+    data.reference.assign(data.values.size(), std::numeric_limits<double>::quiet_NaN());
+    if (tuner.differences_.size() == data.values.size())
+        for (std::size_t index = 0; index < data.values.size(); ++index)
+            data.reference[index] = data.values[index] - tuner.differences_[index];
+    data.minimum = *std::min_element(data.values.begin(), data.values.end());
+    data.maximum = *std::max_element(data.values.begin(), data.values.end());
+    for (const auto value : data.reference)
+        if (std::isfinite(value)) {
+            data.minimum = std::min(data.minimum, value);
+            data.maximum = std::max(data.maximum, value);
+        }
+    if (data.maximum - data.minimum < 1.0e-9) {
+        data.minimum -= 1.0;
+        data.maximum += 1.0;
+    }
+    if (tuner.traceShown_) {
+        data.operating = calibration::operatingCell(*entry, tuner.operatingRpm_, tuner.operatingLoad_);
+        if (data.operating) {
+            // The map read where the ECU reads it: bilinear between the cells.
+            const auto at = [&](std::size_t column, std::size_t row) {
+                return data.values[std::min(row, data.rows - 1) * data.columns + std::min(column, data.columns - 1)];
+            };
+            const auto column = static_cast<std::size_t>(data.operating->column);
+            const auto row = static_cast<std::size_t>(data.operating->row);
+            const auto u = data.operating->column - static_cast<double>(column);
+            const auto v = data.operating->row - static_cast<double>(row);
+            data.operatingValue = std::lerp(std::lerp(at(column, row), at(column + 1, row), u),
+                                            std::lerp(at(column, row + 1), at(column + 1, row + 1), u), v);
+        }
+    }
+    return true;
+}
+
+juce::Rectangle<float> EcuMapView::plotArea() const {
+    auto area = getLocalBounds().toFloat();
+    area.removeFromLeft(58.0F);
+    area.removeFromRight(owner_.view_ == EcuMapViewMode::curves ? 60.0F : 16.0F);
+    area.removeFromTop(12.0F);
+    area.removeFromBottom(30.0F);
+    return area;
+}
+
+juce::Point<float> EcuMapView::curvePoint(const Data& data, double x, double value) const {
+    const auto area = plotArea();
+    const auto xSpan = std::max(1.0e-9, data.xs.back() - data.xs.front());
+    const auto ySpan = data.maximum - data.minimum;
+    const auto low = data.minimum - 0.05 * ySpan;
+    const auto high = data.maximum + 0.05 * ySpan;
+    return { area.getX() + static_cast<float>((x - data.xs.front()) / xSpan) * area.getWidth(),
+             area.getBottom() - static_cast<float>((value - low) / (high - low)) * area.getHeight() };
+}
+
+namespace {
+
+/** A grid position on the unit square and its height, turned and tilted:
+ *  x across the screen, y down it, and the depth (larger: nearer). */
+struct Projected final {
+    double x { 0.0 };
+    double y { 0.0 };
+    double depth { 0.0 };
+};
+
+[[nodiscard]] Projected project(double u, double v, double w, double yaw, double pitch) {
+    const auto x = u - 0.5;
+    const auto y = v - 0.5;
+    const auto z = w * 0.55;
+    const auto turnedX = x * std::cos(yaw) - y * std::sin(yaw);
+    const auto turnedY = x * std::sin(yaw) + y * std::cos(yaw);
+    return { turnedX, turnedY * std::sin(pitch) - z * std::cos(pitch), turnedY };
+}
+
+} // namespace
+
+juce::Point<float> EcuMapView::surfacePoint(const Data& data, double column, double row, double value) const {
+    const auto u = data.columns > 1 ? column / static_cast<double>(data.columns - 1) : 0.5;
+    const auto v = data.rows > 1 ? row / static_cast<double>(data.rows - 1) : 0.5;
+    const auto w = (value - data.minimum) / (data.maximum - data.minimum);
+    // The box the surface lives in sets the scale, so the drawing does not
+    // jump when a value changes.
+    auto left = 1.0e9, right = -1.0e9, top = 1.0e9, bottom = -1.0e9;
+    for (const auto cu : { 0.0, 1.0 })
+        for (const auto cv : { 0.0, 1.0 })
+            for (const auto cw : { 0.0, 1.0 }) {
+                const auto corner = project(cu, cv, cw, yaw_, pitch_);
+                left = std::min(left, corner.x);
+                right = std::max(right, corner.x);
+                top = std::min(top, corner.y);
+                bottom = std::max(bottom, corner.y);
+            }
+    const auto area = plotArea();
+    const auto scale = std::min(static_cast<double>(area.getWidth()) / std::max(1.0e-9, right - left),
+                                static_cast<double>(area.getHeight()) / std::max(1.0e-9, bottom - top));
+    const auto point = project(u, v, w, yaw_, pitch_);
+    return { static_cast<float>(area.getCentreX() + (point.x - (left + right) / 2.0) * scale),
+             static_cast<float>(area.getCentreY() + (point.y - (top + bottom) / 2.0) * scale) };
+}
+
+float EcuMapView::surfaceDepth(const Data& data, double column, double row) const {
+    const auto u = data.columns > 1 ? column / static_cast<double>(data.columns - 1) : 0.5;
+    const auto v = data.rows > 1 ? row / static_cast<double>(data.rows - 1) : 0.5;
+    return static_cast<float>(project(u, v, 0.0, yaw_, pitch_).depth);
+}
+
+std::optional<juce::Point<float>> EcuMapView::pointOf(std::size_t index) const {
+    Data data;
+    if (!isVisible() || !collect(data) || index >= data.values.size()) return std::nullopt;
+    const auto column = index % data.columns;
+    const auto row = index / data.columns;
+    if (owner_.view_ == EcuMapViewMode::surface && !data.curve)
+        return surfacePoint(data, static_cast<double>(column), static_cast<double>(row), data.values[index]);
+    return curvePoint(data, data.xs[column], data.values[index]);
+}
+
+std::optional<juce::Point<float>> EcuMapView::operatingPoint() const {
+    Data data;
+    if (!isVisible() || !collect(data) || !data.operating) return std::nullopt;
+    if (owner_.view_ == EcuMapViewMode::surface && !data.curve)
+        return surfacePoint(data, data.operating->column, data.operating->row, data.operatingValue);
+    const auto column = static_cast<std::size_t>(data.operating->column);
+    const auto next = std::min(column + 1, data.columns - 1);
+    const auto x = std::lerp(data.xs[column], data.xs[next], data.operating->column - static_cast<double>(column));
+    return curvePoint(data, x, data.operatingValue);
+}
+
+void EcuMapView::setOrientation(double yaw, double pitch) {
+    yaw_ = yaw;
+    pitch_ = std::clamp(pitch, 0.12, 1.45);
+    repaint();
+}
+
+void EcuMapView::mouseDown(const juce::MouseEvent&) {
+    dragYaw_ = yaw_;
+    dragPitch_ = pitch_;
+}
+
+void EcuMapView::mouseDrag(const juce::MouseEvent& event) {
+    if (owner_.view_ != EcuMapViewMode::surface) return;
+    setOrientation(dragYaw_ + event.getDistanceFromDragStartX() * 0.01,
+                   dragPitch_ + event.getDistanceFromDragStartY() * 0.01);
+}
+
+void EcuMapView::mouseDoubleClick(const juce::MouseEvent&) { setOrientation(0.65, 0.62); }
+
+void EcuMapView::paint(juce::Graphics& graphics) {
+    graphics.fillAll(ui::colours::well);
+    Data data;
+    if (!collect(data)) return;
+    graphics.setColour(ui::colours::line);
+    graphics.drawRect(getLocalBounds(), 1);
+    if (owner_.view_ == EcuMapViewMode::surface && !data.curve) paintSurface(graphics, data);
+    else paintCurves(graphics, data);
+}
+
+void EcuMapView::paintCurves(juce::Graphics& graphics, const Data& data) const {
+    const auto area = plotArea();
+    graphics.setFont(juce::FontOptions(10.5F));
+    // The value axis: five ticks over the map's range.
+    const auto ySpan = data.maximum - data.minimum;
+    for (int tick = 0; tick <= 4; ++tick) {
+        const auto value = data.minimum + ySpan * tick / 4.0;
+        const auto y = curvePoint(data, data.xs.front(), value).y;
+        graphics.setColour(ui::colours::line);
+        graphics.drawHorizontalLine(static_cast<int>(y), area.getX(), area.getRight());
+        graphics.setColour(ui::colours::label);
+        graphics.drawText(number(value, data.precision), juce::Rectangle<float>(4.0F, y - 8.0F, 50.0F, 16.0F),
+                          juce::Justification::centredRight);
+    }
+    // The speed axis: a tick a breakpoint, labelled where they do not crowd.
+    auto lastLabel = -1.0e9F;
+    for (const auto breakpoint : data.xs) {
+        const auto x = curvePoint(data, breakpoint, data.minimum).x;
+        graphics.setColour(ui::colours::line.withAlpha(0.6F));
+        graphics.drawVerticalLine(static_cast<int>(x), area.getY(), area.getBottom());
+        if (x - lastLabel < 44.0F) continue;
+        lastLabel = x;
+        graphics.setColour(ui::colours::label);
+        graphics.drawText(number(breakpoint, 0), juce::Rectangle<float>(x - 30.0F, area.getBottom() + 6.0F, 60.0F, 16.0F),
+                          juce::Justification::centred);
+    }
+    const auto selected = [&](std::size_t index) {
+        return std::find(owner_.selection_.begin(), owner_.selection_.end(), index) != owner_.selection_.end();
+    };
+    for (std::size_t row = 0; row < data.rows; ++row) {
+        // Low load cool, high load warm.
+        const auto amount = data.rows > 1 ? static_cast<float>(row) / static_cast<float>(data.rows - 1) : 0.0F;
+        const auto colour = data.curve ? ui::colours::accent : juce::Colour::fromHSV(0.60F - 0.58F * amount, 0.62F, 0.92F, 1.0F);
+        juce::Path line;
+        juce::Path reference;
+        auto referenceStarted = false;
+        for (std::size_t column = 0; column < data.columns; ++column) {
+            const auto index = row * data.columns + column;
+            const auto point = curvePoint(data, data.xs[column], data.values[index]);
+            if (column == 0) line.startNewSubPath(point);
+            else line.lineTo(point);
+            if (std::isfinite(data.reference[index])) {
+                const auto was = curvePoint(data, data.xs[column], data.reference[index]);
+                if (!referenceStarted) reference.startNewSubPath(was);
+                else reference.lineTo(was);
+                referenceStarted = true;
+            }
+        }
+        if (referenceStarted) {
+            juce::Path dashed;
+            const std::array<float, 2> dashes { 4.0F, 3.0F };
+            juce::PathStrokeType(1.0F).createDashedStroke(dashed, reference, dashes.data(), 2);
+            graphics.setColour(colour.withAlpha(0.45F));
+            graphics.fillPath(dashed);
+        }
+        graphics.setColour(colour);
+        graphics.strokePath(line, juce::PathStrokeType(1.8F));
+        for (std::size_t column = 0; column < data.columns; ++column) {
+            const auto index = row * data.columns + column;
+            const auto point = curvePoint(data, data.xs[column], data.values[index]);
+            const auto size = selected(index) ? 8.0F : 4.0F;
+            graphics.setColour(selected(index) ? ui::colours::intake : colour);
+            graphics.fillEllipse(juce::Rectangle<float>(size, size).withCentre(point));
+        }
+        if (!data.curve) {
+            const auto end = curvePoint(data, data.xs.back(), data.values[row * data.columns + data.columns - 1]);
+            graphics.setColour(colour);
+            graphics.drawText(number(data.ys[row], 2), juce::Rectangle<float>(end.x + 6.0F, end.y - 7.0F, 48.0F, 14.0F),
+                              juce::Justification::centredLeft);
+        }
+    }
+    if (const auto now = operatingPoint()) {
+        graphics.setColour(ui::colours::accent.withAlpha(0.35F));
+        graphics.drawVerticalLine(static_cast<int>(now->x), area.getY(), area.getBottom());
+        const auto dot = juce::Rectangle<float>(11.0F, 11.0F).withCentre(*now);
+        graphics.setColour(ui::colours::accent);
+        graphics.fillEllipse(dot);
+        graphics.setColour(juce::Colours::white);
+        graphics.drawEllipse(dot, 2.0F);
+    }
+    graphics.setColour(ui::colours::muted);
+    graphics.drawText(data.curve ? juce::String("one value a breakpoint") : juce::String("one line a load (right)"),
+                      juce::Rectangle<float>(area.getX(), 0.0F, area.getWidth(), 12.0F), juce::Justification::centredLeft);
+}
+
+void EcuMapView::paintSurface(juce::Graphics& graphics, const Data& data) const {
+    // Painter's order: the far quads first.
+    struct Quad final {
+        std::size_t column;
+        std::size_t row;
+        float depth;
+    };
+    std::vector<Quad> quads;
+    for (std::size_t row = 0; row + 1 < data.rows; ++row)
+        for (std::size_t column = 0; column + 1 < data.columns; ++column)
+            quads.push_back({ column, row, surfaceDepth(data, static_cast<double>(column) + 0.5,
+                                                         static_cast<double>(row) + 0.5) });
+    std::sort(quads.begin(), quads.end(), [](const Quad& a, const Quad& b) { return a.depth < b.depth; });
+    const auto value = [&](std::size_t column, std::size_t row) { return data.values[row * data.columns + column]; };
+    const auto at = [&](std::size_t column, std::size_t row) {
+        return surfacePoint(data, static_cast<double>(column), static_cast<double>(row), value(column, row));
+    };
+    // The floor's outline, under the surface.
+    graphics.setColour(ui::colours::line);
+    juce::Path floor;
+    floor.startNewSubPath(surfacePoint(data, 0.0, 0.0, data.minimum));
+    floor.lineTo(surfacePoint(data, static_cast<double>(data.columns - 1), 0.0, data.minimum));
+    floor.lineTo(surfacePoint(data, static_cast<double>(data.columns - 1), static_cast<double>(data.rows - 1), data.minimum));
+    floor.lineTo(surfacePoint(data, 0.0, static_cast<double>(data.rows - 1), data.minimum));
+    floor.closeSubPath();
+    graphics.strokePath(floor, juce::PathStrokeType(1.0F));
+    for (const auto& quad : quads) {
+        juce::Path face;
+        face.startNewSubPath(at(quad.column, quad.row));
+        face.lineTo(at(quad.column + 1, quad.row));
+        face.lineTo(at(quad.column + 1, quad.row + 1));
+        face.lineTo(at(quad.column, quad.row + 1));
+        face.closeSubPath();
+        const auto mean = (value(quad.column, quad.row) + value(quad.column + 1, quad.row)
+                           + value(quad.column, quad.row + 1) + value(quad.column + 1, quad.row + 1)) / 4.0;
+        graphics.setColour(cellColour(mean, data.minimum, data.maximum).brighter(0.25F));
+        graphics.fillPath(face);
+        graphics.setColour(juce::Colours::black.withAlpha(0.45F));
+        graphics.strokePath(face, juce::PathStrokeType(0.8F));
+    }
+    for (const auto index : owner_.selection_) {
+        if (index >= data.values.size()) continue;
+        const auto point = at(index % data.columns, index / data.columns);
+        graphics.setColour(ui::colours::intake);
+        graphics.fillEllipse(juce::Rectangle<float>(7.0F, 7.0F).withCentre(point));
+    }
+    // The axes' ends, on the floor.
+    graphics.setFont(juce::FontOptions(10.5F));
+    graphics.setColour(ui::colours::label);
+    const auto label = [&](double column, double row, const juce::String& text) {
+        const auto point = surfacePoint(data, column, row, data.minimum);
+        graphics.drawText(text, juce::Rectangle<float>(point.x - 40.0F, point.y + 2.0F, 80.0F, 14.0F),
+                          juce::Justification::centred);
+    };
+    const auto lastColumn = static_cast<double>(data.columns - 1);
+    const auto lastRow = static_cast<double>(data.rows - 1);
+    label(0.0, 0.0, number(data.xs.front(), 0) + " rpm, " + number(data.ys.front(), 2));
+    label(lastColumn, 0.0, number(data.xs.back(), 0) + " rpm");
+    label(0.0, lastRow, "load " + number(data.ys.back(), 2));
+    if (const auto now = operatingPoint()) {
+        const auto dot = juce::Rectangle<float>(11.0F, 11.0F).withCentre(*now);
+        graphics.setColour(ui::colours::accent);
+        graphics.fillEllipse(dot);
+        graphics.setColour(juce::Colours::white);
+        graphics.drawEllipse(dot, 2.0F);
+    }
+    graphics.setColour(ui::colours::muted);
+    graphics.drawText("drag to turn, double-click to reset;  " + number(data.minimum, data.precision) + " to "
+                          + number(data.maximum, data.precision),
+                      getLocalBounds().toFloat().removeFromBottom(16.0F).reduced(8.0F, 0.0F),
+                      juce::Justification::centredRight);
 }
 
 EcuTunerWindow::EcuTunerWindow(std::shared_ptr<calibration::CalibrationStore> store)

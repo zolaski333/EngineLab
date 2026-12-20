@@ -428,6 +428,68 @@ void checkComparison(const enginelab::EngineConfig& config) {
     require(!tuner.comparing() && !tuner.cellDifference(0) && button(tuner, "Compare").isVisible(), "Stop comparing");
 }
 
+void checkViews(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    const auto columns = table.xAxis.breakpoints.size();
+    const auto rows = table.yAxis.breakpoints.size();
+    require(tuner.view() == enginelab::EcuMapViewMode::table && !tuner.mapView().isVisible()
+                && button(tuner, "View: table").isVisible(), "the table view first");
+    tuner.setOperatingPoint(table.xAxis.breakpoints[2], table.yAxis.breakpoints[1]);
+
+    // Curves: one line a load against speed, read off the same values.
+    tuner.setView(enginelab::EcuMapViewMode::curves);
+    auto& view = tuner.mapView();
+    require(view.isVisible() && !cell(tuner, 0).isVisible() && view.getHeight() > 200,
+            "the curves replace the cells");
+    const auto first = view.pointOf(0);
+    const auto second = view.pointOf(1);
+    require(first && second && second->x > first->x, "speed runs left to right");
+    // Two cells of one column with different values: the larger is higher.
+    auto higher = std::size_t { 0 };
+    auto lower = std::size_t { 0 };
+    for (std::size_t column = 0; column < columns && higher == lower; ++column)
+        for (std::size_t row = 1; row < rows; ++row) {
+            const auto a = column;
+            const auto b = row * columns + column;
+            if (table.values[a] == table.values[b]) continue;
+            higher = table.values[a] > table.values[b] ? a : b;
+            lower = table.values[a] > table.values[b] ? b : a;
+            break;
+        }
+    require(higher != lower, "the AFR map varies with load");
+    require(view.pointOf(higher)->y < view.pointOf(lower)->y && std::abs(view.pointOf(higher)->x - view.pointOf(lower)->x) < 0.5F,
+            "a larger value is drawn higher, at the same speed");
+    const auto now = view.operatingPoint();
+    const auto onCell = view.pointOf(columns + 2);
+    require(now && onCell && now->getDistanceFrom(*onCell) < 1.0F, "the operating point sits on its line");
+    snapshot(tuner, "ecu-tuner-curves.png");
+
+    // Surface: a raised cell rises on screen and stays above its place.
+    tuner.setView(enginelab::EcuMapViewMode::surface);
+    require(view.isVisible() && button(tuner, "View: surface").isVisible(), "the surface view");
+    const auto target = columns + 2;
+    const auto before = view.pointOf(target);
+    tuner.selectCell(target);
+    require(tuner.pasteText(juce::String(table.values[target] + 1.5, 2)), "a cell edited from the surface view's selection");
+    const auto after = view.pointOf(target);
+    require(before && after && after->y < before->y - 1.0F && std::abs(after->x - before->x) < 0.5F,
+            "the raised cell rises straight up on the surface");
+    require(view.operatingPoint() && view.getLocalBounds().toFloat().contains(*view.operatingPoint()),
+            "the operating point is on the surface");
+    snapshot(tuner, "ecu-tuner-surface.png");
+    view.setOrientation(1.4, 0.9);
+    require(view.pointOf(target) && view.pointOf(target)->getDistanceFrom(*after) > 1.0F, "turning the surface moves it");
+    snapshot(tuner, "ecu-tuner-surface-turned.png");
+
+    tuner.setView(enginelab::EcuMapViewMode::table);
+    require(!view.isVisible() && cell(tuner, 0).isVisible(), "back to the cells");
+    // At the narrowest window the view buttons stay inside the tuner.
+    tuner.setSize(720 - 16, 520 - 30);
+    require(button(tuner, "View: table").getRight() <= tuner.getWidth() - 160, "the view button clears the operating point");
+}
+
 } // namespace
 
 int main() {
@@ -442,6 +504,7 @@ int main() {
     checkAxes(ls3->config);
     checkTrace(ls3->config);
     checkComparison(ls3->config);
+    checkViews(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }
