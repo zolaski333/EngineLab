@@ -8,6 +8,7 @@
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <algorithm>
 #include <array>
 #include <variant>
@@ -112,6 +113,9 @@ MainComponent::MainComponent() {
     setOpaque(true);
     setWantsKeyboardFocus(true);
     model_.units.load();
+    listeningRoom_.load();
+    if (listeningRoom_.file.isNotEmpty())
+        (void)loadListeningRoomFile(juce::File(listeningRoom_.file));
 
     refreshEngineChoices();
     topBar_.onEngineSelected = [this](int presetIndex) { selectEngine(presetIndex); };
@@ -228,9 +232,7 @@ MainComponent::MainComponent() {
         return runtime_->latestGasField(field);
     });
     viewport_.setConfigEditor([this](const EngineConfig& edited) { return applyEngineEdit(edited); });
-    viewport_.setCylinderEditor([this](const EngineConfig& edited, double rampSeconds) {
-        return applyEngineEdit(edited, rampSeconds);
-    });
+    viewport_.setCylinderEditor([this](const EngineConfig& edited) { return applyEngineEdit(edited); });
     viewport_.onExhaustResolutionChanged = [this] { applyExhaustResolution(); };
     viewport_.onClaimKeyboard = [this] {
         if (!hasKeyboardFocus(false)) grabKeyboardFocus();
@@ -279,7 +281,10 @@ MainComponent::~MainComponent() {
     exhaustDesignerWindow_.reset();
     fuelWindow_.reset();
     equipmentWindow_.reset();
+    offByDefaultWindow_.reset();
     passByWindow_.reset();
+    accuracySheetWindow_.reset();
+    whySoundWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
     shutdownAudio();
@@ -316,6 +321,9 @@ juce::StringArray MainComponent::loadPresets() {
         if (error.find(" voicing: ") == std::string::npos) notLoaded(error);
         else lines.add(utf8(error));
     for (const auto& warning : saved.warnings) lines.add(utf8("Corrected: ") + utf8(warning));
+    // Loaded, but without settings this version does not read (a newer
+    // EngineLab's): said, and a save drops them.
+    for (const auto& line : saved.unreadKeys) lines.add(utf8("Not read: ") + utf8(line));
     for (auto& engine : saved.engines) {
         // The menu tells engines apart by name.
         if (presetIndexOf(engine.config.name) >= 0) {
@@ -455,8 +463,10 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
             throw std::invalid_argument(*error);
         EngineSimulatorOptions options;
         options.exhaustTargetCellLengthM = exhaustCellLengthFor(viewport_, canonicalConfig);
+        const auto built = juce::Time::getMillisecondCounterHiRes();
         replacement = std::make_unique<EngineRuntime>(
             canonicalConfig, retainedCalibration, options, dynoArchive_);
+        lastLoadRuntimeMs_ = juce::Time::getMillisecondCounterHiRes() - built;
     } catch (const std::exception& error) {
         showError(utf8("Invalid engine configuration"), juce::String::fromUTF8(error.what()));
         return false;
@@ -510,6 +520,7 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     runtime_->setExhaustPreset(static_cast<AudioExhaustPreset>(exhaustPresetIndex_));
     updateAudioControlAvailability();
     configureImpulseResponse();
+    applyListeningRoom(true);
     if (audioWorkshopWindow_) {
         audioWorkshopWindow_->setEngine(
             config_, catalogRoot_, physicalExhaustTopology_,
@@ -522,8 +533,10 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     // counts as that preset: Enter then reloads it from the catalogue.
     selectedPresetIndex_ = presetIndexOf(config_.name);
     topBar_.setEngine(config_, selectedPresetIndex_);
+    const auto handed = juce::Time::getMillisecondCounterHiRes();
     viewport_.setEngine(config_);
     viewport_.refresh();
+    lastLoadViewMs_ = juce::Time::getMillisecondCounterHiRes() - handed;
     configChanged_ = true;
     return true;
 }
@@ -578,7 +591,7 @@ void MainComponent::toggleDatalog() {
     datalogTooltip_ = utf8("Recording to ") + file.getFullPathName() + utf8(" (key 9 stops)");
 }
 
-bool MainComponent::applyEngineEdit(const EngineConfig& requested, double rampSeconds) {
+bool MainComponent::applyEngineEdit(const EngineConfig& requested) {
     // The view, the designers and the A/B versions hold copies made before
     // the Audio workshop's last change: none of them switches backfires.
     auto edited = requested;
@@ -590,13 +603,13 @@ bool MainComponent::applyEngineEdit(const EngineConfig& requested, double rampSe
     constexpr double seaLevelPressureKpa = 101.325;
     const auto boostStepKpa = (edited.forcedInduction.wastegatePressureRatio
         - config_.forcedInduction.wastegatePressureRatio) * seaLevelPressureKpa;
-    const auto applied = applyEngineEditGroups(edited, rampSeconds);
+    const auto applied = applyEngineEditGroups(edited);
     if (applied && boostStepKpa != 0.0 && runtime_)
         (void)calibration::shiftBoostTargetTable(*runtime_->calibrationStore(), boostStepKpa);
     return applied;
 }
 
-bool MainComponent::applyEngineEditGroups(const EngineConfig& edited, double rampSeconds) {
+bool MainComponent::applyEngineEditGroups(const EngineConfig& edited) {
     auto scope = engineEditScope(config_, edited);
     if (!scope.any()) return true;
     if (scope.other || !runtime_ || !audio_ || runtime_->dynoRunning())
@@ -609,9 +622,9 @@ bool MainComponent::applyEngineEditGroups(const EngineConfig& edited, double ram
     scope = engineEditScope(config_, edited);
     if (scope.exhaust && !applyExhaustEdit(edited)) return false;
     scope = engineEditScope(config_, edited);
-    if (scope.camshafts && !applyCamshaftEdit(edited, rampSeconds)) return false;
+    if (scope.camshafts && !applyCamshaftEdit(edited)) return false;
     scope = engineEditScope(config_, edited);
-    if (scope.cylinders) return applyCylinderResize(edited, rampSeconds);
+    if (scope.cylinders) return applyCylinderResize(edited);
     return true;
 }
 
@@ -620,9 +633,8 @@ void MainComponent::switchAbVersion() {
     abVersions_[abActive_] = AbVersion { config_, runtime_->calibrationStore()->snapshot() };
     const auto next = 1U - abActive_;
     if (!abVersions_[next]) abVersions_[next] = abVersions_[abActive_];
-    // No ramp: the point is to hear the two versions back to back.
     const auto target = *abVersions_[next];
-    if (!applyEngineEdit(target.config, 0.0)) return;
+    if (!applyEngineEdit(target.config)) return;
     // A restart keeps the store, so its tables are the running version's.
     const auto store = runtime_->calibrationStore();
     if (store->snapshot() != target.tables) {
@@ -639,15 +651,14 @@ void MainComponent::resetAbVersions() {
     abActive_ = 0;
 }
 
-bool MainComponent::applyCamshaftEdit(const EngineConfig& edited, double rampSeconds) {
-    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCamshafts(edited, rampSeconds))
+bool MainComponent::applyCamshaftEdit(const EngineConfig& edited) {
+    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCamshafts(edited))
         return applyConfig(edited, false, true);
     const auto& running = runtime_->engineConfig();
     config_.camshafts = running.camshafts;
     for (std::size_t index = 0; index < config_.banks.size() && index < running.banks.size(); ++index)
         config_.banks[index].camshafts = running.banks[index].camshafts;
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -673,8 +684,7 @@ bool MainComponent::applySettingsEdit(const EngineConfig& edited) {
     // needs the restart after all.
     if (!audio_->replaceForcedInduction(config_.forcedInduction))
         return applyConfig(config_, false, true);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -694,8 +704,7 @@ bool MainComponent::applyIntakeEdit(const EngineConfig& edited) {
     // The simulation has the new intake: a sound that cannot follow it needs
     // the restart after all.
     if (!audio_->replaceIntake(config_)) return applyConfig(config_, false, true);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -715,6 +724,7 @@ bool MainComponent::applyExhaustEdit(const EngineConfig& requested) {
     config_.exhaust = runtime_->engineConfig().exhaust;
     config_.exhaustPaths = runtime_->engineConfig().exhaustPaths;
     config_.exhaustValve = runtime_->engineConfig().exhaustValve;
+    config_.solver.exhaustOutletRefinementMm = runtime_->engineConfig().solver.exhaustOutletRefinementMm;
     // A valve fitted or removed live shows or hides its switch; the mode the
     // runtime holds carries on.
     controls_.setExhaustValveFitted(exhaustValveFitted(config_));
@@ -725,25 +735,22 @@ bool MainComponent::applyExhaustEdit(const EngineConfig& requested) {
         return applyConfig(config_, false, true);
     }
     if (exhaustDesignerWindow_) exhaustDesignerWindow_->setConfig(config_);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
 
-bool MainComponent::applyCylinderResize(const EngineConfig& edited, double rampSeconds) {
-    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCylinderResize(edited, rampSeconds))
+bool MainComponent::applyCylinderResize(const EngineConfig& edited) {
+    if (!runtime_ || runtime_->dynoRunning() || !runtime_->applyLiveCylinderResize(edited))
         return applyConfig(edited, false, true);
-    // The view shows the target size at once; a ramp reaches it on the
-    // simulation thread.
+    // The simulation thread takes the size at each throw's next TDC.
     config_.cylinders = runtime_->engineConfig().cylinders;
     config_.crankJournals = runtime_->engineConfig().crankJournals;
     renderSnapshotBuilder_ = std::make_unique<RenderSnapshotBuilder>(config_);
     renderSnapshotInterpolator_.reset();
     if (exhaustDesignerWindow_) exhaustDesignerWindow_->setConfig(config_);
     topBar_.setEngine(config_, selectedPresetIndex_);
-    viewport_.setEngine(config_);
-    viewport_.refresh();
+    viewport_.updateEngine(config_);
     configChanged_ = true;
     return true;
 }
@@ -842,11 +849,6 @@ void MainComponent::configureImpulseResponse() {
         const auto& path = config_.exhaustPaths[pathIndex];
         if (path.impulseResponsePath.empty()) continue;
         ++authoredCount;
-        if (pathIndex >= RealtimeConvolutionBank::maximumPaths) {
-            errors.add("Path " + juce::String(static_cast<int>(pathIndex + 1))
-                + utf8(": more than eight impulse responses."));
-            continue;
-        }
         const auto configuredPath = juce::String::fromUTF8(
             path.impulseResponsePath.c_str());
         const auto file = juce::File::isAbsolutePath(configuredPath)
@@ -940,6 +942,10 @@ void MainComponent::showConfigEditor(const juce::String& initialText) {
                 if (decoded) {
                     (void)restoreAudioVoicing(*decoded.config, safe->catalogRoot_);
                     safe->applyEngineEdit(*decoded.config);
+                    // A misspelt key would otherwise be dropped in silence.
+                    if (!decoded.unknownKeys.empty())
+                        safe->showError(utf8("Keys not read"),
+                            utf8(unknownEngineKeysNotice(decoded.writtenBy, decoded.unknownKeys)));
                 }
                 else safe->showError(utf8("Invalid JSON"), juce::String::fromUTF8(decoded.error.c_str()));
             }
@@ -1012,7 +1018,7 @@ void MainComponent::fitVtecCamsToEngine() {
     if (!runtime_ || runtime_->dynoRunning()) return;
     auto edited = config_;
     if (!fitVtecCams(edited)) return;
-    if (applyEngineEdit(edited, 0.0)) syncEquipmentTables();
+    if (applyEngineEdit(edited)) syncEquipmentTables();
 }
 
 void MainComponent::syncEquipmentTables() {
@@ -1200,6 +1206,22 @@ void MainComponent::showEquipmentWindow() {
     equipmentWindow_->toFront(true);
 }
 
+void MainComponent::showOffByDefaultWindow() {
+    if (!offByDefaultWindow_) offByDefaultWindow_ = std::make_unique<OffByDefaultWindow>();
+    offByDefaultWindow_->setVisible(true);
+    offByDefaultWindow_->toFront(true);
+}
+
+void MainComponent::showAccuracySheet() {
+    const auto running = utf8(config_.name);
+    if (!accuracySheetWindow_)
+        accuracySheetWindow_ = std::make_unique<AccuracySheetWindow>(
+            loadAccuracySheet(accuracySheetFile(juce::File(juce::String(catalogRoot_.string())))), running);
+    accuracySheetWindow_->setRunningEngine(running);
+    accuracySheetWindow_->setVisible(true);
+    accuracySheetWindow_->toFront(true);
+}
+
 void MainComponent::showPassByWindow() {
     if (!passByWindow_) {
         auto safe = juce::Component::SafePointer<MainComponent>(this);
@@ -1329,6 +1351,7 @@ ui::MenuState MainComponent::menuState() const {
     state.abKey = actionMap_.shortcut(AppAction::abSwitch);
     state.dynoKey = actionMap_.shortcut(AppAction::dyno);
     state.fullScreenKey = actionMap_.shortcut(AppAction::fullscreen);
+    state.listeningRoom = ui::listeningRoomLabel(listeningRoom_, listeningRoomImpulse_.has_value());
     return state;
 }
 
@@ -1339,9 +1362,10 @@ void MainComponent::showTopMenu(ui::TopMenu which, juce::Component& anchor) {
         if (entry.separatorBefore) menu.addSeparator();
         if (entry.heading.isNotEmpty()) menu.addSectionHeader(entry.heading);
         if (entry.subMenu) {
-            juce::PopupMenu units;
-            model_.units.addMenu(units, [safe] { if (safe) safe->unitsChanged(); });
-            menu.addSubMenu(entry.label, units, entry.enabled);
+            juce::PopupMenu items;
+            if (entry.id == "settings.listeningRoom") addListeningRoomMenu(items);
+            else model_.units.addMenu(items, [safe] { if (safe) safe->unitsChanged(); });
+            menu.addSubMenu(entry.label, items, entry.enabled);
             continue;
         }
         juce::PopupMenu::Item item(entry.label);
@@ -1375,11 +1399,108 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "datalog.toggle") toggleDatalog();
     else if (id == "window.audio") showAudioWorkshop();
     else if (id == "window.passBy") showPassByWindow();
+    else if (id == "window.accuracy") showAccuracySheet();
+    else if (id == "window.whySound") {
+        if (!whySoundWindow_) whySoundWindow_ = std::make_unique<WhySoundWindow>();
+        whySoundWindow_->refreshNow(config_, model_.state);
+        whySoundWindow_->setVisible(true);
+        whySoundWindow_->toFront(true);
+    }
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
+    else if (id == "window.offByDefault") showOffByDefaultWindow();
     else if (id == "view.fullScreen") {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
             window->setFullScreen(!window->isFullScreen());
     } else jassertfalse; // an entry TopMenus lists and nothing runs
+}
+
+bool MainComponent::loadListeningRoomFile(const juce::File& file) {
+    auto decoded = ListeningRoom::decode(file);
+    if (!decoded.ok()) {
+        listeningRoomError_ = describe(decoded.error);
+        return false;
+    }
+    listeningRoomImpulse_ = std::move(decoded);
+    listeningRoomError_ = {};
+    return true;
+}
+
+void MainComponent::applyListeningRoom(bool withImpulse) {
+    if (!audio_) return;
+    auto& room = audio_->listeningRoom();
+    if (withImpulse && listeningRoomImpulse_) (void)room.setImpulseResponse(*listeningRoomImpulse_);
+    room.setWetMix(listeningRoom_.wetMix);
+    room.setEnabled(listeningRoom_.enabled && listeningRoomImpulse_.has_value());
+}
+
+void MainComponent::addListeningRoomMenu(juce::PopupMenu& menu) {
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    const auto loaded = listeningRoomImpulse_.has_value();
+    const auto on = listeningRoom_.enabled && loaded;
+    const auto change = [safe](auto edit) {
+        return [safe, edit] {
+            if (!safe) return;
+            edit(safe->listeningRoom_);
+            safe->listeningRoom_.save();
+            safe->applyListeningRoom(false);
+        };
+    };
+    juce::PopupMenu::Item off(utf8("Off (the engine as recorded at its microphones)"));
+    off.isTicked = !on;
+    off.action = change([](ui::ListeningRoomSettings& settings) { settings.enabled = false; });
+    menu.addItem(std::move(off));
+    const auto name = juce::File(listeningRoom_.file).getFileName();
+    juce::PopupMenu::Item room(name.isEmpty() ? utf8("On (load an impulse response first)")
+                                              : utf8("On: ") + name);
+    room.isEnabled = loaded;
+    room.isTicked = on;
+    room.action = change([](ui::ListeningRoomSettings& settings) { settings.enabled = true; });
+    menu.addItem(std::move(room));
+    if (listeningRoomError_.isNotEmpty())
+        menu.addItem(juce::PopupMenu::Item(utf8("Not loaded: ") + listeningRoomError_).setEnabled(false));
+    juce::PopupMenu::Item choose(utf8("Load impulse response…"));
+    choose.action = [safe] { if (safe) safe->chooseListeningRoomFile(); };
+    menu.addSeparator();
+    menu.addItem(std::move(choose));
+    menu.addSectionHeader(utf8("Wet / dry mix"));
+    for (const auto mix : ui::ListeningRoomSettings::mixChoices) {
+        juce::PopupMenu::Item item(juce::String(juce::roundToInt(mix * 100.0F)) + utf8(" % wet"));
+        item.isTicked = std::abs(listeningRoom_.wetMix - mix) < 1.0e-3F;
+        item.action = change([mix](ui::ListeningRoomSettings& settings) { settings.wetMix = mix; });
+        menu.addItem(std::move(item));
+    }
+}
+
+void MainComponent::chooseListeningRoomFile() {
+    const auto current = juce::File(listeningRoom_.file);
+    fileChooser_ = std::make_unique<juce::FileChooser>(utf8("Load a room impulse response"),
+        current.existsAsFile() ? current : juce::File {}, "*.wav;*.aif;*.aiff;*.flac");
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe](const juce::FileChooser& chooser) {
+            if (!safe) return;
+            const auto file = chooser.getResult();
+            safe->fileChooser_.reset();
+            if (file == juce::File {}) return;
+            // A refused file changes nothing: the room heard stays.
+            auto decoded = ListeningRoom::decode(file);
+            if (!decoded.ok()) {
+                safe->showError(utf8("Impulse response refused"),
+                                file.getFullPathName() + "\n\n" + describe(decoded.error) + ".");
+                return;
+            }
+            safe->listeningRoomImpulse_ = std::move(decoded);
+            safe->listeningRoomError_ = {};
+            safe->listeningRoom_.file = file.getFullPathName();
+            safe->listeningRoom_.enabled = true;
+            safe->listeningRoom_.save();
+            safe->applyListeningRoom(true);
+            if (safe->listeningRoomImpulse_->truncated)
+                safe->showError(utf8("Impulse response shortened"),
+                    file.getFileName() + utf8(" rings longer than ")
+                        + juce::String(ListeningRoom::maximumImpulseSeconds, 0)
+                        + utf8(" s: its tail was cut there (with a short fade), to keep the sound in real time."));
+        });
 }
 
 void MainComponent::unitsChanged() {
@@ -1538,6 +1659,11 @@ void MainComponent::openEngineFile(const juce::File& file) {
         return;
     }
     auto engine = std::move(*read.engine);
+    // What the load could not keep as written: settings this version does not
+    // read (a newer EngineLab's, or a typo) and values clamped into range.
+    // Shown once the engine runs; nothing waits on it.
+    auto notice = unknownEngineKeysNotice(read.writtenBy, read.unknownKeys);
+    for (const auto& warning : read.warnings) notice += (notice.empty() ? "" : "\n") + ("Corrected: " + warning);
     // A file named like an engine of the menu is not that engine (unless it is
     // that saved engine's own file): running under its name, Save would write
     // over it.
@@ -1548,12 +1674,15 @@ void MainComponent::openEngineFile(const juce::File& file) {
     // engine; anything else running is replaced as it is.
     const auto kept = unsavedEdit();
     const auto lost = kept ? kept->first == engine.config.name : runningEngineModified();
-    confirmReplacing(lost ? utf8(config_.name) : juce::String {}, [this, engine = std::move(engine)]() mutable {
+    confirmReplacing(lost ? utf8(config_.name) : juce::String {},
+                     [this, engine = std::move(engine), notice = std::move(notice)]() mutable {
         if (const auto error = restoreAudioVoicing(engine.config, catalogRoot_))
             showError(utf8("Voicing not found"), utf8(*error));
         auto store = storeFor(Preset { engine.config, engine.calibration, engine.file });
         if (!store) engine.calibration.reset();
-        (void)switchEngine(engine.config, std::move(store), engine.calibration);
+        const auto file = fileOf(engine.file).getFileName();
+        if (switchEngine(engine.config, std::move(store), engine.calibration) && !notice.empty())
+            showError(file + utf8(": loaded, not as written"), utf8(notice));
     });
 }
 
@@ -2247,7 +2376,8 @@ void MainComponent::timerCallback() {
     model_.telemetry.push(model_.state);
     dataLogger_.push(model_.state);
     model_.currentRun = runtime_->currentDynoRun();
-    model_.diagnostics = diagnostics_.evaluate(config_, model_.state);
+    model_.diagnostics = diagnosticFilter_.update(diagnostics_.evaluate(config_, model_.state),
+        model_.state.simulationTimeSeconds);
     model_.dynoRunning = runtime_->dynoRunning();
     model_.scriptLive = scriptReloader_ != nullptr;
     model_.scriptRevision = scriptRevision_;
@@ -2278,6 +2408,7 @@ void MainComponent::timerCallback() {
         }
         updatePassByRecording();
     }
+    if (whySoundWindow_ && whySoundWindow_->isVisible()) whySoundWindow_->refresh(config_, model_.state);
     updateModified();
 
     // Each panel repaints only its own area; the static chrome does not
@@ -2353,6 +2484,22 @@ void MainComponent::stepUiBench() {
         break;
     case 2: // warm-up, then the tool window and the dyno
         if (elapsed >= settings.warmupSeconds) {
+            if (settings.switchTo.isNotEmpty()) {
+                for (std::size_t index = 0; index < presets_.size(); ++index) {
+                    if (!juce::String(presets_[index].config.name).containsIgnoreCase(settings.switchTo)) continue;
+                    const auto start = juce::Time::getMillisecondCounterHiRes();
+                    selectEngine(static_cast<int>(index));
+                    run.switchMs = juce::Time::getMillisecondCounterHiRes() - start;
+                    run.switchRuntimeMs = lastLoadRuntimeMs_;
+                    run.switchViewMs = lastLoadViewMs_;
+                    run.switchWall = start;
+                    if (runtime_) {
+                        runtime_->setIgnitionEnabled(true);
+                        runtime_->setStarterEngaged(true);
+                    }
+                    break;
+                }
+            }
             if (settings.open == "ecu") showEcuTuner();
             else if (settings.open == "exhaust") showExhaustDesigner();
             else if (settings.open == "fuel") showFuelWindow();
@@ -2376,6 +2523,9 @@ void MainComponent::stepUiBench() {
         }
         break;
     case 3: // one sample a second
+        if (run.switchMs >= 0.0 && run.switchSceneShownMs < 0.0 && !viewport_.scenePending())
+            run.switchSceneShownMs = juce::Time::getMillisecondCounterHiRes() - run.switchWall;
+        if (run.switchMs >= 0.0 && runtime_ && model_.state.rpm > 500.0) runtime_->setStarterEngaged(false);
         if (now - run.lastSampleWall >= 1.0) {
             const auto thread = ui::currentThreadCpuSeconds();
             const auto process = ui::processCpuSeconds();
@@ -2415,7 +2565,12 @@ void MainComponent::stepUiBench() {
         if (elapsed >= (settings.captureMarker != juce::File() ? settings.captureHoldSeconds : 0.0)) {
             if (settings.output != juce::File())
                 (void)settings.output.replaceWithText(
-                    ui::uiBenchCsv(settings, juce::String(config_.name), run.samples));
+                    ui::uiBenchCsv(settings, juce::String(config_.name), run.samples)
+                    + (run.switchMs < 0.0 ? juce::String()
+                       : "# switch to " + juce::String(config_.name) + ": message thread "
+                            + juce::String(run.switchMs, 1) + " ms (runtime " + juce::String(run.switchRuntimeMs, 1)
+                            + " ms, 3-D view " + juce::String(run.switchViewMs, 1) + " ms), scene shown after "
+                            + juce::String(run.switchSceneShownMs, 1) + " ms\n"));
             next();
             juce::JUCEApplicationBase::quit();
         }

@@ -8,6 +8,14 @@
 
 namespace enginelab {
 
+/** What a valve keeps of a two-valve side's diameter when there are
+ *  `valvesPerSide` of them: sqrt(2 / n) from three up, so n * d^2 stays a
+ *  two-valve side's; 1 for one or two. The simulator's valve area applies it
+ *  to its own two-valve ratio (EngineSimulator.cpp `effectiveValveAreaMm2`). */
+[[nodiscard]] inline double multiValveShare(std::uint32_t valvesPerSide) noexcept {
+    return valvesPerSide <= 2U ? 1.0 : std::sqrt(2.0 / static_cast<double>(valvesPerSide));
+}
+
 /**
  * A poppet valve's head diameter over the bore when the engine file writes
  * none, for `valvesPerSide` valves on that side (intake or exhaust). The one
@@ -32,7 +40,7 @@ namespace enginelab {
     if (valvesPerSide == 1U) return intake ? 0.50 : 0.41;
     const auto pair = intake ? 0.40 : 0.34;
     if (valvesPerSide <= 2U) return pair;
-    return pair * std::sqrt(2.0 / static_cast<double>(valvesPerSide));
+    return pair * multiValveShare(valvesPerSide);
 }
 
 /** The valve diameter a bore and a valve count give when none is written:

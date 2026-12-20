@@ -5,6 +5,7 @@
 #include <enginelab/events/ExhaustAcousticSample.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
+#include <enginelab/foundation/SizedArray.hpp>
 #include <enginelab/foundation/SpscQueue.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/simulation/DynoAbsorberController.hpp>
@@ -37,7 +38,33 @@ using CylinderPressureQueue = SpscQueue<CylinderPressureSample, 8'192>;
 using ExhaustAcousticQueue = SpscQueue<ExhaustAcousticSample, 2'048>;
 enum class AudioExhaustPreset : int { street = 0, openHeaders = 1, turboMuffled = 2, longTube = 3, motorcycle = 4 };
 
+/** Per-cylinder and per-path lanes a RealtimeAudioState holds until
+ *  sizeFor() gives it the engine's: what every engine had before the lanes
+ *  followed the engine (32 cylinders, 8 paths), so a test that fills one by
+ *  hand still finds them. */
+inline constexpr std::size_t defaultAudioCylinderLanes = 32;
+inline constexpr std::size_t defaultAudioPathLanes = 8;
+
 struct RealtimeAudioState final {
+    /** Lanes for `cylinders` and `paths`, never fewer than the defaults.
+     *  Allocates and resets every lane: before the audio and physics threads
+     *  start (EngineRuntime's constructor). */
+    void sizeFor(std::size_t cylinders, std::size_t paths) {
+        const auto cylinderLanes = std::max(cylinders, defaultAudioCylinderLanes);
+        const auto pathLanes = std::max(paths, defaultAudioPathLanes);
+        cylinderPan.resize(cylinderLanes);
+        exhaustPathOpenness.resize(pathLanes, 0.5F);
+        exhaustPathReflectionSeconds.resize(pathLanes, 0.006F);
+        exhaustPathGain.resize(pathLanes, 1.0F);
+        exhaustPathMufflerExpansionRatio.resize(pathLanes);
+        exhaustPathMufflerTraversalSeconds.resize(pathLanes);
+        cylinderExhaustPathIndex.resize(cylinderLanes);
+        cylinderId.resize(cylinderLanes);
+        cylinderExhaustGain.resize(cylinderLanes, 1.0F);
+        runnerDelaySeconds.resize(cylinderLanes);
+        cylinderExhaustAreaM2.resize(cylinderLanes);
+        exhaustPathOutletAreaM2.resize(pathLanes);
+    }
     std::atomic<float> rpm { 0.0F };
     std::atomic<float> throttle { 0.0F };
     std::atomic<float> load { 0.0F };
@@ -50,7 +77,7 @@ struct RealtimeAudioState final {
     std::atomic<float> cylinderDisplacementLitres { 0.5F };
     std::atomic<float> boreStrokeRatio { 1.0F };
     std::atomic<float> bankSeparation { 0.0F };
-    std::array<std::atomic<float>, 32> cylinderPan {};
+    AtomicArray<float> cylinderPan { defaultAudioCylinderLanes };
     std::atomic<float> exhaustOpenness { 0.5F };
     std::atomic<float> manifoldPressureKpa { 101.325F };
     std::atomic<float> exhaustPressureKpa { 101.325F };
@@ -63,35 +90,24 @@ struct RealtimeAudioState final {
     std::atomic<float> ambientTemperatureC { 20.0F };
     std::atomic<std::uint64_t> producerTimeNanoseconds { 0 };
     std::atomic<std::uint32_t> exhaustPathCount { 1 };
-    std::array<std::atomic<float>, 8> exhaustPathOpenness {
-        0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.5F
-    };
-    std::array<std::atomic<float>, 8> exhaustPathReflectionSeconds {
-        0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F
-    };
-    std::array<std::atomic<float>, 8> exhaustPathGain {
-        1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F
-    };
+    AtomicArray<float> exhaustPathOpenness { defaultAudioPathLanes, 0.5F };
+    AtomicArray<float> exhaustPathReflectionSeconds { defaultAudioPathLanes, 0.006F };
+    AtomicArray<float> exhaustPathGain { defaultAudioPathLanes, 1.0F };
     // Expansion-chamber silencer on each collector-to-outlet duct, published as
     // bare geometry: the expansion ratio (chamber area / duct area) and the
     // one-way traversal time. A zero on either means "no chamber", which the
     // audio element renders as an exact through-connection -- the correct model
     // for an open stack, and what every engine gets until it configures one.
-    std::array<std::atomic<float>, 8> exhaustPathMufflerExpansionRatio {};
-    std::array<std::atomic<float>, 8> exhaustPathMufflerTraversalSeconds {};
-    std::array<std::atomic<std::uint32_t>, 32> cylinderExhaustPathIndex {};
+    AtomicArray<float> exhaustPathMufflerExpansionRatio { defaultAudioPathLanes };
+    AtomicArray<float> exhaustPathMufflerTraversalSeconds { defaultAudioPathLanes };
+    AtomicArray<std::uint32_t> cylinderExhaustPathIndex { defaultAudioCylinderLanes };
     /** Stable IDs let a compiled acoustic graph map its port order back to the
      * configuration-order pressure telemetry without assuming either order. */
-    std::array<std::atomic<std::uint32_t>, 32> cylinderId {};
+    AtomicArray<std::uint32_t> cylinderId { defaultAudioCylinderLanes };
     // Per-cylinder graph transmission. The pressure renderer applies it before
     // the runner waveguide; firing events carry the same metric in their own
     // payload, so neither source is multiplied again at the path output.
-    std::array<std::atomic<float>, 32> cylinderExhaustGain {
-        1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F,
-        1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F,
-        1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F,
-        1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F
-    };
+    AtomicArray<float> cylinderExhaustGain { defaultAudioCylinderLanes, 1.0F };
     std::atomic<float> volume { 1.0F };
     std::atomic<float> convolution { 0.45F };
     std::atomic<float> highFrequencyGain { 1.0F };
@@ -141,14 +157,19 @@ struct RealtimeAudioState final {
     std::atomic<float> compressorPowerWatts { 0.0F };
     std::atomic<float> turbinePowerWatts { 0.0F };
     std::atomic<float> blowOffMassFlowKgPerSecond { 0.0F };
+    /** EngineState::turbineInletTemperatureC and turbineOutletPressureKpa:
+     *  the turbine's and the wastegate's jets in their own gas
+     *  (ForcedInductionAcoustics::jetMediaFor). */
+    std::atomic<float> turbineInletTemperatureC { 22.0F };
+    std::atomic<float> turbineOutletPressureKpa { 101.325F };
     std::atomic<int> forcedInductionKind { 0 };  // 0 none, 1 turbocharger, 2 supercharger
     std::atomic<float> meanBoreMm { 84.0F };
     std::atomic<float> peakPistonAccelerationG { 0.0F };
-    std::array<std::atomic<float>, 32> runnerDelaySeconds {};
+    AtomicArray<float> runnerDelaySeconds { defaultAudioCylinderLanes };
     // Acoustic scattering uses cross-sectional admittance instead of assuming
     // that every primary and outlet has the same impedance.
-    std::array<std::atomic<float>, 32> cylinderExhaustAreaM2 {};
-    std::array<std::atomic<float>, 8> exhaustPathOutletAreaM2 {};
+    AtomicArray<float> cylinderExhaustAreaM2 { defaultAudioCylinderLanes };
+    AtomicArray<float> exhaustPathOutletAreaM2 { defaultAudioPathLanes };
 };
 static_assert(std::atomic<float>::is_always_lock_free, "Realtime audio telemetry requires lock-free float atomics");
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
@@ -355,8 +376,8 @@ public:
     [[nodiscard]] const ExhaustGraph& exhaustGraph() const noexcept { return exhaust_; }
     /**
      * Resize or remesh the exhaust of the running engine without restarting
-     * it: the exhaust of `edited` (its `exhaust` and `exhaustPaths`; nothing
-     * else is read) replaces the running one at the next 240 Hz boundary, and
+     * it: the exhaust of `edited` (its `exhaust`, `exhaustPaths`, `exhaustValve`
+     * and `solver.exhaustOutletRefinementMm`; nothing else is read) replaces the running one at the next 240 Hz boundary, and
      * the new gas network takes over the gas and wall state of the old one.
      * `targetCellLengthM` remeshes it; absent keeps the current mesh.
      *
@@ -513,6 +534,21 @@ public:
                 std::clamp(seconds, 30.0, 300.0),
                 std::memory_order_relaxed);
     }
+    /** Instruments only: the physics thread releases the starter, and presses
+     * D as `startDyno()` would, on the first frame whose simulated time has
+     * reached the given second. A harness polling the snapshot presses D at
+     * a wall-clock moment, so load picked its start state; this one does not
+     * depend on scheduling. A negative time cancels. Set before `start()`. */
+    void scheduleStarterRelease(double simulationSeconds) noexcept {
+        scheduledStarterReleaseSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
+    void scheduleDynoStart(double simulationSeconds) noexcept {
+        scheduledDynoStartSeconds_.store(
+            std::isfinite(simulationSeconds) ? simulationSeconds : -1.0,
+            std::memory_order_relaxed);
+    }
 private:
     void run(std::stop_token stopToken);
     void beginDynoSession();
@@ -647,6 +683,8 @@ private:
     std::atomic<std::size_t> physicsThreadCpuSets_ { 0 };
     std::atomic<bool> physicsThreadThrottlingOptOut_ { false };
     std::atomic<double> dynoMaximumDurationSeconds_ { 60.0 };
+    std::atomic<double> scheduledStarterReleaseSeconds_ { -1.0 };
+    std::atomic<double> scheduledDynoStartSeconds_ { -1.0 };
     std::atomic<bool> paused_ { false };
     std::atomic<bool> realtimeThrottleEnabled_ { true };
     std::atomic<bool> realtimeLoadProtectionEnabled_ { true };
@@ -713,6 +751,14 @@ private:
     bool dynoPullDownRequired_ { false };
     double dynoThrottleCommand_ { 0.18 };
     std::uint32_t dynoRecoveryCount_ { 0 };
+    /** After a recovery: how long the engine has held near the target under
+     * the preparation brake. The sweep resumes only once it has settled. */
+    double dynoRecoverySettledSeconds_ { 0.0 };
+    /** Set when the brake stalled the engine more often than the run allows. */
+    bool dynoControllerFailed_ { false };
+    /** The frame-mean shaft speed through an 8 rad/s filter: what a stall
+     * decision reads beside the end-of-frame speed. */
+    double dynoShaftFilteredRpm_ { 0.0 };
     double dynoBrakeTorqueNm_ { 0.0 };
     std::optional<DynoWindowEstimate> previousRampEstimate_;
     double lastCompletedBrakeCycleTorqueNm_ { 0.0 };

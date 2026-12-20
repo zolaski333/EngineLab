@@ -61,6 +61,22 @@ constexpr std::size_t maximumComponents = 256;
     }
 }
 
+/** The exhaust network's cells at the engine's production mesh, its fine
+ *  outlet mesh (solver.exhaustOutletRefinementMm) included; zero when it does
+ *  not compile. The time step is the CFL length's; the work is the cells'. */
+[[nodiscard]] std::size_t exhaustCellCount(const EngineConfig& config) {
+    try {
+        const auto graph = ExhaustGraph::makeForEngine(config);
+        auto mesh = gasdynamics::realtimeExhaustFeedbackDiscretisation();
+        mesh.targetCellLengthM = EngineSimulator::productionExhaustCellLengthM(config);
+        mesh.outletRefinementReachM = config.solver.exhaustOutletRefinementMm * 0.001;
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(graph, mesh);
+        return layout.valid() ? layout.totalCellCount() : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
 [[nodiscard]] const char* componentTypeName(ExhaustComponentType type) noexcept {
     switch (type) {
     case ExhaustComponentType::pipe: return "Pipe";
@@ -144,7 +160,8 @@ private:
     Select select_;
 };
 
-class ExhaustGraphCanvas final : public juce::Component, public juce::SettableTooltipClient {
+class ExhaustGraphCanvas final : public juce::Component, public juce::SettableTooltipClient,
+                                 public ExhaustFlowView {
 public:
     using PathProvider = std::function<const ExhaustPathConfig*()>;
     using SelectionProvider = std::function<std::uint32_t()>;
@@ -157,6 +174,13 @@ public:
         : pathProvider_(std::move(pathProvider)), selectionProvider_(std::move(selectionProvider)),
           selectionCallback_(std::move(selectionCallback)), rotorOf_(std::move(rotorOf)) {
         setWantsKeyboardFocus(true);
+        setComponentID("exhaust-flow");
+    }
+
+    [[nodiscard]] std::vector<juce::Rectangle<float>> nodeBoxes() const override {
+        std::vector<juce::Rectangle<float>> boxes;
+        for (const auto& [id, bounds] : nodeBounds_) boxes.push_back(bounds);
+        return boxes;
     }
 
     /** A node dragged onto another: connect them. */
@@ -308,11 +332,16 @@ public:
         const auto nodesWidth = std::max(100.0F, graph.getRight() - nodesLeft);
         const auto columnWidth = nodesWidth / static_cast<float>(std::max(1, maximumLevel + 1));
         const auto nodeWidth = std::clamp(columnWidth - 18.0F, 72.0F, 132.0F);
-        constexpr float nodeHeight = 48.0F;
+        constexpr float fullNodeHeight = 48.0F;
+        constexpr float nodeGap = 4.0F;
 
         for (std::size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex) {
             const auto& column = columns[columnIndex];
             const auto rowHeight = graph.getHeight() / static_cast<float>(std::max<std::size_t>(1U, column.size()));
+            // A tall column (a V8's eight primaries) shrinks its boxes to its
+            // rows: at 48 px each overlapped the next (screen tour
+            // 2026-12-11).
+            const auto nodeHeight = std::clamp(rowHeight - nodeGap, 1.0F, fullNodeHeight);
             for (std::size_t row = 0; row < column.size(); ++row) {
                 const auto x = nodesLeft + static_cast<float>(columnIndex) * columnWidth
                     + (columnWidth - nodeWidth) * 0.5F;
@@ -354,7 +383,8 @@ public:
         const auto sourceSpacing = graph.getHeight() / static_cast<float>(sourceRows);
         for (std::size_t index = 0; index < sourceCount; ++index) {
             const auto y = graph.getY() + (static_cast<float>(index) + 0.5F) * sourceSpacing;
-            const juce::Rectangle<float> pill(graph.getX(), y - 11.0F, cylinderWidth, 22.0F);
+            const auto pillHeight = std::clamp(sourceSpacing - 2.0F, 1.0F, 22.0F);
+            const juce::Rectangle<float> pill(graph.getX(), y - pillHeight * 0.5F, cylinderWidth, pillHeight);
             std::vector<std::uint32_t> pillCylinders;
             for (const auto cylinderId : path->cylinderIds)
                 if (sourceRow[cylinderId] == index) pillCylinders.push_back(cylinderId);
@@ -362,7 +392,7 @@ public:
             graphics.setColour(ui::colours::selection);
             graphics.fillRoundedRectangle(pill, ui::cornerRadius);
             graphics.setColour(ui::colours::muted);
-            graphics.setFont(juce::FontOptions(11.0F, juce::Font::bold));
+            graphics.setFont(juce::FontOptions(std::min(11.0F, pillHeight), juce::Font::bold));
             graphics.drawText(sourceLabels[index], pill.toNearestInt(), juce::Justification::centred);
             // What this source feeds: its components, or past a rotor's port
             // passage, what the passage feeds.
@@ -400,13 +430,20 @@ public:
             graphics.drawRoundedRectangle(bounds, ui::cornerRadius, selected ? 2.5F : 1.0F);
             graphics.setColour(juce::Colours::white);
             graphics.setFont(juce::FontOptions(12.0F, juce::Font::bold));
-            graphics.drawText("#" + juce::String(component.id) + "  " + componentTypeName(component.type)
-                                  + (component.inletValve ? "  + valve" : ""),
-                              bounds.removeFromTop(25.0F).toNearestInt(), juce::Justification::centred);
+            const auto title = "#" + juce::String(component.id) + "  " + componentTypeName(component.type)
+                + (component.inletValve ? "  + valve" : "");
+            const auto detail = ui::fixed(component.diameterMm, 0) + " mm"
+                + (component.lengthMm > 0.0 ? "  x  " + ui::fixed(component.lengthMm, 0) + " mm" : "");
+            if (bounds.getHeight() < 40.0F) {
+                // Too short for two lines: the title only (the properties
+                // panel shows the size of the selected part).
+                graphics.setFont(juce::FontOptions(std::min(12.0F, bounds.getHeight() - 4.0F), juce::Font::bold));
+                graphics.drawFittedText(title, bounds.toNearestInt(), juce::Justification::centred, 1);
+                continue;
+            }
+            graphics.drawText(title, bounds.removeFromTop(25.0F).toNearestInt(), juce::Justification::centred);
             graphics.setColour(ui::colours::text);
             graphics.setFont(juce::FontOptions(10.0F));
-            const auto detail = juce::String(component.diameterMm, 0) + " mm"
-                + (component.lengthMm > 0.0 ? "  x  " + juce::String(component.lengthMm, 0) + " mm" : "");
             graphics.drawText(detail, bounds.toNearestInt(), juce::Justification::centred);
         }
 
@@ -619,20 +656,31 @@ public:
 
         auto pathTools = bounds.removeFromTop(34);
         pathTools.removeFromLeft(290);
-        pathCylinderSelector_.setBounds(pathTools.removeFromLeft(220).reduced(2, 3));
-        pathTools.removeFromLeft(6);
-        destinationPathSelector_.setBounds(pathTools.removeFromLeft(220).reduced(2, 3));
-        pathTools.removeFromLeft(6);
-        moveCylinderButton_.setBounds(pathTools.removeFromLeft(130).reduced(2, 3));
         redoButton_.setBounds(pathTools.removeFromRight(80).reduced(2, 3));
         pathTools.removeFromRight(4);
         undoButton_.setBounds(pathTools.removeFromRight(80).reduced(2, 3));
+        pathTools.removeFromRight(10);
+        fineOutletToggle_.setBounds(pathTools.removeFromRight(150).reduced(2, 3));
+        pathTools.removeFromRight(10);
+        // The two selectors share what is left, 220 px each at most: the
+        // window's 1,100 px minimum leaves them ~160.
+        const auto selectorWidth = std::clamp((pathTools.getWidth() - 6 - 6 - 130) / 2, 100, 220);
+        pathCylinderSelector_.setBounds(pathTools.removeFromLeft(selectorWidth).reduced(2, 3));
+        pathTools.removeFromLeft(6);
+        destinationPathSelector_.setBounds(pathTools.removeFromLeft(selectorWidth).reduced(2, 3));
+        pathTools.removeFromLeft(6);
+        moveCylinderButton_.setBounds(pathTools.removeFromLeft(130).reduced(2, 3));
         bounds.removeFromTop(5);
 
         statusLabel_.setBounds(bounds.removeFromBottom(29));
         bounds.removeFromBottom(8);
 
-        auto graphArea = bounds.removeFromTop(std::clamp(bounds.getHeight() * 46 / 100, 260, 390));
+        // The panels under the flow view keep the height their fields need:
+        // at 1,280 x 720 the last property fields ran under the packing
+        // buttons (screen tour 2026-12-11). The flow view gives way first.
+        constexpr int propertyPanelHeight = 25 + 30 + 7 + 6 * 44 + 8 + 40;
+        auto graphArea = bounds.removeFromTop(std::clamp(
+            std::min(bounds.getHeight() * 46 / 100, bounds.getHeight() - 8 - propertyPanelHeight), 150, 390));
         graphGroup_.setBounds(graphArea);
         graphCanvas_.setBounds(graphArea.reduced(10, 24));
         // On the flow view's title line, at its right: what it draws on.
@@ -788,6 +836,15 @@ private:
         moveCylinderButton_.setTooltip(
             "Moves the cylinder to the chosen path and repairs the roots of the custom DAG.");
         moveCylinderButton_.onClick = [this] { moveCylinderToPath(); };
+        fineOutletToggle_.setButtonText("Fine outlet mesh");
+        fineOutletToggle_.setTooltip(
+            "Off by default. Cuts the last 0.3 m before each outlet into the network's finest cells, so "
+            "outside air no longer leaks back to the valves through one coarse cell at idle (the idle "
+            "control hides that air in the engine speed; a carburettor cannot). Same time step, more "
+            "cells, more work; the sound moves a little. Saved with the engine.");
+        fineOutletToggle_.setComponentID("exhaust-fine-outlet");
+        fineOutletToggle_.setColour(juce::ToggleButton::textColourId, ui::colours::label);
+        fineOutletToggle_.onClick = [this] { setFineOutletMesh(fineOutletToggle_.getToggleState()); };
 
         componentList_.setModel(&componentModel_);
         componentList_.setRowHeight(26);
@@ -912,6 +969,7 @@ private:
         addAndMakeVisible(pathCylinderSelector_);
         addAndMakeVisible(destinationPathSelector_);
         addAndMakeVisible(moveCylinderButton_);
+        addAndMakeVisible(fineOutletToggle_);
         addAndMakeVisible(undoButton_);
         addAndMakeVisible(redoButton_);
         addAndMakeVisible(graphCanvas_);
@@ -991,8 +1049,8 @@ private:
         pathSelector_.clear(juce::dontSendNotification);
         for (std::size_t index = 0; index < working_.exhaustPaths.size(); ++index) {
             const auto& path = working_.exhaustPaths[index];
-            pathSelector_.addItem("Path #" + juce::String(path.id) + "  ("
-                + juce::String(path.cylinderIds.size()) + " cyl.)", static_cast<int>(index) + 1);
+            pathSelector_.addItem("Path #" + juce::String(path.id) + "  (" + sourcesText(path.cylinderIds) + ")",
+                                  static_cast<int>(index) + 1);
         }
         pathSelector_.setSelectedItemIndex(selectedPathIndex_, juce::dontSendNotification);
     }
@@ -1005,8 +1063,21 @@ private:
         connectionList_.updateContent();
         mappingList_.updateContent();
         loadSelectedComponent();
+        fineOutletToggle_.setToggleState(working_.solver.exhaustOutletRefinementMm > 0.0,
+                                         juce::dontSendNotification);
         graphCanvas_.repaint();
         resized();
+    }
+
+    /** The engine's opt-in outlet refinement (SolverConfig), as one undo step. */
+    void setFineOutletMesh(bool on) {
+        const auto wanted = on ? defaultExhaustOutletRefinementMm : 0.0;
+        if ((working_.solver.exhaustOutletRefinementMm > 0.0) == on) return;
+        rememberForUndo();
+        working_.solver.exhaustOutletRefinementMm = wanted;
+        setStatus(on ? juce::String("Fine outlet mesh on (the last 0.3 m before each outlet). "
+                                    "Validate and apply to hear it.")
+                     : juce::String("Fine outlet mesh off. Validate and apply to hear it."), false);
     }
 
     [[nodiscard]] std::optional<std::uint32_t> selectedPathCylinderId() const {
@@ -1055,7 +1126,7 @@ private:
             if (static_cast<int>(index) == selectedPathIndex_) continue;
             const auto& candidate = working_.exhaustPaths[index];
             destinationPathSelector_.addItem("To path #" + juce::String(candidate.id)
-                + " (" + juce::String(candidate.cylinderIds.size()) + " cyl.)",
+                + " (" + sourcesText(candidate.cylinderIds) + ")",
                 static_cast<int>(index) + 1);
             if (previousDestination && candidate.id == *previousDestination)
                 preferredDestinationRow = row;
@@ -1483,8 +1554,8 @@ private:
             safe->working_.exhaustValve.openAboveRpm = values[0];
             safe->working_.exhaustValve.openAboveThrottle = values[1] / 100.0;
             safe->working_.exhaustValve.travelSeconds = values[2];
-            safe->setStatus("Valve: opens above " + juce::String(values[0], 0) + " rpm or "
-                                + juce::String(values[1], 0) + " % throttle, " + juce::String(values[2], 2)
+            safe->setStatus("Valve: opens above " + ui::fixed(values[0], 0) + " rpm or "
+                                + ui::fixed(values[1], 0) + " % throttle, " + juce::String(values[2], 2)
                                 + " s of travel. Apply to hear it.", false);
         }), false);
     }
@@ -1702,6 +1773,17 @@ private:
             [cylinderId](const CylinderConfig& cylinder) { return cylinder.id == cylinderId; });
         return found == working_.cylinders.end() ? -1
             : static_cast<int>(std::distance(working_.cylinders.begin(), found) / 3);
+    }
+
+    /** What a path collects: its cylinders, or a rotary's rotors (a 13B's
+     *  path read "6 cyl.", its six faces; screen tour 2026-12-11). */
+    [[nodiscard]] juce::String sourcesText(const std::vector<std::uint32_t>& cylinderIds) const {
+        if (working_.cycle != EngineCycle::rotary)
+            return juce::String(static_cast<int>(cylinderIds.size())) + " cyl.";
+        std::unordered_set<int> rotors;
+        for (const auto id : cylinderIds) rotors.insert(rotorOf(id));
+        const auto count = static_cast<int>(rotors.size());
+        return juce::String(count) + (count == 1 ? " rotor" : " rotors");
     }
 
     [[nodiscard]] juce::String cylinderName(std::uint32_t cylinderId) const {
@@ -2169,6 +2251,14 @@ private:
         } else {
             text += " (solver cost unchanged).";
         }
+        // The fine outlet mesh keeps the time step and adds cells.
+        if (working_.solver.exhaustOutletRefinementMm != baseline_.solver.exhaustOutletRefinementMm) {
+            const auto before = exhaustCellCount(baseline_);
+            const auto after = exhaustCellCount(working_);
+            if (before > 0 && after > 0)
+                text += " Exhaust cells " + juce::String(static_cast<int>(before)) + " -> "
+                    + juce::String(static_cast<int>(after)) + " (fine outlet mesh).";
+        }
         return text;
     }
 
@@ -2247,6 +2337,7 @@ private:
     juce::ComboBox pathCylinderSelector_;
     juce::ComboBox destinationPathSelector_;
     juce::TextButton moveCylinderButton_;
+    juce::ToggleButton fineOutletToggle_;
     juce::TextButton undoButton_;
     juce::TextButton redoButton_;
     juce::Label statusLabel_;

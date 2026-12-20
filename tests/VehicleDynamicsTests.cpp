@@ -13,6 +13,7 @@
 #include <numbers>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 void require(bool condition, std::string_view message) {
@@ -185,6 +186,46 @@ int main() {
             [](const auto& item) { return item.code == "injection.capacity"; });
         require(saturated,
             "one saturated injector must not be hidden by the cylinder average");
+    }
+
+    {
+        // Owner 2026-11-27: the status bar showed a fault on engines running
+        // well. At the limiter is not over-revving; the worst comes first; a
+        // one-frame reading does not show, a damaging one shows at once.
+        using enginelab::Diagnostic;
+        using enginelab::DiagnosticSeverity;
+        const auto has = [](const std::vector<Diagnostic>& list, std::string_view code) {
+            return std::any_of(list.begin(), list.end(), [&](const Diagnostic& item) { return item.code == code; });
+        };
+        auto config = enginelab::makeDefaultInlineFour();
+        config.redlineRpm = 6'800.0;
+        config.ignition.revLimitRpm = 7'200.0;
+        enginelab::EngineState state;
+        state.rpm = 7'200.0;
+        state.activeRevLimitRpm = 7'200.0;
+        require(!has(enginelab::EngineDiagnostics {}.evaluate(config, state), "mechanical.overrev"),
+            "an engine at its limiter, past its redline, is not over-revving");
+        state.rpm = 7'500.0;
+        state.coolantTemperatureC = 120.0;
+        state.tractionLimited = true;
+        state.throttle = 0.5;
+        const auto evaluated = enginelab::EngineDiagnostics {}.evaluate(config, state);
+        require(has(evaluated, "mechanical.overrev"), "4 % past the limit is over-revving");
+        require(std::is_sorted(evaluated.begin(), evaluated.end(),
+                    [](const Diagnostic& a, const Diagnostic& b) { return a.severity > b.severity; }),
+            "diagnostics come most severe first");
+
+        const Diagnostic hot { DiagnosticSeverity::warning, "thermal.coolant", "hot" };
+        const Diagnostic overrev { DiagnosticSeverity::critical, "mechanical.overrev", "overrev" };
+        enginelab::DiagnosticFilter filter;
+        require(filter.update({ hot }, 10.0).empty(), "a reading of one frame does not show");
+        require(filter.update({}, 10.5).empty() && filter.update({ hot }, 10.9).empty(),
+            "a reading under its onset does not show");
+        require(has(filter.update({ hot }, 11.0), "thermal.coolant"), "a reading held a second shows");
+        require(has(filter.update({}, 11.9), "thermal.coolant"), "it stays a second after it last held");
+        require(filter.update({}, 12.1).empty(), "and goes after it");
+        require(has(filter.update({ overrev }, 12.2), "mechanical.overrev"), "damage shows at once");
+        require(filter.update({ hot }, 1.0).empty(), "time running back (a new engine) starts over");
     }
 
     {

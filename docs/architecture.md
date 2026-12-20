@@ -37,7 +37,7 @@ catalog + diagnostics + serialization + scripting
 | `EngineLabSimulation` | Deterministic orchestration of the models and state integration; a bit-identical worker pool for the gas networks |
 | `EngineLabRuntime` | Simulation thread, transmission/vehicle, dyno, snapshots and bridge to audio |
 | `EngineLabAudio` | SI exhaust characteristics, passive radiation, explicit convolution and non-exhaust layers |
-| `EngineLabSerialization` | JSON/YAML round-trip in the current engine schema (9) and migration of older files |
+| `EngineLabSerialization` | JSON/YAML round-trip in the current engine schema (10), migration of older files, and the keys a file holds that this version does not read |
 | `EngineLabScripting` | Safe compilation of the `.els` DSL and a background dependency watcher |
 | `EngineLabCatalog` | Loading of the shipped engines and parts |
 | `EngineLabDiagnostics` | Explanatory diagnostics for the UI |
@@ -142,6 +142,17 @@ total area kept) and, on a four-stroke, a compression-release engine brake
 engine state of the last tick (`nitrousBlockers`, `exhaustValveOpening`,
 `vtecHighCylinderMask`, the launch-control limit bit).
 
+`OffByDefaultWindow` (*⋯ > Features off by default…*) lists, read-only, every
+feature a new engine has off: its name, what it does, where in the app it is
+turned on, its measured cost with the journal entry's date, and its switch.
+The list is `enginelab::offByDefaultFeatures`
+(`foundation/OffByDefaultFeatures.hpp`), the one place it is written:
+`EngineLab.OffByDefaultFeatures` fails when an engine file gains a switch that
+is off on a catalogue engine and is neither listed there nor named a design
+choice in the test. ECU switches and app settings are listed by hand; the
+test checks that each ECU one is 0 in every default table. Harness-only flags
+are not features of the app and are not listed.
+
 `PassByWindow` sets a pass-by run and its microphone: Start hands the
 settings to `EngineRuntime::startPassByRun`, where a `PassByDriver`
 (runtime, `PassByRun.hpp`) takes the pedals and the gears on the simulation
@@ -152,6 +163,29 @@ setPassByGeometry`, turns the camera's microphones off while a run is
 published, and, with Record WAV, `WavRecorder` writes what
 `getNextAudioBlock` plays (a background thread, 24-bit) until the end's
 sound has reached the microphone.
+
+`WhySoundWindow` (Listen > Why this sound) says in words what shapes the
+running engine's sound. It is read-only and reads nothing the simulation does
+not already publish: `analyseSoundGeometry` (diagnostics,
+`SoundExplanation.hpp`) takes the configuration and the exhaust graph the
+simulation compiles (`ExhaustGraph::makeForEngine`), and `explainSound` adds
+the `EngineState` of the last tick. Exact figures: each cylinder's firing
+top dead centre (`crank_offset_deg` plus its ignition offset), the intervals
+on the crank and at every collector (a merge joining more than one cylinder
+or rotor), how often the pattern repeats in a cycle (an uneven one has
+components under the pulse rate, the cross-plane V8 bank's 180-270-180-90 at
+the cycle frequency), pulse rates and engine orders at the live speed, the
+port-to-collector and port-to-outlet lengths, mufflers, X- and H-pipes,
+catalysts, side branches, valves, turbos, runners, and the live load,
+limiter, fuel cut, misfires and afterfire. Estimates, marked as such in the
+text and in the margin: quarter- and half-wave frequencies of those lengths
+at one gas temperature (the published exhaust temperature, the runners' air
+temperature), a simple expansion chamber's transmission loss
+(10 log10(1 + (m - 1/m)^2 / 4) at its odd quarter-waves), a closed side
+branch's quarter-wave. The window reads on the message thread only while
+shown, the geometry at most once a second and the text four times; the
+audio and physics threads never call it. Units are metric whatever the
+Units setting.
 
 **A box is inside its window when it shows whole there**, so a screen
 recorder's window capture films it. Alert boxes go through `ui::showMessage`
@@ -203,9 +237,11 @@ limiter in the current integration.
 ### Structural configuration
 
 JSON, YAML and `.els` all produce a complete `EngineConfig`. The decoders accept
-engine schemas 1 to 9 (`currentEngineSchemaVersion`); normalisation migrates an
-older file to schema 9 in memory, filling what each later schema added with its
-documented default, and every export writes schema 9. Normalisation makes explicit topologies authoritative, then
+engine schemas 1 to 10 (`currentEngineSchemaVersion`); normalisation migrates an
+older file to schema 10 in memory, filling what each later schema added with its
+documented default, and every export writes schema 10 with the version that
+wrote it (`enginelab_version`, for messages only; see *Engine files between
+versions*). Normalisation makes explicit topologies authoritative, then
 validation checks identifiers, ranges, cylinder assignments, solver frequency
 and acyclic graphs. An accepted configuration is used to build a new runtime.
 The old one is stopped only after its replacement could be created.
@@ -231,6 +267,48 @@ read: the engine never runs on other tables than its own. The file (JSON or YAML
 voicing the engine speaks with
 (`audio_voicing`: family and key); the voicing itself is read back from the
 catalogue's voicing files (`restoreAudioVoicing`).
+
+### Engine files between versions
+
+Users share engine files across versions, so a file either loads as it was
+written, or the load says what it did not keep, or it is refused with both
+versions named; never a silent loss.
+
+- **Schema.** A file carries `schema_version` and, since schema 10,
+  `enginelab_version` (the `project(EngineLab VERSION ...)` that wrote it).
+  The schema decides; the version only names the writer in messages. A file
+  of a newer schema is refused before anything else in it is read: "This
+  engine was saved by EngineLab 0.17.0 (engine file schema 11). EngineLab
+  0.16.0 reads engine file schemas 1 to 10: update EngineLab to open it."
+  Schema 10 migrates nothing from 9. It exists because about 120 keys were
+  added while the number stayed at 9 (from August to November 2026), and a
+  schema 9 reader (0.15.1 and earlier) loads a newer file while dropping the
+  keys it does not know without a word; it refuses schema 10.
+- **Keys not read.** `EngineDecodeResult::unknownKeys` lists every key of
+  the document the decoder never asked for, as a path
+  (`engine.cylinders[].swirl_ratio`, `[]` for every element), sorted. The JSON
+  decoder knows exactly: its tree's objects remember the keys looked up in
+  them (`EngineKeyTracking.hpp`), and whatever was never looked up is unread.
+  The YAML decoder judges a document against the keys the JSON decoder asks
+  of the same engine (the two read one vocabulary in one shape, which
+  `EngineLab.CatalogRoundTrip` and `EngineLab.EngineFileVersion` hold); a
+  YAML block of a feature the engine does not have (a nitrous block with
+  `fitted: false`) is not judged. A retired key of an old file (the overrun
+  pulse keys of schema 6) is listed too: its value is not read. The saved
+  engine file's own `ecu_calibration` is never listed.
+- **Who says it.** The app shows a non-blocking notice after an import or a
+  drop, with the clamped values of the same load ("loaded, not as written"),
+  and after an *Apply* in the JSON editor; the startup report lists a saved
+  engine's unread keys under "Not read". An `.els` base raises warning
+  `ES310`. The harnesses that take `--saved-engine` print the line on
+  stderr. A save writes what the engine holds, so it drops the unread keys:
+  the notice says so.
+- **When to raise the schema.** When an older reader would misread a file: a
+  key whose meaning changes, or a migration. A new key whose absence keeps
+  the old behaviour needs no new schema since 10: an older reader names it.
+- **Not covered.** The catalogue loader (`engines/*.engine.yaml`, shipped
+  with the build that reads them) reports nothing; the ECU tables inside a
+  saved engine follow their own schema (`docs/ecu-tuning.md`).
 
 Leaving an edited engine for another one keeps its edits for the session:
 `MainComponent` stores its configuration and its `CalibrationStore`, and
@@ -479,12 +557,14 @@ into the groups above: exhaust, cylinder sizes, settings, intake, camshafts,
 or `other`.
 `MainComponent::applyEngineEdit` takes each group live in turn and restarts
 only for `other` or a group the running engine refuses; cylinder sizes and
-camshafts take its ramp (the inspector's choice, 3 s from the JSON editor).
+camshafts are taken at the next cycle, with no ramp (the "Over 3 s / Next
+cycle" choice was removed on 2026-11-28: the two could not be told apart by
+ear; the runtime's `rampSeconds` stays, for the tests only).
 The JSON editor and the 3-D view's inspector go through it.
 
 Tune > Switch to version B (`MainComponent::switchAbVersion`, key 7) keeps the
 version not running in `abVersions_` and hands the other one to
-`applyEngineEdit` with no ramp, so the switch is heard at once. Each version
+`applyEngineEdit`, so the switch is heard at once. Each version
 also keeps its ECU tables (a calibration snapshot), published back into the
 running store when it is switched to; the ECU tuner reloads on the new
 revision. Switching engine or
@@ -897,7 +977,19 @@ solver's own state, not by an animation:
   makes the steel glow from the Draper point, 798 K, to orange-yellow at
   1,300 K, in every layer.
 - **Afterfire.** A flame at every outlet, lit by
-  `1 − exp(−heat release / 10 kW)` of the afterfire at the captured instant.
+  `1 − exp(−heat release / 10 kW)` of the afterfire whose gas leaves by that
+  outlet, at the captured instant (`GasFieldSnapshot::outlets`). The
+  simulator shares each reaction source out over the outlets its element
+  sends its gas to (`exhaustOutletShares`: the mean flow of a linear
+  resistance network, length over area squared per element, each cylinder
+  injecting the same flow, the outlets at ambient). A bank of its own, or two
+  like banks joined by an H's balance pipe (no mean flow crosses it), flames
+  only at its own tip; an X's well-mixed crossover or a muffler with two tips
+  sends its gas to both. A reaction in an element with no mean through-flow
+  (that balance pipe, a side resonator) goes by opening area.
+  The outlets sum to the total; a reaction no source names (more than the
+  result's 32 slots) is shared by opening area. A flame the view cannot bind
+  to a solver outlet takes the total, as every flame did before.
 
 Clicking a part opens an inspector: the part's authored geometry and, for a
 duct, the solver's pressure range, gas and wall temperatures and cell count
@@ -943,8 +1035,8 @@ had when it was selected. The camera stays and the part stays selected.
 A cylinder liner or piston offers the engine's bore and stroke the same way
 (1 mm, 0.1 mm with Shift), and its compression ratio (0.5, 0.1 with Shift;
 only the values edited are applied, so a chamber-geometry engine's ratio
-still follows its bore and stroke), with a choice between a 3 s ramp (the default) and
-the next cycle (a live bore and stroke change, see above). The view shows the target
+still follows its bore and stroke), taken at the next cycle (a live bore and
+stroke change, see above). The view shows the target
 size at once. A connecting rod offers the rods' length the same way (5 mm,
 0.5 mm with Shift), and the rod and piston masses (every cylinder's).
 
@@ -1059,7 +1151,7 @@ The other parts edit the same way, each through `MainComponent::applyEngineEdit`
 - an intake or exhaust valve: its cam's duration and lift; the cylinder
   heads: the intake and exhaust centrelines, with the lobe separation and
   the overlap. Every camshaft moves by the same amount, a variable profile's
-  high cam too, over the 3 s ramp or at the next cycle.
+  high cam too, at the next cycle.
 
 Two controls at the bottom right slow things down, and they are different.
 *0.25x / 0.5x / 1x* is the simulation's time scale

@@ -39,7 +39,7 @@ Original physics/data/script/UI-audio witnesses were recompiled and repeated aga
 
 Each item describes the trigger, evidence, impact and uncertainty. The three K entries are separately identified existing measurements. The complete [captured evidence](audit-evidence/evidence.md) and [probe sources/build scripts](audit-evidence/reproductions.md) preserve the witnesses without changing production code. The [continuation evidence](audit-evidence/continuation.md) and [additional sources](audit-evidence/continuation-reproductions.md) cover all added findings.
 
-Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner decision` waits for the owner; `open` is in lots 5-8, not started.
+Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner: kept as is` was decided by the owner on 2026-11-17 (nothing to do). No finding is `open`: the 3-D drawing items R01-R03 are reduced, not closed, and K02-K03 are blocked on reference data.
 
 | ID | Priority | Finding | Status |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [PH-02](#ph-02) | P1 | A malformed knock-limit curve is accepted and can produce NaN ignition commands | fixed 2f1fe31 |
 | [PH-03](#ph-03) | P2 | ECU reset leaves anti-lag timeout and feedback state from the preceding run | fixed 119deb7 |
 | [PH-04](#ph-04) | P2 | Road aerodynamic drag ignores the configured atmosphere | fixed a3c79b4 |
-| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner decision |
+| [PH-05](#ph-05) | P2 | Construction limits contradict the advertised range and the unlimited-build criterion | owner: kept as is (2026-11-17); paths lifted by S12 (2026-12-06), the other bounds remain |
 | [PH-06](#ph-06) | P2 | Live ambient-temperature edits leave retained thermal boundaries on the old atmosphere | fixed a3c79b4 |
 | [DR-01](#dr-01) | P1 | A new engine design can overwrite another saved engine through a filename collision | fixed b144b8a |
 | [DR-02](#dr-02) | P2 | A successful save can produce a file the application refuses to read | fixed b144b8a |
@@ -67,16 +67,16 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [UA-06](#ua-06) | P2 | A diagnostic export overwrites an existing tap despite overwrite being disabled | fixed ea253b4 |
 | [UA-07](#ua-07) | P2 | Pointer-only controls block ordinary keyboard access to several features | fixed 9fe99c9 |
 | [UA-08](#ua-08) | P1 | The A/B audio measurement harness aborts on its first engine | fixed 61095e2 |
-| [R01](#r01) | P2 | Catalogue pipes still intersect other pipes or themselves | reduced 1d569d4 (deepest 37 -> 28 mm; counts 4, 4 remain) |
+| [R01](#r01) | P2 | Catalogue pipes still intersect other pipes or themselves | reduced 1d569d4, then 2026-12-12 (catalogue 3 -> 2 clashes, 0 self; Hayabusa 0) |
 | [R02](#r02) | P2 | Some drawn pipes are substantially longer than the authored physics geometry | shown 1d569d4 (inspector gives the drawn length; 6 remain) |
 | [R03](#r03) | P3 | The routing checker reports 46 bends below its minimum bend-radius criterion | reduced 1d569d4 (46 -> 21) |
 | [V01](#v01) | P1 | An A/B response copied twenty times becomes twenty independent votes | fixed 78a71f7 |
 | [V02](#v02) | P2 | Entirely missing answers are accepted as a complete response set | fixed 78a71f7 |
 | [V03](#v03) | P2 | Known condition-mismatched recordings still enter global realism statistics | fixed 78a71f7 |
 | [V04](#v04) | P2 | Listening reports crash at 1,024 judgements | fixed 78a71f7 |
-| [V05](#v05) | P2 | The shipped recording manifest cannot run its documented required-reference comparison | owner decision |
-| [V06](#v06) | P2 | None of the ten field-recording references documents engine speed | owner decision |
-| [V07](#v07) | P2 | Designed-engine manufacturer checks never fail CI for a performance miss | owner decision |
+| [V05](#v05) | P2 | The shipped recording manifest cannot run its documented required-reference comparison | owner: kept as is (2026-11-17) |
+| [V06](#v06) | P2 | None of the ten field-recording references documents engine speed | owner: kept as is (2026-11-17) |
+| [V07](#v07) | P2 | Designed-engine manufacturer checks never fail CI for a performance miss | owner: kept as is (2026-11-17) |
 | [V08](#v08) | P3 | Documentation describes obsolete validation, format and live-edit behavior | fixed ec9db53 |
 | [K01](#k01) | P1 | The TS125 audio path loses roughly 7–9 dB at the low-frequency port source | fixed 2026-11-17: outlet low band at 200 Hz, on by default after the owner's A/B |
 | [K02](#k02) | P2 | The current exhaust port thermal model has no separate cooled-head port region | blocked 2026-11-17: no measured EGT or port-exit temperature of a catalogue engine to fix against |
@@ -128,7 +128,7 @@ Status: `fixed <commit>` on branch `fix/audit-2026-11-16` (lots 0-4); `owner dec
 | [RT-07](#rt-07) | P2 | Scene export emits invalid JSON for an accepted engine name | fixed 265c219 |
 | [RT-08](#rt-08) | P2 | A positive sub-sample measurement duration crashes the transfer probe | fixed fa56ab1 |
 | [RT-03](#rt-03) | P3 | Small active section headings have low contrast | fixed 9fe99c9 |
-| [RT-04](#rt-04) | P2 | Two generated-engine rated points miss the project's own 15% acceptance band | owner decision |
+| [RT-04](#rt-04) | P2 | Two generated-engine rated points miss the project's own 15% acceptance band | owner: kept as is (2026-11-17) |
 | [PKG-01](#pkg-01) | P2 | The release install set omits two statically linked libraries' full MIT notices | fixed 88ae161 |
 | [PKG-02](#pkg-02) | P2 | Shipped command-line tools default to the developer's source catalogue | fixed 0f2bbdd |
 | [UA-09](#ua-09) | P3 | The default dyno-statistics shortcut has no observable application effect | fixed 9fe99c9 |
@@ -272,6 +272,7 @@ its published validation ranges, to expose the sign error clearly.
 - **Observed:** eight cylinders succeeds; nine returns `Exhaust topology may contain at most 8 paths supported by audio`. The nominal designer input admits 1–32 cylinders (`src/catalog/src/EngineDesign.cpp:944`), but the designer gives each two-stroke cylinder a separate exhaust path (`:1460`, `:1601`), and validation caps exhaust paths at eight (`src/foundation/src/EngineTypes.cpp:1492`).
 - **Broader bounds:** the designer refuses more than 32 piston cylinders or ten rotary rotors (`EngineDesign.cpp:944-953`); the foundation caps redline at 20,000 rpm (`EngineTypes.cpp:919-922`) and crankshafts at eight (`:1248-1249`). These refusals occur before a capacity probe can establish whether a particular computer can run the engine.
 - **Impact/limits:** a supported-looking combination cannot be built, and hard bounds remain despite the standing rule in `.claude/CLAUDE.md` that there is no limit on what a user may build. No assertion is made that larger engines would run in real time. The nine-cylinder failure and broader exhaust-path bound are counted together, not as two independent defects.
+- **S12 (2026-12-06):** the eight-path bound is gone from validation, the path editor and audio (buffers sized at load); a designed V16 two-stroke (16 paths) and a V12 with one path a cylinder build, save and render (`EngineLab.LargeEngines`). Still bounded: 32 piston cylinders (the simulator's fixed per-cylinder state), ten rotors, eight crankshafts, 20,000 rpm, eight terminal resonators.
 
 <a id="ph-06"></a>
 

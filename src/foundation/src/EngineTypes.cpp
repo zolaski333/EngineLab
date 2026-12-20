@@ -82,6 +82,11 @@ EngineConfig makeEngine(std::string name, EngineLayout layout, std::uint32_t cou
     config.camshafts = cams;
     config.intake.plenumVolumeLitres = config.plenumVolumeLitres;
     config.intake.throttleDiameterMm = config.throttleDiameterMm;
+    // Idle air per litre, as the engine designer sizes it: the 12 mm2 field
+    // default left the 5.0 L V8 idling at 473 rpm for 720, and on the sourced
+    // dilution law (issue #9) it no longer started.
+    const auto litres = static_cast<double>(count) * 0.25 * std::numbers::pi * bore * bore * stroke * 1.0e-6;
+    config.intake.idleBypassAreaMm2 = 12.0 * litres;
     config.ignition.revLimitRpm = redline;
     config.cylinders.reserve(count);
     const auto spacing = 720.0 / static_cast<double>(count);
@@ -210,6 +215,8 @@ EngineConfig makeDefaultRadialFive() {
     config.coolingEfficiency = 2.6;
     config.plenumVolumeLitres = 6.4;
     config.throttleDiameterMm = 82.0;
+    // Idle air per litre, as makeEngine() and the designer size it (6.5 L).
+    config.intake.idleBypassAreaMm2 = 12.0 * 5.0 * 0.25 * std::numbers::pi * 114.0 * 114.0 * 127.0 * 1.0e-6;
     config.bankAngleDegrees = 72.0;
     config.camshafts = { 246.0, 250.0, 11.6, 11.2, 106.0, 110.0 };
     config.exhaust = { 920.0, 54.0, 96.0, 0.08, 110.0 };
@@ -482,6 +489,34 @@ bool vtecCamsFitted(const EngineConfig& config) noexcept {
     return firstVtecCamshaft(config) != nullptr;
 }
 
+ForcedInductionConfig turbochargerUnit(const ForcedInductionConfig& turbo, std::size_t unit) noexcept {
+    auto scaled = turbo;
+    const auto share = unit < turbo.unitSizes.size() ? turbo.unitSizes[unit] : 1.0;
+    if (share == 1.0 || !(share > 0.0)) return scaled;
+    // At the same pressure ratio and tip speed (withTurbochargerCount): the
+    // areas go as the flow, the wheels as its root and spin faster by as
+    // much, the inertia as mass times radius squared, the fifth power of the
+    // size, and journal-bearing loss at the design speed as the root.
+    const auto size = std::sqrt(share);
+    scaled.compressorDesignMassFlowKgPerSecond *= share;
+    scaled.turbineFlowAreaMm2 *= share;
+    scaled.wastegateFlowAreaMm2 *= share;
+    scaled.compressorInducerDiameterMm *= size;
+    scaled.turbineExducerDiameterMm *= size;
+    scaled.designShaftSpeedRpm /= size;
+    scaled.shaftInertiaKgM2 *= share * share * size;
+    scaled.bearingFrictionPowerWatts *= size;
+    return scaled;
+}
+
+bool turbochargerUnitsIdentical(const ForcedInductionConfig& turbo) noexcept {
+    const auto count = std::min<std::size_t>(std::max<std::uint32_t>(1U, turbo.turbochargerCount),
+        turbo.unitSizes.size());
+    for (std::size_t unit = 0; unit < count; ++unit)
+        if (turbo.unitSizes[unit] != 1.0) return false;
+    return true;
+}
+
 namespace {
 
 /** A custom lift profile stretched to another duration and lift: the high
@@ -546,8 +581,10 @@ void normaliseEngineConfig(EngineConfig& config) {
     // cellular catalyst-substrate geometry; schema 8 replaces the afterfire's
     // flat induction clock with an explicitly parameterised Livengood-Wu
     // correlation; schema 9 adds explicit paired ports and passive coupling
-    // for a four-port exhaust crossover. Older documents migrate to the
-    // documented defaults below.
+    // for a four-port exhaust crossover; schema 10 migrates nothing: it marks
+    // files 0.15.1 and earlier would read while dropping keys added under
+    // schema 9 (they refuse it), and readers since name the keys they do not
+    // read. Older documents migrate to the documented defaults below.
     const auto sourceSchemaVersion = config.schemaVersion;
     if (config.schemaVersion < currentEngineSchemaVersion)
         config.schemaVersion = currentEngineSchemaVersion;
@@ -933,6 +970,15 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
                    "the crankcase compression ratio 1.1-2.5, the scavenging loop 0.5-4 x bore "
                    "(0: a perfectly mixed cylinder)";
         if (const auto* windowError = twoStrokePortWindowsError(config)) return windowError;
+        // A curve must rise over the rig's range, SR_v 0-3: K1 < 0 and the
+        // slope K1 + 2 K2 SR_v still negative at 3 (GPBDEF, the one fitted
+        // curve with K2 > 0, turns at 3.05).
+        if (ports.scavengeCurve.enabled
+                && (!inRange(ports.scavengeCurve.k0, -0.5, 0.5) || !inRange(ports.scavengeCurve.k1, -4.0, -0.1)
+                    || !inRange(ports.scavengeCurve.k2, -2.0, 2.0)
+                    || !(ports.scavengeCurve.k1 + 6.0 * ports.scavengeCurve.k2 < 0.0)))
+            return "A two-stroke scavenging curve ln(1 - SE) = k0 + k1 SR + k2 SR^2 needs k0 -0.5 to 0.5, "
+                   "k1 -4 to -0.1, k2 -2 to 2, and must rise up to SR 3 (k1 + 6 k2 < 0)";
         if (ports.powerValveClosedExhaustPortOpenDegrees != 0.0
                 && (!inRange(ports.powerValveClosedExhaustPortOpenDegrees, ports.exhaustPortOpenDegrees + 1.0,
                         ports.transferPortOpenDegrees - 4.0)
@@ -1078,10 +1124,20 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || !(config.forcedInduction.compressorDesignMassFlowKgPerSecond == 0.0
             || inRange(config.forcedInduction.compressorDesignMassFlowKgPerSecond, 0.0001, 500.0))
         || outOfRange("forcedInduction.intercoolerEffectiveness", config.forcedInduction.intercoolerEffectiveness, 0.0, 0.95)
-        // Zero: 1.3 x the design speed. No ceiling: a user may build a wheel
-        // that never meets its line.
-        || !(config.forcedInduction.maximumShaftSpeedRpm == 0.0
-            || inRange(config.forcedInduction.maximumShaftSpeedRpm, 1'000.0, 1.0e9))
+        || outOfRange("forcedInduction.unitSizes[0]", config.forcedInduction.unitSizes[0], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[1]", config.forcedInduction.unitSizes[1], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[2]", config.forcedInduction.unitSizes[2], 0.1, 10.0)
+        || outOfRange("forcedInduction.unitSizes[3]", config.forcedInduction.unitSizes[3], 0.1, 10.0)
+        || outOfRange("forcedInduction.sequentialSwitchRpm", config.forcedInduction.sequentialSwitchRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialSwitchBoostShare",
+            config.forcedInduction.sequentialSwitchBoostShare, 0.0, 2.0)
+        || outOfRange("forcedInduction.sequentialHysteresisRpm", config.forcedInduction.sequentialHysteresisRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialReturnBoostShare",
+            config.forcedInduction.sequentialReturnBoostShare, 0.0, 2.0)
+        || outOfRange("forcedInduction.sequentialPreSpoolRpm", config.forcedInduction.sequentialPreSpoolRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialPreSpoolAreaShare",
+            config.forcedInduction.sequentialPreSpoolAreaShare, 0.0, 1.0)
+        || outOfRange("forcedInduction.sequentialValveSeconds", config.forcedInduction.sequentialValveSeconds, 0.0, 10.0)
         || outOfRange("thermal.regulatedCoolantTemperatureC", config.thermal.regulatedCoolantTemperatureC, 40.0, 130.0)
         || outOfRange("thermal.regulatedOilTemperatureC", config.thermal.regulatedOilTemperatureC, 40.0, 150.0)
         || !(config.thermal.coolantMassKjPerC == 0.0 || inRange(config.thermal.coolantMassKjPerC, 0.05, 500'000.0))
@@ -1287,7 +1343,8 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("solver.mechanicalFrequencyHz", config.solver.mechanicalFrequencyHz, 240.0, 50'000.0)
         || outOfRange("solver.maximumMechanicalFrequencyHz", config.solver.maximumMechanicalFrequencyHz, config.solver.mechanicalFrequencyHz, 100'000.0)
         || outOfRange("solver.maximumCrankDegreesPerStep", config.solver.maximumCrankDegreesPerStep, 0.1, 30.0)
-        || config.solver.gasSubsteps < 1 || config.solver.gasSubsteps > 32)
+        || config.solver.gasSubsteps < 1 || config.solver.gasSubsteps > 32
+        || outOfRange("solver.exhaustOutletRefinementMm", config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0))
         return rangeFailure.empty() ? std::string("Engine configuration contains non-finite or physically invalid values")
                                     : "Engine value out of range: " + rangeFailure;
     if (config.injection.fullLoadFuelLimit.size() > 64
@@ -1418,7 +1475,8 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
             || (cam.continuousControl.enabled && cam.continuousControl.samples.empty())
             || cam.continuousControl.samples.size() > 128
             || !validateFlowCurve(cam.intakeFlowCurve) || !validateFlowCurve(cam.exhaustFlowCurve)
-            || !(cam.exhaustPortHeadAreaFraction == 0.0 || inRange(cam.exhaustPortHeadAreaFraction, 0.2, 1.2)))
+            || !(cam.exhaustPortHeadAreaFraction == 0.0 || inRange(cam.exhaustPortHeadAreaFraction, 0.2, 1.2))
+            || !(cam.exhaustPortDiameterMm == 0.0 || inRange(cam.exhaustPortDiameterMm, 1.0, 400.0)))
             return false;
         for (std::size_t index = 0; index < cam.continuousControl.samples.size(); ++index) {
             const auto& sample = cam.continuousControl.samples[index];
@@ -1559,8 +1617,10 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
             return "Only articulated rods may define a master cylinder or articulation radius";
         }
     }
-    if (config.intakePaths.empty() || config.intakePaths.size() > 32)
-        return "Intake topology must contain between 1 and 32 paths";
+    // Every path holds at least one cylinder and each cylinder sits on one
+    // path, so the cylinder count bounds the paths: no cap of their own.
+    if (config.intakePaths.empty())
+        return "Intake topology must contain at least one path";
     std::unordered_set<std::uint32_t> intakePathIds;
     std::unordered_set<std::uint32_t> assignedIntakeCylinders;
     for (const auto& path : config.intakePaths) {
@@ -1624,7 +1684,6 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
     }
     if (!config.banks.empty() && assignedBankCylinders != cylinderIds)
         return "Configured banks must assign every cylinder exactly once";
-    if (config.exhaustPaths.size() > 8) return "Exhaust topology may contain at most 8 paths supported by audio";
     std::unordered_set<std::uint32_t> exhaustPathIds;
     std::unordered_set<std::uint32_t> assignedExhaustCylinders;
     std::size_t exhaustAcousticSideBranchCount = 0;
@@ -2033,6 +2092,9 @@ const char* afterfireBlockerName(std::uint32_t mask) noexcept {
     if (afterfireBlocked(mask, AfterfireBlocker::cranking)) return "cranking";
     if (afterfireBlocked(mask, AfterfireBlocker::notArmed)) return "never armed (rev it up at full throttle)";
     if (afterfireBlocked(mask, AfterfireBlocker::belowMinimumRpm)) return "engine speed too low";
+    if (afterfireBlocked(mask, AfterfireBlocker::coolantTooCold)) return "coolant under the pops' minimum";
+    if (afterfireBlocked(mask, AfterfireBlocker::aboveMaximumRpm)) return "engine speed above the pops' maximum";
+    if (afterfireBlocked(mask, AfterfireBlocker::timeUp)) return "pops time up (open the throttle again)";
     if (afterfireBlocked(mask, AfterfireBlocker::throttleOpen)) return "throttle open";
     if (afterfireBlocked(mask, AfterfireBlocker::revLimiterActive)) return "rev limiter active";
     if (afterfireBlocked(mask, AfterfireBlocker::overboostCut)) return "overboost cut";

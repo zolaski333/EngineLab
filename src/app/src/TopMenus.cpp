@@ -69,17 +69,23 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         log.shortcut = state.datalogKey;
         log.ticked = state.datalogRecording;
         log.separatorBefore = true;
+        // How close the catalogue is to its makers: read-only, from a file.
+        add("window.accuracy", utf8("Accuracy sheet…")).separatorBefore = true;
         break;
     }
     case TopMenu::listen: {
-        // Hearing it: the mix and voicing, and the car driving past.
+        // Hearing it: the mix and voicing, the car driving past, and what
+        // shapes the sound.
         add("window.audio", utf8("Audio workshop…"));
         add("window.passBy", utf8("Pass-by…"));
+        add("window.whySound", utf8("Why this sound…"));
         break;
     }
     case TopMenu::more: {
         add("settings.keyBindings", utf8("Key bindings…"));
         add("settings.units", utf8("Units")).subMenu = true;
+        add("window.offByDefault", utf8("Features off by default…"));
+        add("settings.listeningRoom", state.listeningRoom).subMenu = true;
         auto& full = add("view.fullScreen", utf8("Full screen"));
         full.shortcut = state.fullScreenKey;
         full.ticked = state.fullScreen;

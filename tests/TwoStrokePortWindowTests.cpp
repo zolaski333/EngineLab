@@ -431,6 +431,68 @@ void eachTransferDuctIsItsOwnPipe() {
     }
 }
 
+// With ducts of its own, the audio sample and the telemetry see the
+// transfers as one port: every duct's port cell weighted by its open area,
+// as the flow and the conductance beside them already sum every duct. Until
+// 2026-12-19 they published the first duct's alone (journal 2026-11-25).
+void theDuctsPublishOnePortByArea() {
+    const auto windowed = asOneWindowEach(rd350());
+    auto config = windowed;
+    const auto open = windowed.twoStroke.transferPortOpenDegrees;
+    const auto chord = windowed.twoStroke.transferWindows.front().widthMm;
+    auto half = runnerAsDuct(windowed);
+    half.portAreaMm2 *= 0.5;
+    half.crankcaseAreaMm2 *= 0.5;
+    auto longer = half;
+    longer.lengthMm *= 2.0;
+    config.twoStroke.transferDucts = { half, longer };
+    config.twoStroke.transferWindows = { window(open, 0.5 * chord), window(open, 0.5 * chord) };
+    config.twoStroke.transferWindows.back().duct = 1;
+    require(!validateEngineConfig(config).has_value(), "two unequal ducts validate");
+
+    SimpleEcuModel ecu;
+    SimplifiedGasolinePhysics physics;
+    FourStrokeEventGenerator events;
+    auto exhaust = ExhaustGraph::makeForEngine(config);
+    auto simulator = std::make_unique<EngineSimulator>(config, ecu, physics, events, exhaust);
+    simulator->setPressureSamplingEnabled(true);
+    constexpr double frameSeconds = 1.0 / 240.0;
+    auto speed = 0.0;
+    auto checked = 0;
+    auto apartFromFirst = 0;
+    auto outside = 0;
+    CylinderPressureSample sample;
+    for (int frame = 0; frame < 4 * 240; ++frame) {
+        const auto t = frame * frameSeconds;
+        EngineControls controls;
+        controls.ignitionEnabled = true;
+        controls.starterEngaged = t < 1.5;
+        controls.throttle = t < 2.0 ? 0.0 : 1.0;
+        if (t >= 2.0) controls.dynamometerTorqueNm = std::max(0.0, 2.0 * (speed - 8'000.0));
+        speed = simulator->step(frameSeconds, controls).state.rpm;
+        // The frame's last sample is its last substep's, the state the
+        // ducts' port pressures still hold.
+        auto any = false;
+        while (simulator->tryPopCylinderPressureSample(sample)) any = true;
+        if (!any || t < 2.5) continue;
+        for (std::size_t cylinder = 0; cylinder < config.cylinders.size(); ++cylinder) {
+            const auto first = simulator->transferDuctPortPressureKpa(cylinder, 0);
+            const auto second = simulator->transferDuctPortPressureKpa(cylinder, 1);
+            if (!(first > 0.0) || !(second > 0.0)) continue;
+            const auto published = static_cast<double>(sample.intakeRunnerPressureKpa[cylinder]);
+            const auto slack = 1.0e-3 + 1.0e-6 * std::max(first, second);
+            ++checked;
+            if (published < std::min(first, second) - slack || published > std::max(first, second) + slack) ++outside;
+            if (std::abs(published - first) > slack && std::abs(first - second) > 10.0 * slack) ++apartFromFirst;
+        }
+    }
+    std::cout << "two unequal ducts at 8,000 rpm: " << checked << " samples, " << apartFromFirst
+              << " published apart from the first duct's port, " << outside << " outside the ducts' range\n";
+    require(checked > 100, "the ducts' port pressures are sampled");
+    require(outside == 0, "the published transfer port lies between the ducts' own ports");
+    require(apartFromFirst > checked / 4, "and is not the first duct's alone");
+}
+
 } // namespace
 
 int main() {
@@ -442,6 +504,7 @@ int main() {
     oneSharpWindowIsTheOldRectangle();
     theWindowsGeometryMovesTheAir();
     eachTransferDuctIsItsOwnPipe();
+    theDuctsPublishOnePortByArea();
     std::cout << "two-stroke port windows: all checks passed\n";
     return EXIT_SUCCESS;
 }

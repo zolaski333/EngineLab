@@ -13,6 +13,21 @@
 
 namespace enginelab::gasdynamics {
 
+/** A radial turbine's flow over that of one isentropic nozzle of the same
+ *  choked flow, at the overall ratio `pressureRatio` = outlet static over
+ *  inlet stagnation pressure. Watson and Janota (Turbocharging the Internal
+ *  Combustion Engine, 1982) model the nozzle ring and the rotor as two
+ *  orifices in series (15.10.1, p. 546): the single nozzle chokes at 1.83,
+ *  the turbine "does not choke completely" well beyond (4.7, p. 185). The
+ *  gas leaving the nozzle loses its jet; the rotor's throat is 1 / r* the
+ *  nozzle's, so both reach sound together (radial blades give 50 %
+ *  reaction, 4.2.4: "approaching 3.5:1 before the flow becomes sonic",
+ *  p. 186). Exactly 1 from an overall ratio of r*^2 down (3.5 at gamma
+ *  1.35); towards no pressure drop 1 / sqrt(1 + r*^2), 0.88. The rotor's
+ *  centrifugal field (the speed lines' spread) is left out: the book's
+ *  single line "is usually small" in error (15.10.2, p. 547). */
+[[nodiscard]] double turbineNozzleRotorFlowRatio(double pressureRatio, double gamma) noexcept;
+
 struct ExhaustGasNetworkConfig final {
     double initialPressurePa { 101'325.0 };
     double initialTemperatureK { 300.0 };
@@ -294,6 +309,53 @@ struct ExhaustFuelReactionResult final {
     std::size_t droppedSourceCount { 0 };
 };
 
+/** What happened to the unburned pockets since the network was configured
+ * (diagnostics only: nothing reads them back). A pocket is bookkeeping: the
+ * fuel and oxygen it tracks are already in the cells, which the cylinder's
+ * valve flow filled, so a rejected pocket loses its ignition and induction
+ * tracking, not mass. */
+struct UnburnedPocketCounters final {
+    /** Pockets that took a slot. */
+    std::uint64_t emitted { 0 };
+    /** Rejected because every slot held a live pocket. */
+    std::uint64_t rejectedSlotsFull { 0 };
+    /** Rejected because the pocket's own equivalence ratio was outside the
+     * flammability window (lean limit or the rich limit at its temperature). */
+    std::uint64_t rejectedEquivalenceRatio { 0 };
+    /** Of those, the ones above the rich limit (the rest are lean). */
+    std::uint64_t rejectedRich { 0 };
+    /** Of the rich ones, those holding no oxygen at all. */
+    std::uint64_t rejectedOxygenFree { 0 };
+    /** Sum of the equivalence ratios of the rich ones that held oxygen
+     * (over rejectedRich - rejectedOxygenFree: their mean). */
+    double rejectedRichEquivalenceRatioSum { 0.0 };
+    /** Rejected because the cylinder has no port in this network. */
+    std::uint64_t rejectedNoPort { 0 };
+    /** Rejected for a non-positive or non-finite charge, or pockets off. */
+    std::uint64_t rejectedInvalid { 0 };
+    /** Pockets that left a junction with more than one outgoing duct, by the
+     * rank of the duct they took among its outgoing ducts (interface order;
+     * the last entry counts every rank from it on). */
+    std::array<std::uint64_t, 4> splitJunctionExitsByBranch {};
+    /** Junctions with more than one outgoing duct, in the layout. */
+    std::uint64_t splittingJunctions { 0 };
+
+    UnburnedPocketCounters& operator+=(const UnburnedPocketCounters& other) noexcept {
+        emitted += other.emitted;
+        rejectedSlotsFull += other.rejectedSlotsFull;
+        rejectedEquivalenceRatio += other.rejectedEquivalenceRatio;
+        rejectedRich += other.rejectedRich;
+        rejectedOxygenFree += other.rejectedOxygenFree;
+        rejectedRichEquivalenceRatioSum += other.rejectedRichEquivalenceRatioSum;
+        rejectedNoPort += other.rejectedNoPort;
+        rejectedInvalid += other.rejectedInvalid;
+        for (std::size_t index = 0; index < splitJunctionExitsByBranch.size(); ++index)
+            splitJunctionExitsByBranch[index] += other.splitJunctionExitsByBranch[index];
+        splittingJunctions += other.splittingJunctions;
+        return *this;
+    }
+};
+
 /** Globally coupled finite-volume exhaust network.
  *
  * Every duct and junction participates in the same SSP-RK2 stages. Direct
@@ -399,6 +461,11 @@ public:
      * (journal 2026-10-25). */
     void igniteUnburnedPockets(std::uint32_t cylinderId) noexcept;
     [[nodiscard]] std::size_t activeUnburnedPocketCount() const noexcept;
+    [[nodiscard]] UnburnedPocketCounters unburnedPocketCounters() const noexcept;
+    /** Pockets one network (one part) can carry at once. */
+    [[nodiscard]] static constexpr std::size_t unburnedPocketSlots() noexcept {
+        return maximumUnburnedPockets;
+    }
 
     /** Advance the complete network by exactly durationSeconds when successful.
      * Missing cylinder IDs are treated as closed valves. Duplicate supplied IDs
@@ -496,10 +563,14 @@ public:
      *  isentropic efficiency `efficiency` down to the receiving side's static
      *  pressure; the rest bypasses it (a wastegate) without work. The work
      *  leaves the gas on the receiving side of the face. Zero share or
-     *  efficiency: a plain restriction. Applies from the next advance. */
+     *  efficiency: a plain restriction. Applies from the next advance.
+     *  `nozzleAndRotor`: the wheel's share of the opening passes the flow of
+     *  a radial turbine's nozzle ring and rotor in series
+     *  (turbineNozzleRotorFlowRatio) instead of one nozzle's. */
     [[nodiscard]] bool setRestrictionTurbine(std::size_t interfaceIndex,
                                              double wheelShare,
-                                             double efficiency) noexcept;
+                                             double efficiency,
+                                             bool nozzleAndRotor = false) noexcept;
     /** Over the last advance: the shaft work a restriction's turbine took, J,
      *  and the mass that crossed the face forward minus backward, kg. */
     [[nodiscard]] double restrictionWorkJ(std::size_t interfaceIndex) const noexcept {
@@ -673,7 +744,11 @@ private:
     std::vector<double> interfaceOpeningAreasM2_;
     /** Per interface: the smaller of its two faces. */
     std::vector<double> interfaceFaceAreasM2_;
-    struct TurbineSetting final { double wheelShare { 0.0 }; double efficiency { 0.0 }; };
+    struct TurbineSetting final {
+        double wheelShare { 0.0 };
+        double efficiency { 0.0 };
+        bool nozzleAndRotor { false };
+    };
     std::vector<TurbineSetting> interfaceTurbines_;
     /** Active exhaust valves: their faces, whether each is an orifice this
      *  advance and its open area. */
@@ -746,6 +821,9 @@ private:
     };
     static constexpr std::size_t maximumUnburnedPockets { 32 };
     std::array<UnburnedPocket, maximumUnburnedPockets> unburnedPockets_ {};
+    UnburnedPocketCounters unburnedPocketCounters_ {};
+    /** Outgoing ducts of each junction, sized by configure(). */
+    std::vector<std::uint32_t> junctionOutgoingDuctCounts_;
     [[nodiscard]] static std::size_t pocketCellIndex(
         const UnburnedPocket& pocket, double ductLengthM,
         std::size_t cellCount) noexcept;

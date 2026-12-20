@@ -1,8 +1,8 @@
 #include <enginelab/simulation/EngineSimulator.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/ValveSizing.hpp>
-#include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/simulation/EngineThermalModel.hpp>
 #include <enginelab/simulation/TransientChargeEstimator.hpp>
@@ -151,6 +151,29 @@ struct ScavengedPortState final {
     };
 }
 
+/** The window's mixed fraction: the front race (`scavengeMixedFraction`), or,
+ * when the engine carries a measured scavenging curve, the share that gives
+ * the exhaust port Blair's purity (`mixedFractionOnCurve`) at the cylinder's
+ * scavenging efficiency by volume. With one temperature and one pressure,
+ * volume is moles: SE_v = 1 - zone moles / cylinder moles. Without a curve
+ * this is `scavengeMixedFraction` itself. */
+[[nodiscard]] double windowMixedFraction(const TwoStrokeConfig& ports,
+    const TwoStrokeScavengeState& state, const ScavengeResidualZone* zone,
+    const GasCell& cell) noexcept {
+    if (!ports.scavengeCurve.enabled || zone == nullptr || !state.open)
+        return scavengeMixedFraction(state);
+    const auto zoneMoles = zone->oxygenKg / GasCell::oxygenMolarMassKg
+        + zone->inertKg / GasCell::inertMolarMassKg
+        + zone->fuelKg / cell.configuredFuelMolarMassKg()
+        + zone->burnedKg / cell.configuredBurnedGasMolarMassKg();
+    const auto cellMoles = cell.mixture().totalMoles();
+    if (!(zoneMoles > 0.0) || !(cellMoles > 0.0)) return 1.0;
+    const auto cellKg = residualZoneFromCell(cell).massKg();
+    return mixedFractionOnCurve(ports.scavengeCurve,
+        1.0 - std::min(1.0, zoneMoles / cellMoles),
+        zone->massKg() / zoneMoles, cellKg / cellMoles);
+}
+
 /** Hold the zone within what the cylinder holds (`holdResidualZoneWithin`). */
 void clampResidualZoneToCell(ScavengeResidualZone& zone, const GasCell& cell) noexcept {
     holdResidualZoneWithin(zone, residualZoneFromCell(cell));
@@ -211,6 +234,42 @@ void addExhaustBackflowToResidualZone(ScavengeResidualZone& zone,
  *  engine with one duct is the one-port network it always was. */
 [[nodiscard]] constexpr std::uint32_t transferDuctPortId(std::uint32_t cylinderId, std::size_t duct) noexcept {
     return cylinderId + static_cast<std::uint32_t>(duct) * 10'000U;
+}
+
+/** A two-stroke's transfer ducts as one port, for the audio sample and the
+ *  telemetry only: each duct's port cell weighted by its windows' open area
+ *  (what each one passes into the cylinder), or equally while every window
+ *  is shut. Ducts not yet exchanged (no pressure) are left out; none:
+ *  nothing, the first duct's state stands. */
+struct TransferDuctPortMean final {
+    double pressureKpa { 0.0 };
+    double densityKgPerM3 { 0.0 };
+    double speedOfSoundMps { 0.0 };
+};
+[[nodiscard]] std::optional<TransferDuctPortMean> transferDuctPortMean(std::size_t count,
+    const std::array<double, maximumTwoStrokeTransferDucts>& areaM2,
+    const std::array<double, maximumTwoStrokeTransferDucts>& pressureKpa,
+    const std::array<double, maximumTwoStrokeTransferDucts>& densityKgPerM3,
+    const std::array<double, maximumTwoStrokeTransferDucts>& speedOfSoundMps) noexcept {
+    count = std::min(count, maximumTwoStrokeTransferDucts);
+    auto openM2 = 0.0;
+    for (std::size_t duct = 0; duct < count; ++duct)
+        if (pressureKpa[duct] > 0.0) openM2 += std::max(0.0, areaM2[duct]);
+    TransferDuctPortMean mean;
+    auto weights = 0.0;
+    for (std::size_t duct = 0; duct < count; ++duct) {
+        if (!(pressureKpa[duct] > 0.0)) continue;
+        const auto weight = openM2 > 0.0 ? std::max(0.0, areaM2[duct]) : 1.0;
+        mean.pressureKpa += weight * pressureKpa[duct];
+        mean.densityKgPerM3 += weight * densityKgPerM3[duct];
+        mean.speedOfSoundMps += weight * speedOfSoundMps[duct];
+        weights += weight;
+    }
+    if (!(weights > 0.0)) return std::nullopt;
+    mean.pressureKpa /= weights;
+    mean.densityKgPerM3 /= weights;
+    mean.speedOfSoundMps /= weights;
+    return mean;
 }
 
 void accumulateInventoryDelta(GasInventoryDelta& sum, const GasInventoryDelta& delta) noexcept {
@@ -365,15 +424,20 @@ constexpr double exhaustExternalHeatTransferWPerM2K = 18.0;
 
 /** Where a turbine sits: the face out of each exhaust path's collector, the
  *  first junction all of the path's cylinders reach (where the 3-D view bolts
- *  the turbo), when it leaves through a single face into a duct; on a path
- *  with no junction, the face out of the one pipe its ports open into. Each
- *  face carries its path's share of the cylinders. Empty unless every path
- *  with cylinders has one. */
+ *  the turbo), when it leaves through a single face into a duct that all of
+ *  the path's gas crosses; on a path with no junction, the face out of the
+ *  one pipe its ports open into. A path whose banks meet only through an H or
+ *  an X has no such face: it gets one on each bank's collector instead, the
+ *  balance pipe in the downpipes after them. Each face carries its share of
+ *  the cylinders. Empty unless every path with cylinders has its faces. */
 struct TurbineFace final {
     std::size_t interfaceIndex { 0 };
     double cylinderShare { 0.0 };
     std::size_t pathIndex { 0 };
     std::size_t cylinders { 0 };
+    /** The face's first cylinder in the layout's port order (0 for a path's
+     *  one face): orders a path's several faces. */
+    std::uint32_t firstCylinderId { 0 };
 };
 [[nodiscard]] std::vector<TurbineFace> collectorTurbineFaces(
     const gasdynamics::ExhaustNetworkLayout& layout) {
@@ -401,6 +465,59 @@ struct TurbineFace final {
         fed = std::move(next);
     }
     const auto totalCylinders = layout.cylinderPorts().size();
+    // Which cylinder ports reach each element, along the faces.
+    const auto portCount = layout.cylinderPorts().size();
+    std::vector<std::vector<char>> reach(own.size(), std::vector<char>(portCount, 0));
+    for (std::size_t port = 0; port < portCount; ++port)
+        reach[slot(layout.cylinderPorts()[port].networkEndpoint)][port] = 1;
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (const auto& connection : layout.interfaces()) {
+            const auto& from = reach[slot(connection.upstream)];
+            auto& to = reach[slot(connection.downstream)];
+            for (std::size_t port = 0; port < portCount; ++port)
+                if (from[port] != 0 && to[port] == 0) {
+                    to[port] = 1;
+                    changed = true;
+                }
+        }
+    }
+    std::vector<char> outletSlot(own.size(), 0);
+    for (const auto& outlet : layout.outlets()) outletSlot[slot(outlet.networkEndpoint)] = 1;
+    // True when the gas of `members` can reach a tailpipe without crossing
+    // face `cut`.
+    const auto escapes = [&](const std::vector<char>& members, std::size_t cut) {
+        std::vector<char> seen(own.size(), 0);
+        std::vector<std::size_t> open;
+        for (std::size_t port = 0; port < portCount; ++port) {
+            const auto start = slot(layout.cylinderPorts()[port].networkEndpoint);
+            if (members[port] != 0 && seen[start] == 0) {
+                seen[start] = 1;
+                open.push_back(start);
+            }
+        }
+        while (!open.empty()) {
+            const auto at = open.back();
+            open.pop_back();
+            if (outletSlot[at] != 0) return true;
+            for (std::size_t index = 0; index < layout.interfaces().size(); ++index) {
+                if (index == cut) continue;
+                const auto& connection = layout.interfaces()[index];
+                const auto next = slot(connection.downstream);
+                if (slot(connection.upstream) == at && seen[next] == 0) {
+                    seen[next] = 1;
+                    open.push_back(next);
+                }
+            }
+        }
+        return false;
+    };
+    const auto pathPorts = [&](std::size_t path) {
+        std::vector<char> members(portCount, 0);
+        for (std::size_t port = 0; port < portCount; ++port)
+            members[port] = layout.cylinderPorts()[port].pathIndex == path ? 1 : 0;
+        return members;
+    };
     std::vector<TurbineFace> faces;
     for (std::size_t path = 0; path < pathCylinders.size(); ++path) {
         if (pathCylinders[path] == 0) continue;
@@ -432,6 +549,13 @@ struct TurbineFace final {
                 / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, pathCylinders[path] });
             found = true;
         }
+        // The face found must carry all of the path's gas: a junction every
+        // cylinder reaches can still be one side of an H or X (the merge of
+        // an H on one bank's pipe), which the other side's gas bypasses.
+        if (found && !faces.empty() && escapes(pathPorts(path), faces.back().interfaceIndex)) {
+            faces.pop_back();
+            found = false;
+        }
         // No junction: every port of the path opens into one pipe (a single,
         // or a path a cylinder has to itself). Its turbine is bolted where
         // that primary ends, into the duct that follows -- where the 3-D view
@@ -460,6 +584,67 @@ struct TurbineFace final {
                 && layout.interfaces()[outgoingIndex].downstream.type != ExhaustEndpointType::junction) {
                 faces.push_back({ outgoingIndex, static_cast<double>(pathCylinders[path])
                     / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, pathCylinders[path] });
+                found = true;
+            }
+        }
+        // No such face: a path whose banks meet only through an H or an X
+        // (each bank's collector, then the balance pipe in the downpipes).
+        // Each turbine goes on a junction's single face out that every route
+        // from its cylinders to the tailpipes crosses, the junctions reaching
+        // the most cylinders first, until every cylinder of the path has one.
+        if (!found) {
+            const auto members = pathPorts(path);
+            struct Candidate final {
+                std::size_t interfaceIndex;
+                std::size_t junction;
+                std::size_t count;
+            };
+            std::vector<Candidate> candidates;
+            for (std::size_t junction = 0; junction < layout.junctions().size(); ++junction) {
+                if (layout.junctions()[junction].pathIndex != path) continue;
+                const auto& reached = reach[ductCount + junction];
+                const auto count = static_cast<std::size_t>(std::count(reached.begin(), reached.end(), char { 1 }));
+                if (count == 0) continue;
+                std::size_t outgoing = 0;
+                std::size_t outgoingIndex = 0;
+                auto sameUpstream = false;
+                for (std::size_t index = 0; index < layout.interfaces().size(); ++index) {
+                    const auto& connection = layout.interfaces()[index];
+                    if (connection.upstream.type == ExhaustEndpointType::junction
+                        && connection.upstream.elementIndex == junction) {
+                        ++outgoing;
+                        outgoingIndex = index;
+                    }
+                    if (connection.downstream.type == ExhaustEndpointType::junction
+                        && connection.downstream.elementIndex == junction
+                        && reach[slot(connection.upstream)] == reached)
+                        sameUpstream = true;
+                }
+                if (sameUpstream || outgoing != 1
+                    || layout.interfaces()[outgoingIndex].downstream.type == ExhaustEndpointType::junction)
+                    continue;
+                candidates.push_back({ outgoingIndex, junction, count });
+            }
+            std::stable_sort(candidates.begin(), candidates.end(),
+                [](const Candidate& a, const Candidate& b) { return a.count > b.count; });
+            std::vector<char> covered(portCount, 0);
+            std::vector<TurbineFace> bankFaces;
+            for (const auto& candidate : candidates) {
+                const auto& reached = reach[ductCount + candidate.junction];
+                auto overlaps = false;
+                for (std::size_t port = 0; port < portCount; ++port)
+                    overlaps = overlaps || (reached[port] != 0 && covered[port] != 0);
+                if (overlaps || escapes(reached, candidate.interfaceIndex)) continue;
+                std::uint32_t first = 0;
+                for (std::size_t port = portCount; port-- > 0;)
+                    if (reached[port] != 0) first = layout.cylinderPorts()[port].cylinderId;
+                for (std::size_t port = 0; port < portCount; ++port)
+                    if (reached[port] != 0) covered[port] = 1;
+                bankFaces.push_back({ candidate.interfaceIndex, static_cast<double>(candidate.count)
+                    / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, candidate.count, first });
+            }
+            if (covered == members) {
+                faces.insert(faces.end(), bankFaces.begin(), bankFaces.end());
                 found = true;
             }
         }
@@ -583,6 +768,10 @@ struct CylinderSubstepScratch final {
     double endGasKnockLevel {};
     double releasedEnergyJoules {};
     double meteredFuelMassKg {};
+    // Heat the chamber gas gave its walls this sub-step, and the part given
+    // while it was sealed: the energy ledger's telemetry only.
+    double wallHeatJoules {};
+    double sealedWallHeatJoules {};
     // Engine-wide events the cylinder pass raised. They are applied to state_
     // in cylinder order after the pass, so the pass writes nothing shared.
     std::uint64_t commandedSparkEvents {};
@@ -621,14 +810,26 @@ struct ParallelSubstepState final {
  * The returned area already carries Cd, so callers pass a discharge coefficient
  * of 1.0 alongside it.
  */
-[[nodiscard]] double effectiveValveAreaMm2(double liftMm,
+[[nodiscard]] double effectiveValveAreaMm2(double boreMm, double liftMm,
                                            std::uint32_t valveCount,
-                                           double diameterMm,
+                                           double configuredDiameterMm,
                                            double dischargeCoefficient,
+                                           double multiValveBoreRatio,
+                                           double singleValveBoreRatio,
                                            double maximumHeadAreaFraction) noexcept {
     const auto count = static_cast<double>(std::clamp<std::uint32_t>(valveCount, 1, 4));
-    // `diameterMm` is the cylinder's own, else the bore's share for its
-    // count (ValveSizing.hpp: a multi-valve head packs smaller valves).
+    // A multi-valve head packs smaller valves: literature per-valve D/B is
+    // 0.44-0.48 intake and 0.38-0.42 exhaust for a two-valve head, against
+    // 0.37-0.40 and 0.30-0.34 for a four-valve one. The ordering is what buys
+    // a four-valve head its extra total area despite the smaller valves.
+    // Three or four a side share a two-valve side's head area
+    // (ValveSizing.hpp: `multiValveShare`, the rule `defaultValveBoreRatio`
+    // gives the designer, the 3-D view and the exhaust's port).
+    const auto derivedRatio = valveCount == 1 ? singleValveBoreRatio
+        : valveCount <= 2 ? multiValveBoreRatio
+        : multiValveBoreRatio * multiValveShare(valveCount);
+    const auto diameterMm = configuredDiameterMm > 0.0
+        ? configuredDiameterMm : std::clamp(boreMm * derivedRatio, 12.0, 80.0);
     const auto coefficient = std::max(0.0, dischargeCoefficient);
     const auto curtainAreaMm2 = count * std::numbers::pi * diameterMm
         * std::max(0.0, liftMm);
@@ -1481,6 +1682,9 @@ std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildPh
             feedbackMesh.maximumCellsPerDuct, *options_.exhaustMaximumTotalCells);
     if (options_.exhaustTaperedDuctRefinement)
         feedbackMesh.taperedDuctRefinement = std::max(1.0, *options_.exhaustTaperedDuctRefinement);
+    // The engine's own opt-in: the outlet ends at the network's CFL length.
+    feedbackMesh.outletRefinementReachM =
+        std::clamp(config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0) * 0.001;
     if (options_.exhaustMinimumCellsPerDuct)
         feedbackMesh.minimumCellsPerDuct = std::clamp<std::size_t>(
             *options_.exhaustMinimumCellsPerDuct, 1, feedbackMesh.maximumCellsPerDuct);
@@ -1572,13 +1776,28 @@ void EngineSimulator::configurePhysicalExhaustNetwork() {
     const auto turbochargerCount = std::clamp<std::size_t>(
         config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers);
     std::array<std::size_t, maximumTurbochargers> turbochargerCylinders {};
-    for (const auto& face : collectorTurbineFaces(layout)) {
+    const auto faces = collectorTurbineFaces(layout);
+    // A path with a face per bank (its banks joined by an H or an X after the
+    // turbines) gives its next faces the next units, in the order of their
+    // first cylinders in the path: joining two paths keeps each bank's unit.
+    const auto positionInPath = [this](std::size_t path, std::uint32_t cylinderId) {
+        if (path >= config_.exhaustPaths.size()) return std::size_t { 0 };
+        const auto& ids = config_.exhaustPaths[path].cylinderIds;
+        return static_cast<std::size_t>(std::find(ids.begin(), ids.end(), cylinderId) - ids.begin());
+    };
+    for (const auto& face : faces) {
         if (!layout.interfaces()[face.interfaceIndex].restriction) continue;
+        std::size_t ordinal = 0;
+        for (const auto& other : faces)
+            if (other.pathIndex == face.pathIndex
+                && positionInPath(other.pathIndex, other.firstCylinderId)
+                    < positionInPath(face.pathIndex, face.firstCylinderId))
+                ++ordinal;
         const auto authored = face.pathIndex < config_.exhaustPaths.size()
             ? config_.exhaustPaths[face.pathIndex].turbocharger : -1;
-        const auto turbocharger = authored >= 0
+        const auto turbocharger = ((authored >= 0
             ? std::min<std::size_t>(static_cast<std::size_t>(authored), turbochargerCount - 1)
-            : face.pathIndex % turbochargerCount;
+            : face.pathIndex % turbochargerCount) + ordinal) % turbochargerCount;
         turbochargerCylinders[turbocharger] += face.cylinders;
         exhaustTurbineFaces_.push_back(ExhaustTurbineFace { face.interfaceIndex, face.cylinderShare,
             turbocharger, static_cast<double>(face.cylinders) });
@@ -1632,6 +1851,10 @@ void EngineSimulator::configurePhysicalExhaustNetwork() {
             std::distance(config_.cylinders.begin(), cylinder));
     }
     physicalExhaustNetwork_ = std::move(network);
+    const auto ductLanes = std::max<std::size_t>(
+        ExhaustAcousticSample::maximumDucts, physicalExhaustNetwork_->ductCount());
+    exhaustDuctDensityKgPerM3_.assign(ductLanes, 0.0F);
+    exhaustDuctSpeedOfSoundMps_.assign(ductLanes, 0.0F);
 }
 
 std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildLiveExhaustNetwork(
@@ -1788,6 +2011,7 @@ bool EngineSimulator::beginCamshaftChange(EngineConfig& target, double rampSecon
         std::swap(running.exhaustFlowCurve, wanted.exhaustFlowCurve);
         std::swap(running.continuousControl, wanted.continuousControl);
         running.exhaustPortHeadAreaFraction = wanted.exhaustPortHeadAreaFraction;
+        running.exhaustPortDiameterMm = wanted.exhaustPortDiameterMm;
         running.variableProfileEnabled = wanted.variableProfileEnabled;
         // The shaft-cycle clock the high cam engages on runs from here.
         hasVariableValveProfiles_ = hasVariableValveProfiles_ || running.variableProfileEnabled;
@@ -1846,6 +2070,7 @@ bool EngineSimulator::replaceExhaustNetwork(
     config_.exhaust = config.exhaust;
     config_.exhaustPaths = config.exhaustPaths;
     config_.exhaustValve = config.exhaustValve;
+    config_.solver.exhaustOutletRefinementMm = config.solver.exhaustOutletRefinementMm;
     return true;
 }
 
@@ -2022,6 +2247,26 @@ constexpr double nitrousCriticalTemperatureK = 309.57;
 /** The decomposition N2O -> N2 + 1/2 O2 releases its enthalpy of formation,
  *  82.05 kJ/mol: per mole of the oxygen it carries, twice that. */
 constexpr double nitrousDecompositionJPerOxygenMole = 2.0 * 82'050.0;
+
+/** A sequential pair's open turbine areas, in the units of
+ *  `turbineFlowAreaMm2`: the primary's whole, the secondary's through its
+ *  cut-off valve or, while that is shut, its pre-spool bypass; and the
+ *  units' sizes their wastegates open to (each turbine's own share of the
+ *  gate, the secondary's behind its valve, as a parallel pair's gates add
+ *  up: the primary alone keeps one unit's gate authority). */
+struct SequentialTurbineAreas final {
+    double primary { 0.0 };
+    double secondary { 0.0 };
+    double gateSizes { 0.0 };
+};
+[[nodiscard]] SequentialTurbineAreas sequentialTurbineAreas(const ForcedInductionConfig& turbo,
+    const EngineState& state, double turbineArea) noexcept {
+    const auto open = std::max(std::clamp(state.sequentialExhaustValve, 0.0, 1.0),
+        std::clamp(state.sequentialPreSpoolValve, 0.0, 1.0)
+            * std::clamp(turbo.sequentialPreSpoolAreaShare, 0.0, 1.0));
+    return { turbineArea * turbo.unitSizes[0], turbineArea * turbo.unitSizes[1] * open,
+        turbo.unitSizes[0] + turbo.unitSizes[1] * open };
+}
 } // namespace
 
 void EngineSimulator::fillNitrousBottle() noexcept {
@@ -2668,6 +2913,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             for (auto& unit : state_.turbochargers) unit = {};
             state_.wastegateOpening = 0.0;
             wastegateIntegral_ = 0.0;
+            // A stopped engine's sequential pair rests on its primary.
+            state_.sequentialStage = 0;
+            state_.sequentialExhaustValve = 0.0;
+            state_.sequentialPreSpoolValve = 0.0;
+            state_.sequentialChargeValveOpen = false;
             chargePressureKpa_ = 0.0;
             compressorDuctFlowKgPerSecond_ = 0.0;
             state_.compressorDuctFlowKgPerSecond = 0.0;
@@ -2732,6 +2982,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             auto rootsPowerW = -1.0;
             auto chargeResolved = false;
             auto turbinePowerW = 0.0;
+            // Set only by turbochargers of unequal sizes (`unitSizes`).
+            auto turbochargerOverspeedScale = -1.0;
             state_.turboBearingPowerKw = 0.0;
             state_.turboShaftNetPowerKw = 0.0;
             state_.forcedInductionShaftSpeedRatio = 0.0;
@@ -2773,6 +3025,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto& turbo = config_.forcedInduction;
                 const auto turbochargerCount = std::clamp<std::size_t>(
                     turbo.turbochargerCount, 1, maximumTurbochargers);
+                // Each unit's own configuration: the shared one itself while
+                // every size is 1 (the default, today's arithmetic), else
+                // that unit scaled (`unitSizes`).
+                const auto identicalUnits = turbochargerUnitsIdentical(turbo);
+                std::array<ForcedInductionConfig, maximumTurbochargers> scaledUnits;
+                std::array<const ForcedInductionConfig*, maximumTurbochargers> unit {};
+                for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                    if (!identicalUnits) scaledUnits[index] = turbochargerUnit(turbo, index);
+                    unit[index] = identicalUnits ? &turbo : &scaledUnits[index];
+                }
+                auto unitSizeSum = 0.0;
+                for (std::size_t index = 0; index < turbochargerCount; ++index)
+                    unitSizeSum += turbo.unitSizes[index];
                 // Without turbine faces, the exhaust is shared equally.
                 const auto exhaustFlowSplit = partitionTurboExhaustFlow(
                     config_.forcedInduction, exhaustMassFlowKgPerSecond
@@ -2827,6 +3092,33 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     * config_.forcedInduction.turbineEfficiency;
                 std::array<double, maximumTurbochargers> turbochargerTurbinePowerW {};
                 turbochargerTurbinePowerW.fill(turbinePowerW);
+                if (!identicalUnits) {
+                    // Units of different sizes share the exhaust as their
+                    // turbines' areas.
+                    for (std::size_t index = 0; index < turbochargerCount; ++index)
+                        turbochargerTurbinePowerW[index] = partitionTurboExhaustFlow(*unit[index],
+                            exhaustMassFlowKgPerSecond * turbo.unitSizes[index] / unitSizeSum,
+                            state_.wastegateOpening).turbineKgPerSecond
+                            * exhaustCpJPerKgK * exhaustTemperatureK
+                            * (1.0 - std::pow(turbineExpansionRatio, -turboIsentropicExponent))
+                            * config_.forcedInduction.turbineEfficiency;
+                }
+                const auto sequential = sequentialTurbochargers(turbo);
+                if (sequential) {
+                    // One manifold feeds both turbines and the common gate:
+                    // the gas shares out as their open areas.
+                    const auto areas = sequentialTurbineAreas(turbo, state_, turbo.turbineFlowAreaMm2);
+                    const auto gateArea = std::max(0.0, turbo.wastegateFlowAreaMm2)
+                        * std::clamp(state_.wastegateOpening, 0.0, 1.0) * areas.gateSizes;
+                    const auto openArea = areas.primary + areas.secondary + gateArea;
+                    const auto workPerKg = exhaustCpJPerKgK * exhaustTemperatureK
+                        * (1.0 - std::pow(turbineExpansionRatio, -turboIsentropicExponent))
+                        * turbo.turbineEfficiency;
+                    turbochargerTurbinePowerW[0] = openArea > 0.0
+                        ? exhaustMassFlowKgPerSecond * areas.primary / openArea * workPerKg : 0.0;
+                    turbochargerTurbinePowerW[1] = openArea > 0.0
+                        ? exhaustMassFlowKgPerSecond * areas.secondary / openArea * workPerKg : 0.0;
+                }
                 if (!exhaustTurbineFaces_.empty()) {
                     // The network's turbine faces expand the gas itself, pulse
                     // by pulse, into the pressure their downpipe actually holds.
@@ -2867,6 +3159,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto bandGrowth = std::max(1.0,
                     (wastegateRatio - 1.0) / wastegateScheduledFromGaugeRatio);
                 const auto scheduledBandRatio = wastegateBandRatio * bandGrowth * bandGrowth * bandGrowth;
+                wastegateTargetRatio_ = wastegateRatio;
                 const auto proportional = (state_.boostPressureRatio
                     - wastegateRatio) / scheduledBandRatio;
                 const auto unclamped = proportional + wastegateIntegral_;
@@ -2880,24 +3173,88 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // together every 0.25 ms (the charge itself settles over tens
                 // of milliseconds).
                 const auto designFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(config_);
+                std::array<double, maximumTurbochargers> unitDesignFlowKgPerSecond {};
+                for (std::size_t index = 0; index < turbochargerCount; ++index)
+                    unitDesignFlowKgPerSecond[index] = identicalUnits ? designFlowKgPerSecond
+                        : designFlowKgPerSecond * turbo.unitSizes[index];
                 std::array<double, maximumTurbochargers> shaftOmega {};
                 for (std::size_t index = 0; index < turbochargerCount; ++index)
                     shaftOmega[index] = state_.turbochargers[index].shaftSpeedRpm * 2.0 * std::numbers::pi / 60.0;
-                // A burst wheel: its shaft stands, its turbine is only a
-                // restriction in the gas, its compressor makes no head.
-                for (std::size_t index = 0; index < turbochargerCount; ++index)
-                    if (state_.turbochargers[index].wheelDamage >= 1.0) {
-                        shaftOmega[index] = 0.0;
-                        turbochargerTurbinePowerW[index] = 0.0;
+                if (sequential) {
+                    // The ECU's switch, on engine speed and boost (as a share
+                    // of the gauge boost it targets), with hysteresis on both
+                    // and a dwell between switches.
+                    const auto boostShare = (state_.boostPressureRatio - 1.0)
+                        / std::max(1.0e-6, wastegateRatio - 1.0);
+                    const auto rpm = state_.rpm;
+                    const auto onBoost = boostShare >= turbo.sequentialSwitchBoostShare;
+                    const auto heldBoost = boostShare >= turbo.sequentialReturnBoostShare;
+                    const auto preSpool = turbo.sequentialPreSpoolRpm > 0.0;
+                    const auto bothWanted = rpm >= turbo.sequentialSwitchRpm && onBoost;
+                    const auto bothHeld = rpm >= turbo.sequentialSwitchRpm - turbo.sequentialHysteresisRpm
+                        && heldBoost;
+                    const auto preSpoolWanted = preSpool && rpm >= turbo.sequentialPreSpoolRpm && onBoost;
+                    const auto preSpoolHeld = preSpool
+                        && rpm >= turbo.sequentialPreSpoolRpm - turbo.sequentialHysteresisRpm && heldBoost;
+                    const auto stage = state_.sequentialStage;
+                    auto wanted = stage;
+                    if (stage == 2U) {
+                        if (!bothHeld) wanted = preSpoolHeld ? 1U : 0U;
+                    } else if (bothWanted) {
+                        wanted = 2U;
+                    } else if (stage == 1U) {
+                        if (!preSpoolHeld) wanted = 0U;
+                    } else if (preSpoolWanted) {
+                        wanted = 1U;
                     }
-                if (turbochargerCount > 1U) {
+                    sequentialDwellSeconds_ += subDt;
+                    if (wanted != stage && sequentialDwellSeconds_ >= sequentialMinimumDwellSeconds) {
+                        state_.sequentialStage = wanted;
+                        sequentialDwellSeconds_ = 0.0;
+                        ++state_.sequentialSwitchCount;
+                    }
+                    // The actuators stroke at a fixed rate.
+                    const auto rate = turbo.sequentialValveSeconds > 0.0 ? subDt / turbo.sequentialValveSeconds : 1.0;
+                    const auto stroke = [rate](double now, bool open) {
+                        return std::clamp(now + (open ? rate : -rate), 0.0, 1.0);
+                    };
+                    state_.sequentialExhaustValve = stroke(state_.sequentialExhaustValve, state_.sequentialStage == 2U);
+                    state_.sequentialPreSpoolValve = stroke(state_.sequentialPreSpoolValve,
+                        preSpool && state_.sequentialStage >= 1U);
+                    // The charge-control valve opens once the secondary's
+                    // compressor, still shut off, holds the charge's pressure
+                    // (so the charge cannot blow back through it: one wheel
+                    // surging the other, Watson and Janota 9.4), and shuts
+                    // with the stage.
+                    if (state_.sequentialStage != 2U) {
+                        state_.sequentialChargeValveOpen = false;
+                    } else if (!state_.sequentialChargeValveOpen
+                        && compressorOperatingPoint(*unit[1], unitDesignFlowKgPerSecond[1], shaftOmega[1], 0.0,
+                               ambientTemperatureK, config_.ambientPressureKpa).pressureRatio
+                            >= state_.boostPressureRatio) {
+                        state_.sequentialChargeValveOpen = true;
+                        // Solve the pair's shares at once.
+                        parallelCompressorSolveAgeSeconds_ = 2.5e-4;
+                    }
+                }
+                // A sequential pair's secondary passes no air into the charge
+                // while its charge-control valve is shut.
+                const auto chargeValveShut = sequential && !state_.sequentialChargeValveOpen;
+                // Its units' shares of the charge's air for the map weights:
+                // the primary's alone while that valve is shut, else their sizes'.
+                std::array<double, maximumTurbochargers> sequentialChargeShare {};
+                if (sequential) {
+                    sequentialChargeShare[0] = chargeValveShut ? 1.0 : turbo.unitSizes[0] / unitSizeSum;
+                    sequentialChargeShare[1] = chargeValveShut ? 0.0 : turbo.unitSizes[1] / unitSizeSum;
+                }
+                if (turbochargerCount > 1U && !chargeValveShut) {
                     parallelCompressorSolveAgeSeconds_ += subDt;
                     if (parallelCompressorSolveAgeSeconds_ >= 2.5e-4
                             || parallelCompressorFlowShare_[0] + parallelCompressorFlowShare_[1] <= 0.0) {
                         parallelCompressorSolveAgeSeconds_ = 0.0;
                         std::array<double, maximumTurbochargers> flows {};
-                        parallelCompressorPressureRatio_ = parallelCompressorPressureRatio(turbo,
-                            designFlowKgPerSecond, shaftOmega, turbochargerCount,
+                        parallelCompressorPressureRatio_ = parallelCompressorPressureRatio(unit,
+                            unitDesignFlowKgPerSecond, shaftOmega, turbochargerCount,
                             compressorMassFlowKgPerSecond, ambientTemperatureK,
                             config_.ambientPressureKpa, flows);
                         for (std::size_t index = 0; index < turbochargerCount; ++index)
@@ -2921,12 +3278,33 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         compressorDuctFlowKgPerSecond_ = compressorMassFlowKgPerSecond;
                     }
                     auto head = 0.0;
-                    for (std::size_t index = 0; index < turbochargerCount; ++index)
-                        head += compressorSurgeHeadPressureRatio(turbo, designFlowKgPerSecond, shaftOmega[index],
-                            compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount),
-                            ambientTemperatureK, config_.ambientPressureKpa);
-                    head /= static_cast<double>(turbochargerCount);
-                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * static_cast<double>(turbochargerCount);
+                    if (sequential) {
+                        // The wheels open to the charge, as their shares.
+                        for (std::size_t index = 0; index < turbochargerCount; ++index)
+                            if (sequentialChargeShare[index] > 0.0)
+                                head += sequentialChargeShare[index] * compressorSurgeHeadPressureRatio(*unit[index],
+                                    unitDesignFlowKgPerSecond[index], shaftOmega[index],
+                                    compressorDuctFlowKgPerSecond_ * sequentialChargeShare[index],
+                                    ambientTemperatureK, config_.ambientPressureKpa);
+                    } else if (identicalUnits) {
+                        for (std::size_t index = 0; index < turbochargerCount; ++index)
+                            head += compressorSurgeHeadPressureRatio(turbo, designFlowKgPerSecond, shaftOmega[index],
+                                compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount),
+                                ambientTemperatureK, config_.ambientPressureKpa);
+                        head /= static_cast<double>(turbochargerCount);
+                    } else {
+                        // Each duct carries its wheel's share of the design
+                        // flow; the heads average as those shares.
+                        for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                            const auto share = turbo.unitSizes[index] / unitSizeSum;
+                            head += share * compressorSurgeHeadPressureRatio(*unit[index],
+                                unitDesignFlowKgPerSecond[index], shaftOmega[index],
+                                compressorDuctFlowKgPerSecond_ * share, ambientTemperatureK,
+                                config_.ambientPressureKpa);
+                        }
+                    }
+                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * (chargeValveShut ? turbo.unitSizes[0]
+                        : identicalUnits ? static_cast<double>(turbochargerCount) : unitSizeSum);
                     compressorDuctFlowKgPerSecond_ += ductAreaM2 / compressorDuctLengthM
                         * (head * config_.ambientPressureKpa - chargePressureKpa_) * 1'000.0 * subDt;
                     const auto chargeRatio = std::max(1.0, chargePressureKpa_ / config_.ambientPressureKpa);
@@ -2941,43 +3319,74 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 auto shaftSpeedSumRpm = 0.0;
                 turbinePowerW = 0.0;
                 for (std::size_t index = 0; index < turbochargerCount; ++index) {
-                    auto& unit = state_.turbochargers[index];
-                    const auto unitFlowKgPerSecond = chargeResolved
-                        ? compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount)
+                    auto& unitState = state_.turbochargers[index];
+                    const auto unitFlowKgPerSecond = sequential && (chargeResolved || chargeValveShut)
+                        ? (chargeResolved ? compressorDuctFlowKgPerSecond_ : compressorMassFlowKgPerSecond)
+                            * sequentialChargeShare[index]
+                        : chargeResolved
+                        ? (identicalUnits
+                            ? compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount)
+                            : compressorDuctFlowKgPerSecond_ * turbo.unitSizes[index] / unitSizeSum)
                         : turbochargerCount == 1U ? compressorMassFlowKgPerSecond
                         : compressorMassFlowKgPerSecond * parallelCompressorFlowShare_[index];
-                    const auto shaftAdvance = advanceTurboShaft(turbo, shaftOmega[index],
+                    const auto shaftAdvance = advanceTurboShaft(*unit[index], shaftOmega[index],
                         turbochargerTurbinePowerW[index], unitFlowKgPerSecond, ambientTemperatureK,
                         state_.boostPressureRatio, subDt);
                     shaftOmega[index] = shaftAdvance.angularSpeedRadPerSecond;
-                    // Past the top speed line the wheel is overstressed.
-                    const auto topOmega = turboMaximumShaftSpeedRpm(turbo) * 2.0 * std::numbers::pi / 60.0;
-                    if (topOmega > 0.0 && shaftOmega[index] > topOmega && unit.wheelDamage < 1.0) {
-                        const auto overspeed = shaftOmega[index] / topOmega - 1.0;
-                        unit.wheelDamage = std::min(1.0, unit.wheelDamage
-                            + turboOverspeedDamagePerSecond * overspeed * overspeed * subDt);
-                        if (unit.wheelDamage >= 1.0) shaftOmega[index] = 0.0;
-                    }
                     compressorPowerW += shaftAdvance.compressorPowerWatts;
                     turbinePowerW += turbochargerTurbinePowerW[index];
                     state_.turboBearingPowerKw += shaftAdvance.bearingPowerWatts * 0.001;
                     state_.turboShaftNetPowerKw += shaftAdvance.netPowerWatts * 0.001;
-                    unit.shaftSpeedRpm = shaftOmega[index] * 60.0 / (2.0 * std::numbers::pi);
-                    unit.turbinePowerKw = turbochargerTurbinePowerW[index] * 0.001;
-                    unit.compressorPowerKw = shaftAdvance.compressorPowerWatts * 0.001;
-                    unit.compressorMassFlowKgPerSecond = unitFlowKgPerSecond;
-                    shaftSpeedSumRpm += unit.shaftSpeedRpm;
+                    unitState.shaftSpeedRpm = shaftOmega[index] * 60.0 / (2.0 * std::numbers::pi);
+                    unitState.turbinePowerKw = turbochargerTurbinePowerW[index] * 0.001;
+                    unitState.compressorPowerKw = shaftAdvance.compressorPowerWatts * 0.001;
+                    unitState.compressorMassFlowKgPerSecond = unitFlowKgPerSecond;
+                    shaftSpeedSumRpm += unitState.shaftSpeedRpm;
                 }
                 state_.turbochargerCount = static_cast<std::uint32_t>(turbochargerCount);
                 state_.forcedInductionShaftSpeedRpm = shaftSpeedSumRpm / static_cast<double>(turbochargerCount);
-                state_.forcedInductionShaftSpeedRatio = state_.forcedInductionShaftSpeedRpm
-                    * 2.0 * std::numbers::pi / 60.0 / std::max(1.0, designOmega);
+                if (identicalUnits) {
+                    state_.forcedInductionShaftSpeedRatio = state_.forcedInductionShaftSpeedRpm
+                        * 2.0 * std::numbers::pi / 60.0 / std::max(1.0, designOmega);
+                } else {
+                    // Unequal units each have their own design speed: the
+                    // ratio is the mean of theirs, and the overspeed scale
+                    // the charge sees is weighted by each unit's flow share.
+                    auto ratioSum = 0.0;
+                    turbochargerOverspeedScale = 0.0;
+                    for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                        ratioSum += shaftOmega[index] / std::max(1.0,
+                            unit[index]->designShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
+                        turbochargerOverspeedScale += turbo.unitSizes[index] / unitSizeSum
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                    }
+                    state_.forcedInductionShaftSpeedRatio = ratioSum / static_cast<double>(turbochargerCount);
+                }
+                if (sequential) {
+                    // The charge is heated by the wheels that feed it.
+                    turbochargerOverspeedScale = 0.0;
+                    for (std::size_t index = 0; index < turbochargerCount; ++index)
+                        turbochargerOverspeedScale += sequentialChargeShare[index]
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                }
                 // The pressure head is read from the compressor map at the
                 // flow the engine draws. The throttle is not a gain here: its
                 // measured flow changes the compressor work and head, and a
                 // closed throttle can retain upstream pressure long enough to
                 // drive a real bypass valve.
-                if (turbochargerCount == 1U) {
+                if (chargeValveShut) {
+                    // The primary alone holds the charge; the secondary's
+                    // wheel turns against its shut valve.
+                    for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                        const auto point = compressorOperatingPoint(*unit[index], unitDesignFlowKgPerSecond[index],
+                            shaftOmega[index], state_.turbochargers[index].compressorMassFlowKgPerSecond,
+                            ambientTemperatureK, config_.ambientPressureKpa);
+                        if (index == 0U) pressureRatioTarget = point.pressureRatio;
+                        state_.turbochargers[index].compressorFlowCoefficientRatio = point.flowCoefficientRatio;
+                        state_.turbochargers[index].compressorEfficiency = unit[index]->compressorEfficiency
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                    }
+                } else if (turbochargerCount == 1U) {
                     const auto point = compressorOperatingPoint(turbo, designFlowKgPerSecond, shaftOmega[0],
                         compressorMassFlowKgPerSecond, ambientTemperatureK, config_.ambientPressureKpa);
                     pressureRatioTarget = point.pressureRatio;
@@ -2987,12 +3396,12 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 } else {
                     pressureRatioTarget = parallelCompressorPressureRatio_;
                     for (std::size_t index = 0; index < turbochargerCount; ++index) {
-                        const auto point = compressorOperatingPoint(turbo, designFlowKgPerSecond, shaftOmega[index],
-                            state_.turbochargers[index].compressorMassFlowKgPerSecond, ambientTemperatureK,
-                            config_.ambientPressureKpa);
+                        const auto point = compressorOperatingPoint(*unit[index], unitDesignFlowKgPerSecond[index],
+                            shaftOmega[index], state_.turbochargers[index].compressorMassFlowKgPerSecond,
+                            ambientTemperatureK, config_.ambientPressureKpa);
                         state_.turbochargers[index].compressorFlowCoefficientRatio = point.flowCoefficientRatio;
-                        state_.turbochargers[index].compressorEfficiency = turbo.compressorEfficiency
-                            * compressorOverspeedEfficiencyScale(turbo, shaftOmega[index]);
+                        state_.turbochargers[index].compressorEfficiency = unit[index]->compressorEfficiency
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
                     }
                 }
                 if (chargeResolved) pressureRatioTarget = chargePressureKpa_ / config_.ambientPressureKpa;
@@ -3013,8 +3422,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // as much as the work it loses (exactly 1 up to the line).
             if (config_.forcedInduction.enabled
                     && config_.forcedInduction.type == ForcedInductionType::turbocharger)
-                chargeCompressionEfficiency *= compressorOverspeedEfficiencyScale(config_.forcedInduction,
-                    state_.forcedInductionShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
+                chargeCompressionEfficiency *= turbochargerOverspeedScale >= 0.0 ? turbochargerOverspeedScale
+                    : compressorOverspeedEfficiencyScale(config_.forcedInduction,
+                        state_.forcedInductionShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
             if (rootsPowerW >= 0.0) {
                 chargeCompressionEfficiency = rootsPowerW > 0.0
                     ? std::clamp(compressorPowerW * config_.forcedInduction.compressorEfficiency
@@ -3337,6 +3747,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         double physicalEndGasKnockLevel = 0.0;
         double releasedEnergyJoules = 0.0;
         double meteredFuelMassKg = 0.0;
+        double wallHeatJoules = 0.0;
+        double sealedWallHeatJoules = 0.0;
         double exhaustTemperatureSumK = 0.0;
         std::array<double, 32> exhaustValveAreaM2 {};
         std::array<double, 32> exhaustValveDischargeCoefficient {};
@@ -3437,6 +3849,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 physicalEndGasKnockLevel, contribution.endGasKnockLevel);
             releasedEnergyJoules += contribution.releasedEnergyJoules;
             meteredFuelMassKg += contribution.meteredFuelMassKg;
+            wallHeatJoules += contribution.wallHeatJoules;
+            sealedWallHeatJoules += contribution.sealedWallHeatJoules;
         };
         // Nothing in the cylinder pass reads these, so applying them after a
         // cylinder (small engines) or after the whole pass, in cylinder order
@@ -3460,6 +3874,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         const auto reuseCachedKinematics = cachedKinematicsKey.has_value()
             && *cachedKinematicsKey == currentKinematicsKey;
         const auto twoStroke = config_.cycle == EngineCycle::twoStroke;
+        const auto woschniCombustionTerm = compressionIgnitionEngine
+            || config_.cycle == EngineCycle::fourStroke;
         const auto cycleDegrees = cylinderCycleDegrees();
         // A stroke (180 deg, 270 of a rotary's shaft) and the cycle the
         // valves (a rotary's ports) wrap in: 720, or 1,080 on a rotary.
@@ -3544,6 +3960,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 completedIgnitionEventsThisCycle_[cylinderIndex] = 0;
                 commandedSparkPhaseThisCycle_[cylinderIndex] = -1.0;
                 completedIgnitionPhaseThisCycle_[cylinderIndex] = -1.0;
+                for (std::size_t mark = 0; mark < 3; ++mark) {
+                    burnFractionPhaseLastCycle_[mark][cylinderIndex] =
+                        burnFractionPhaseThisCycle_[mark][cylinderIndex];
+                    burnFractionPhaseThisCycle_[mark][cylinderIndex] = -1.0;
+                }
                 // A schedule deliberately SURVIVES this boundary. It used to be
                 // discarded here so a prevented event could not leak into the
                 // next cycle, but the cycle boundary is not the end of a spark
@@ -4617,7 +5038,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.combustionCalibration.chamberTurbulenceIntensityRatio
                         * tumbleTurbulenceScale(config_, cylinder)
                         * combustionCycleMultiplier_[cylinderIndex],
-                    config_.combustionCalibration.ignitionSiteCount };
+                    config_.combustionCalibration.ignitionSiteCount,
+                    config_.cycle == EngineCycle::fourStroke };
                 ignitionPending_[cylinderIndex] = !cylinderMisfires_[cylinderIndex];
                 ignitionDelayRemainingSeconds_[cylinderIndex] = ignitionPending_[cylinderIndex]
                     ? FlamePhysicsModel::ignitionDelaySeconds(config_.combustionCalibration, flameConditions) : 0.0;
@@ -4667,7 +5089,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 config_.combustionCalibration.chamberTurbulenceIntensityRatio
                     * tumbleTurbulenceScale(config_, cylinder)
                     * combustionCycleMultiplier_[cylinderIndex],
-                config_.combustionCalibration.ignitionSiteCount };
+                config_.combustionCalibration.ignitionSiteCount,
+                config_.cycle == EngineCycle::fourStroke };
             if (compressionIgnitionEngine) {
                 const auto wasAutoIgnited =
                     compressionIgnitionStates_[cylinderIndex].autoIgnited;
@@ -4734,6 +5157,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     flameEvents_[cylinderIndex], config_.fuelProperties,
                     flameConditions, combustionDt);
                 const auto burnAdvance = flameStep.burnedFractionAdvance;
+                if (burnAdvance > 0.0) {
+                    constexpr std::array<double, 3> burnMarks { 0.10, 0.50, 0.90 };
+                    const auto burnedBefore = flameStep.burnedFraction - burnAdvance;
+                    for (std::size_t mark = 0; mark < burnMarks.size(); ++mark)
+                        if (burnedBefore < burnMarks[mark]
+                                && flameStep.burnedFraction >= burnMarks[mark])
+                            burnFractionPhaseThisCycle_[mark][cylinderIndex] = cyclePhase;
+                }
                 const auto pulse = phaseTravel > 1.0e-6
                     ? std::clamp(burnAdvance / phaseTravel * 90.0,
                                  0.0, 3.5)
@@ -4862,16 +5293,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 ? portFlow(chamberKpa, exhaustRunnerPressureKpa_[cylinderIndex]) : PortFlowCondition {};
             const auto intakeArea = twoStroke
                 ? transferPortsAreaMm2(config_.twoStroke, cylinder, cyclePhase, transferFlow)
-                : effectiveValveAreaMm2(intakeLift, cylinder.intakeValveCount,
-                    intakeValveDiameterMm(cylinder), valveTrain.intakeDischargeCoefficient, 0.58);
+                : effectiveValveAreaMm2(cylinder.boreMm, intakeLift,
+                    cylinder.intakeValveCount, cylinder.intakeValveDiameterMm,
+                    valveTrain.intakeDischargeCoefficient, 0.40, 0.50,
+                    std::clamp(options_.intakeMaximumHeadAreaFraction.value_or(0.58),
+                        0.05, 1.5));
             const auto exhaustArea = twoStroke
                 ? exhaustPortsAreaMm2(config_.twoStroke, cylinder, exhaustPortOpenDegrees, cyclePhase,
                     exhaustFlow)
-                : effectiveValveAreaMm2(exhaustLift, cylinder.exhaustValveCount,
-                    exhaustValveDiameterMm(cylinder), valveTrain.exhaustDischargeCoefficient,
+                : effectiveValveAreaMm2(cylinder.boreMm, exhaustLift,
+                    cylinder.exhaustValveCount, cylinder.exhaustValveDiameterMm,
+                    valveTrain.exhaustDischargeCoefficient, 0.34, 0.41,
                     std::clamp(options_.exhaustMaximumHeadAreaFraction.value_or(
-                        cams.config->exhaustPortHeadAreaFraction > 0.0
-                            ? cams.config->exhaustPortHeadAreaFraction : 0.51),
+                        exhaustPortHeadAreaFraction(*cams.config, cylinder)),
                         0.05, 1.5));
             // The scavenging window as a state, opened and closed by the
             // transfer ports themselves and advanced by the sub-step. What it
@@ -5005,15 +5439,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 * cylinderGas_[cylinderIndex].molarHeatCapacityCvEffective();
             const auto valvesOpen = intakeLift > 0.01 || exhaustLift > 0.01;
             if (exhaustLift > 0.01) woschniReferenceValid_[cylinderIndex] = false;
-            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K),
-            // fitted on a direct-injection diesel): the gas the burn sets in
+            // Woschni's combustion term (SAE 670931; C2 = 3.24e-3 m/(s K)
+            // over combustion and expansion): the gas the burn sets in
             // motion, from the pressure above the motored one. Without it
             // the TDI turned 51 % of its fuel into indicated work at full
             // load, where a real one turns 45-47 % (journal 2026-10-28).
-            // Diesel only: the spark engines' calibrations and starts were
-            // measured without it (journal 2026-10-23).
+            // A four-stroke spark engine takes it as written too (Energies
+            // 2025, 18, 475, eq. 10, on an isooctane CFR engine): with its
+            // fuel burnt to 0.97, the motored term alone left the K20A at
+            // lambda 1 converting 0.41-0.42 of it to brake work, over the
+            // best production engine's 0.398 (journal 2026-11-28). The
+            // rotary and the two-strokes keep the motored term.
             auto combustionGasVelocityMps = 0.0;
-            if (compressionIgnitionEngine && !valvesOpen
+            if (woschniCombustionTerm && !valvesOpen
                     && woschniReferenceValid_[cylinderIndex]) {
                 const auto referenceVolumeL = woschniReferenceVolumeL_[cylinderIndex];
                 const auto referencePressureKpa = woschniReferencePressureKpa_[cylinderIndex];
@@ -5048,6 +5486,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 rotaryFace ? rotaryChamberSurfaceM2(config_.rotary, chamberVolume) : 0.0,
             });
             cylinderGas_[cylinderIndex].addHeatJoules(wallHeatTransfer.heatToGasJ);
+            contribution.wallHeatJoules -= wallHeatTransfer.heatToGasJ;
+            if (!valvesOpen) contribution.sealedWallHeatJoules -= wallHeatTransfer.heatToGasJ;
             if (cylinder.blowByCoefficient > 0.0) {
                 // Ring blow-by is a leak of ~0.1 mm2: applied at most every
                 // blowByUpdateIntervalSeconds over the time accumulated since,
@@ -5078,7 +5518,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 : cams.intakeDuration();
             intakeCloseForTrappedAir[cylinderIndex] = crossedPhase(
                 previousPhase, cyclePhase, intakeClosePhase, cycleDegrees);
-            if (compressionIgnitionEngine && intakeCloseForTrappedAir[cylinderIndex]) {
+            if (woschniCombustionTerm && intakeCloseForTrappedAir[cylinderIndex]) {
                 woschniReferenceValid_[cylinderIndex] = chamberKpa > 0.0 && chamberVolume > 0.0;
                 woschniReferenceVolumeL_[cylinderIndex] = chamberVolume;
                 woschniReferencePressureKpa_[cylinderIndex] = chamberKpa;
@@ -5105,9 +5545,12 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 intakeValveAreaAheadM2[cylinderIndex] = (twoStroke
                     ? transferPortsAreaMm2(config_.twoStroke, cylinder,
                         std::fmod(cyclePhase + aheadDegrees, cycleDegrees), transferFlow)
-                    : effectiveValveAreaMm2(ahead.intakeLiftMm, cylinder.intakeValveCount,
-                        intakeValveDiameterMm(cylinder), ahead.intakeDischargeCoefficient,
-                        0.58)) * valveAreaScale
+                    : effectiveValveAreaMm2(
+                        cylinder.boreMm, ahead.intakeLiftMm, cylinder.intakeValveCount,
+                        cylinder.intakeValveDiameterMm, ahead.intakeDischargeCoefficient,
+                        0.40, 0.50,
+                        std::clamp(options_.intakeMaximumHeadAreaFraction.value_or(0.58),
+                            0.05, 1.5))) * valveAreaScale
                     * std::clamp(options_.intakeValveAreaMultiplier.value_or(1.0),
                         0.05, 8.0);
                 if (twoStroke && transferDuctCount_[cylinderIndex] > 1) {
@@ -5144,7 +5587,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 config_.ambientTemperatureC + combustion.heatOutput * 175.0
                     + resolvedPulse * 95.0,
                 subDt, 0.22);
-            contribution.intakeRunnerPressure += intakeRunnerPressureKpa_[cylinderIndex];
+            // With its own transfer ducts, every duct's port by its open area
+            // (telemetry only; the physics keeps the first duct's).
+            const auto ductPort = twoStroke && transferDuctCount_[cylinderIndex] > 1
+                ? transferDuctPortMean(transferDuctCount_[cylinderIndex], transferDuctValveAreaM2[cylinderIndex],
+                    transferDuctPortKpa_[cylinderIndex], transferDuctPortDensityKgPerM3_[cylinderIndex],
+                    transferDuctPortSpeedOfSoundMps_[cylinderIndex])
+                : std::nullopt;
+            contribution.intakeRunnerPressure += ductPort ? ductPort->pressureKpa
+                                                          : intakeRunnerPressureKpa_[cylinderIndex];
             const auto breathingQuality = std::clamp(intakeFlowMgPerCycle_[cylinderIndex]
                 / std::max(1.0, combustion.airMassMgPerCycle / static_cast<double>(config_.cylinders.size())),
                 0.45, 1.35);
@@ -5616,6 +6067,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         recordIntakeCylinderExchange(index, boundary, exchanges[duct],
                             network.mixtureModel(), firstHalf, openIntakeValve, advance.completed);
                         transferDuctPortKpa_[index][duct] = exchanges[duct].networkPressurePa * 0.001;
+                        transferDuctPortDensityKgPerM3_[index][duct] = exchanges[duct].networkDensityKgPerM3;
+                        transferDuctPortSpeedOfSoundMps_[index][duct] = exchanges[duct].networkSpeedOfSoundMps;
                     }
                     GasInventoryDelta plenumDelta {};
                     for (const auto& mouth : network.outletSamples())
@@ -5798,6 +6251,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                                     network.mixtureModel(), firstHalf,
                                     ductWholeBoundary.effectiveValveAreaM2 > 0.0, advance.completed);
                                 transferDuctPortKpa_[index][duct] = exchanges[port + duct].networkPressurePa * 0.001;
+                                transferDuctPortDensityKgPerM3_[index][duct] =
+                                    exchanges[port + duct].networkDensityKgPerM3;
+                                transferDuctPortSpeedOfSoundMps_[index][duct] =
+                                    exchanges[port + duct].networkSpeedOfSoundMps;
                             }
                             if (intakePhaseFailed[index] != 0) pathResolutionLimited[path] = 1;
                             continue;
@@ -6089,6 +6546,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         // first duct's port state, every duct's gas.
                         const auto duct = port - intakeRunnerPortIndex_[index];
                         transferDuctPortKpa_[index][duct] = exchanges[port].networkPressurePa * 0.001;
+                        transferDuctPortDensityKgPerM3_[index][duct] = exchanges[port].networkDensityKgPerM3;
+                        transferDuctPortSpeedOfSoundMps_[index][duct] = exchanges[port].networkSpeedOfSoundMps;
                         auto& pending = intakeForwardPendingExchange_[index];
                         if (duct == 0) {
                             pending = exchanges[port];
@@ -6200,11 +6659,23 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         if (config_.forcedInduction.enabled
             && config_.forcedInduction.type == ForcedInductionType::turbocharger
             && exhaustTurbineFaces_.empty()) {
-            const auto turbineAreaM2 = (config_.forcedInduction.turbineFlowAreaMm2
+            // The units' sizes add up to their count while all are 1.
+            auto unitSizeSum = 0.0;
+            for (std::size_t unit = 0; unit < std::clamp<std::size_t>(
+                    config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers); ++unit)
+                unitSizeSum += config_.forcedInduction.unitSizes[unit];
+            auto turbineAreaM2 = (config_.forcedInduction.turbineFlowAreaMm2
                 + state_.wastegateOpening
                     * config_.forcedInduction.wastegateFlowAreaMm2) * 1.0e-6
-                * static_cast<double>(std::clamp<std::size_t>(
-                    config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers));
+                * unitSizeSum;
+            if (sequentialTurbochargers(config_.forcedInduction)) {
+                // A sequential pair: the secondary's turbine only as far as
+                // its valves open.
+                const auto areas = sequentialTurbineAreas(config_.forcedInduction, state_,
+                    config_.forcedInduction.turbineFlowAreaMm2);
+                turbineAreaM2 = (areas.primary + areas.secondary + state_.wastegateOpening
+                    * config_.forcedInduction.wastegateFlowAreaMm2 * areas.gateSizes) * 1.0e-6;
+            }
             // Turbine throat and downstream system are two restrictions IN
             // SERIES, so their losses add and the effective area is the
             // reciprocal-square-sum, not the smaller of the two. The old `min`
@@ -6230,7 +6701,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 exhaustValveAreaM2[index] * exhaustValveDischargeCoefficient[index] * subDt;
             const auto scavengedPort = scavengedNetworkStateForGasCell(
                 cylinderGas_[index],
-                scavengeMixedFraction(scavengeStates_[index]),
+                windowMixedFraction(config_.twoStroke, scavengeStates_[index],
+                    scavengeResidualZoneTracked_[index]
+                        ? &scavengeResidualZones_[index] : nullptr,
+                    cylinderGas_[index]),
                 scavengeResidualZoneTracked_[index]
                     ? &scavengeResidualZones_[index] : nullptr,
                 maximumPortOutflowKg(cylinderGas_[index],
@@ -6318,12 +6792,36 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             if (state_.exhaustValveCount != 0)
                 static_cast<void>(physicalExhaustNetwork.setExhaustValveOpening(
                     state_.exhaustValveOpening));
+            // A unit of another size scales its turbine and gate alike
+            // (`turbochargerUnit`), so only the face's area changes; x 1.0
+            // is exact for the default sizes.
+            // A sequential pair: every face feeds both turbines (one
+            // manifold), the secondary's and its gate's share as far as its
+            // valves open; its work shares out as their open areas.
+            const auto sequentialPair = sequentialTurbochargers(config_.forcedInduction);
+            const auto sequentialAreas = sequentialPair
+                ? sequentialTurbineAreas(config_.forcedInduction, state_, turbineAreaM2)
+                : SequentialTurbineAreas {};
             for (const auto& face : exhaustTurbineFaces_) {
+                if (sequentialPair) {
+                    const auto sharedGateAreaM2 = gateAreaM2 * sequentialAreas.gateSizes;
+                    const auto wheelsAreaM2 = sequentialAreas.primary + sequentialAreas.secondary;
+                    static_cast<void>(physicalExhaustNetwork.setRestrictionOpeningAreaM2(
+                        face.interfaceIndex, (wheelsAreaM2 + sharedGateAreaM2) * face.cylinderShare));
+                    static_cast<void>(physicalExhaustNetwork.setRestrictionTurbine(
+                        face.interfaceIndex, wheelsAreaM2 + sharedGateAreaM2 > 0.0
+                            ? wheelsAreaM2 / (wheelsAreaM2 + sharedGateAreaM2) : 0.0,
+                        config_.forcedInduction.turbineEfficiency,
+                        config_.forcedInduction.turbineNozzleAndRotor));
+                    continue;
+                }
                 static_cast<void>(physicalExhaustNetwork.setRestrictionOpeningAreaM2(
-                    face.interfaceIndex, (turbineAreaM2 + gateAreaM2) * face.turbochargerShare));
+                    face.interfaceIndex, (turbineAreaM2 + gateAreaM2) * face.turbochargerShare
+                        * config_.forcedInduction.unitSizes[face.turbocharger]));
                 static_cast<void>(physicalExhaustNetwork.setRestrictionTurbine(
                     face.interfaceIndex, wheelShare,
-                    config_.forcedInduction.turbineEfficiency));
+                    config_.forcedInduction.turbineEfficiency,
+                    config_.forcedInduction.turbineNozzleAndRotor));
             }
             const auto keepMassLedger = options_.exhaustMassLedger.value_or(false);
             const auto networkMassKg = [&physicalExhaustNetwork]() noexcept {
@@ -6354,8 +6852,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             if (!exhaustTurbineFaces_.empty() && networkAdvance.advancedTimeSeconds > 0.0) {
                 std::array<double, maximumTurbochargers> workJ {};
                 auto outletPressureKpa = 0.0;
+                const auto sequentialWheelsAreaM2 = sequentialAreas.primary + sequentialAreas.secondary;
                 for (const auto& face : exhaustTurbineFaces_) {
-                    workJ[face.turbocharger] += physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                    if (sequentialPair) {
+                        const auto faceWorkJ = physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                        if (sequentialWheelsAreaM2 > 0.0) {
+                            workJ[0] += faceWorkJ * sequentialAreas.primary / sequentialWheelsAreaM2;
+                            workJ[1] += faceWorkJ * sequentialAreas.secondary / sequentialWheelsAreaM2;
+                        }
+                    } else {
+                        workJ[face.turbocharger] += physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                    }
                     const auto& outlet = physicalExhaustNetwork.layout()
                         .interfaces()[face.interfaceIndex].downstream;
                     outletPressureKpa += face.cylinderShare * 0.001
@@ -6387,6 +6894,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     inletShare += face.cylinderShare;
                 }
                 constexpr double egtProbeRatePerSecond = 2.0;
+                if (inletShare > 0.0)
+                    state_.turbineInletGasTemperatureC = inletTemperatureK / inletShare - 273.15;
                 if (inletShare > 0.0)
                     state_.turbineInletTemperatureC = smooth(state_.turbineInletTemperatureC,
                         inletTemperatureK / inletShare - 273.15, networkAdvance.advancedTimeSeconds,
@@ -6633,7 +7142,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // between the port and the tailpipe.
             if (publishExhaustAcousticState) {
                 exhaustDuctMediumCount_ = std::min(physicalExhaustNetwork.ductCount(),
-                    ExhaustAcousticSample::maximumDucts);
+                    exhaustDuctDensityKgPerM3_.size());
                 for (std::size_t index = 0;
                      index < exhaustDuctMediumCount_; ++index) {
                     auto densityKgPerM3 = 0.0;
@@ -6738,7 +7247,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             instantaneousBoundaries[portIndex] = {
                 cylinderPorts[portIndex].cylinderId,
                 scavengedNetworkStateForGasCell(cylinderGas_[index],
-                    scavengeMixedFraction(scavengeStates_[index]),
+                    windowMixedFraction(config_.twoStroke, scavengeStates_[index],
+                        scavengeResidualZoneTracked_[index]
+                            ? &scavengeResidualZones_[index] : nullptr,
+                        cylinderGas_[index]),
                     scavengeResidualZoneTracked_[index]
                         ? &scavengeResidualZones_[index] : nullptr,
                     maximumPortOutflowKg(cylinderGas_[index],
@@ -7146,6 +7658,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 exhaustFuelReaction.releasedEnergyJoules
                     / exhaustAdvanceDurationSeconds / 1'000.0,
                 exhaustAdvanceDurationSeconds, 80.0);
+            updateOutletAfterfire(exhaustFuelReaction, exhaustAdvanceDurationSeconds);
             state_.exhaustAfterfireFuelBurnMgPerSecond = smooth(
                 state_.exhaustAfterfireFuelBurnMgPerSecond,
                 exhaustFuelReaction.burnedFuelMassKg
@@ -7226,6 +7739,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 lastCyclePeakPressureKpa_[index] / 100.0);
 
         state_.resolvedHeatReleaseKw = releasedEnergyJoules / subDt / 1'000.0;
+        state_.cylinderHeatReleaseJoules += releasedEnergyJoules;
+        state_.cylinderWallHeatJoules += wallHeatJoules;
+        state_.cylinderSealedWallHeatJoules += sealedWallHeatJoules;
+        if (finalSubstepOfFrame) {
+            state_.cylinderIndicatedWorkJoules = 0.0;
+            state_.cylinderPumpingWorkJoules = 0.0;
+            for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
+                state_.cylinderIndicatedWorkJoules += indicatedWorkStates_[index].lifetimeJoules;
+                state_.cylinderPumpingWorkJoules += indicatedWorkStates_[index].lifetimePumpingJoules;
+            }
+        }
         const auto exhaustTarget = exhaustTemperatureSumK
             / static_cast<double>(config_.cylinders.size()) - 273.15;
         if (!config_.thermal.regulated) {
@@ -7246,7 +7770,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             state_.coolingFanOn = false;
         }
         state_.exhaustTemperatureC = smooth(state_.exhaustTemperatureC, exhaustTarget, subDt, 0.18);
-        if (exhaustTurbineFaces_.empty()) state_.turbineInletTemperatureC = state_.exhaustTemperatureC;
+        if (exhaustTurbineFaces_.empty()) {
+            state_.turbineInletTemperatureC = state_.exhaustTemperatureC;
+            state_.turbineInletGasTemperatureC = state_.exhaustTemperatureC;
+        }
         // Over-revving is measured against the limiter the ECU applies now,
         // with 2 % for its own overshoot: under its own power the engine
         // stays there, only a driven engine (a missed downshift) goes past.
@@ -7450,6 +7977,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 commandedSparkPhaseLastCycle_[index];
             cylinderState.completedIgnitionPhaseLastCycle =
                 completedIgnitionPhaseLastCycle_[index];
+            cylinderState.burn10PhaseLastCycle = burnFractionPhaseLastCycle_[0][index];
+            cylinderState.burn50PhaseLastCycle = burnFractionPhaseLastCycle_[1][index];
+            cylinderState.burn90PhaseLastCycle = burnFractionPhaseLastCycle_[2][index];
         };
         // Each index writes its own published state only, so any order gives
         // the same bits; the two-stroke pass's sub-steps publish there too.
@@ -7468,10 +7998,21 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         cachedKinematicsKey = publishedKinematicsKey;
         if (publishExhaustAcousticState && flushExhaustNetwork
             && exhaustNetworkCompleted) {
+            // One chunk carries 64 ducts and 32 outlets; a larger network
+            // pushes as many chunks as it needs, joined by the reader
+            // (ExhaustAcousticFrameReader). Reaction events ride on chunk 0.
+            const auto outletSamples = physicalExhaustNetwork.outletSamples();
+            const auto acousticChunks = static_cast<std::uint32_t>(
+                ExhaustAcousticSample::chunksFor(exhaustDuctMediumCount_, outletSamples.size()));
+            auto acousticFramePushed = true;
+            for (std::uint32_t chunk = 0; chunk < acousticChunks && acousticFramePushed; ++chunk) {
             ExhaustAcousticSample acousticSample;
+            acousticSample.chunkIndex = chunk;
+            acousticSample.chunkCount = acousticChunks;
             acousticSample.timeSeconds = state_.simulationTimeSeconds;
             acousticSample.couplingFrequencyHz =
                 state_.exhaustCouplingFrequencyHz;
+            if (chunk == 0) {
             const auto copiedReactionSourceCount = std::min(
                 exhaustFuelReaction.sourceCount,
                 acousticSample.reactionEvents.size());
@@ -7505,35 +8046,43 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 event.flowAreaM2 = static_cast<float>(
                     source.flowAreaM2);
             }
-            const auto outletSamples = physicalExhaustNetwork.outletSamples();
-            acousticSample.outletCount = std::min(
-                outletSamples.size(),
+            }
+            // The network's totals; this chunk's lanes start at `firstOutlet`
+            // and `firstDuct`.
+            acousticSample.outletCount = outletSamples.size();
+            const auto firstOutlet = std::size_t { chunk } * ExhaustAcousticSample::maximumOutlets;
+            const auto chunkOutlets = std::min(
+                outletSamples.size() - std::min(outletSamples.size(), firstOutlet),
                 acousticSample.outletMassFlowKgPerSecond.size());
-            for (std::size_t index = 0;
-                 index < acousticSample.outletCount; ++index) {
-                const auto& outlet = outletSamples[index];
-                acousticSample.outletNodeId[index] =
+            for (std::size_t lane = 0; lane < chunkOutlets; ++lane) {
+                const auto& outlet = outletSamples[firstOutlet + lane];
+                acousticSample.outletNodeId[lane] =
                     outlet.outletNodeId;
-                acousticSample.outletPathIndex[index] =
+                acousticSample.outletPathIndex[lane] =
                     static_cast<std::uint8_t>(outlet.pathIndex);
-                acousticSample.outletMassFlowKgPerSecond[index] =
+                acousticSample.outletMassFlowKgPerSecond[lane] =
                     static_cast<float>(outlet.massFlowKgPerS);
-                acousticSample.outletDensityKgPerM3[index] =
+                acousticSample.outletDensityKgPerM3[lane] =
                     static_cast<float>(outlet.densityKgPerM3);
-                acousticSample.outletSpeedOfSoundMps[index] =
+                acousticSample.outletSpeedOfSoundMps[lane] =
                     static_cast<float>(outlet.speedOfSoundMps);
-                acousticSample.outletAreaM2[index] =
+                acousticSample.outletAreaM2[lane] =
                     static_cast<float>(outlet.openingAreaM2);
             }
             acousticSample.ductCount = exhaustDuctMediumCount_;
-            for (std::size_t index = 0;
-                 index < exhaustDuctMediumCount_; ++index) {
-                acousticSample.ductDensityKgPerM3[index] =
-                    exhaustDuctDensityKgPerM3_[index];
-                acousticSample.ductSpeedOfSoundMps[index] =
-                    exhaustDuctSpeedOfSoundMps_[index];
+            const auto firstDuct = std::size_t { chunk } * ExhaustAcousticSample::maximumDucts;
+            const auto chunkDucts = std::min(
+                exhaustDuctMediumCount_ - std::min(exhaustDuctMediumCount_, firstDuct),
+                acousticSample.ductDensityKgPerM3.size());
+            for (std::size_t lane = 0; lane < chunkDucts; ++lane) {
+                acousticSample.ductDensityKgPerM3[lane] =
+                    exhaustDuctDensityKgPerM3_[firstDuct + lane];
+                acousticSample.ductSpeedOfSoundMps[lane] =
+                    exhaustDuctSpeedOfSoundMps_[firstDuct + lane];
             }
-            if (exhaustAcousticSamples_->tryPush(acousticSample)) {
+            acousticFramePushed = exhaustAcousticSamples_->tryPush(acousticSample);
+            }
+            if (acousticFramePushed) {
                 ++frame.exhaustAcousticSampleCount;
                 lastExhaustAcousticStatePublishSeconds_ =
                     state_.simulationTimeSeconds;
@@ -7542,64 +8091,98 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             }
         }
         if (pressureSamples_) {
+            // One chunk carries 32 cylinders, 8 intake paths and 16 outlets;
+            // a larger engine pushes as many chunks as it needs, each with
+            // the engine's totals, joined by the reader
+            // (CylinderPressureFrameReader). Chunk k's lane i is cylinder
+            // 32k + i (intake path 8k + i, outlet 16k + i).
+            const auto outletFlows = exhaustNetworkCompleted
+                ? physicalExhaustNetwork.outletSamples()
+                : std::span<const gasdynamics::ExhaustOutletFlowSample> {};
+            const auto pressureChunks = static_cast<std::uint32_t>(CylinderPressureSample::chunksFor(
+                config_.cylinders.size(), intakePlenumCount_, outletFlows.size()));
+            auto pressureFramePushed = true;
+            // Every chunk is built even after a refused push: the loop also
+            // advances each cylinder's valveFlowHistory_.
+            for (std::uint32_t chunk = 0; chunk < pressureChunks; ++chunk) {
             CylinderPressureSample pressureSample;
+            pressureSample.chunkIndex = chunk;
+            pressureSample.chunkCount = pressureChunks;
             pressureSample.timeSeconds = state_.simulationTimeSeconds;
             pressureSample.mechanicalSamplingFrequencyHz = subDt > 0.0
                 ? static_cast<float>(1.0 / subDt) : 0.0F;
             pressureSample.cylinderCount = config_.cylinders.size();
             pressureSample.structural.cylinderCount = config_.cylinders.size();
             if (exhaustNetworkCompleted) {
-                const auto outletFlows = physicalExhaustNetwork.outletSamples();
-                pressureSample.exhaustOutletCount = std::min(
-                    outletFlows.size(), CylinderPressureSample::maximumExhaustOutlets);
-                for (std::size_t outlet = 0;
-                     outlet < pressureSample.exhaustOutletCount; ++outlet) {
-                    pressureSample.exhaustOutletVolumeFlowM3PerS[outlet] =
+                pressureSample.exhaustOutletCount = outletFlows.size();
+                const auto firstOutlet = std::size_t { chunk } * CylinderPressureSample::maximumExhaustOutlets;
+                const auto chunkOutlets = std::min(
+                    outletFlows.size() - std::min(outletFlows.size(), firstOutlet),
+                    CylinderPressureSample::maximumExhaustOutlets);
+                for (std::size_t lane = 0; lane < chunkOutlets; ++lane) {
+                    const auto outlet = firstOutlet + lane;
+                    pressureSample.exhaustOutletVolumeFlowM3PerS[lane] =
                         static_cast<float>(outletFlows[outlet].volumeFlowM3PerS);
-                    pressureSample.exhaustOutletNodeId[outlet] =
+                    pressureSample.exhaustOutletNodeId[lane] =
                         outletFlows[outlet].outletNodeId;
-                    pressureSample.exhaustOutletPathIndex[outlet] =
+                    pressureSample.exhaustOutletPathIndex[lane] =
                         static_cast<std::uint8_t>(outletFlows[outlet].pathIndex);
                 }
             }
-            pressureSample.intakePathCount = std::min(
-                intakePlenumCount_, pressureSample.intakeThrottleConductanceAreaM2.size());
-            for (std::size_t path = 0; path < pressureSample.intakePathCount; ++path) {
-                pressureSample.intakeThrottleConductanceAreaM2[path] =
-                    static_cast<float>(intakeThrottleConductanceAreaM2[path]);
+            pressureSample.intakePathCount = intakePlenumCount_;
+            {
+                const auto firstPath = std::size_t { chunk } * CylinderPressureSample::intakePathLanes;
+                const auto chunkPaths = std::min(
+                    intakePlenumCount_ - std::min(intakePlenumCount_, firstPath),
+                    pressureSample.intakeThrottleConductanceAreaM2.size());
+                for (std::size_t lane = 0; lane < chunkPaths; ++lane) {
+                    pressureSample.intakeThrottleConductanceAreaM2[lane] =
+                        static_cast<float>(intakeThrottleConductanceAreaM2[firstPath + lane]);
+                }
             }
-            for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
-                pressureSample.pressureBar[index] = static_cast<float>(chamberPressureBar_[index]);
+            const auto firstCylinder = std::size_t { chunk } * CylinderPressureSample::cylinderLanes;
+            const auto chunkEnd = std::min(config_.cylinders.size(),
+                firstCylinder + CylinderPressureSample::cylinderLanes);
+            for (std::size_t index = firstCylinder; index < chunkEnd; ++index) {
+                const auto lane = index - firstCylinder;
+                pressureSample.pressureBar[lane] = static_cast<float>(chamberPressureBar_[index]);
                 const auto pistonRadiusM = config_.cylinders[index].boreMm * 0.0005;
                 const auto pistonAreaM2 = std::numbers::pi * pistonRadiusM * pistonRadiusM;
                 const auto gasForceN = (chamberPressureBar_[index] * 100.0
                     - config_.ambientPressureKpa) * 1'000.0 * pistonAreaM2;
                 const auto inertiaForceN = structuralInertiaForceN[index];
                 const auto bearingReactionForceN = gasForceN - inertiaForceN;
-                pressureSample.structural.gasForceN[index] = static_cast<float>(gasForceN);
-                pressureSample.structural.inertiaForceN[index] = static_cast<float>(inertiaForceN);
-                pressureSample.structural.bearingReactionForceN[index] =
+                pressureSample.structural.gasForceN[lane] = static_cast<float>(gasForceN);
+                pressureSample.structural.inertiaForceN[lane] = static_cast<float>(inertiaForceN);
+                pressureSample.structural.bearingReactionForceN[lane] =
                     static_cast<float>(bearingReactionForceN);
-                pressureSample.structural.sideThrustForceN[index] = static_cast<float>(
+                pressureSample.structural.sideThrustForceN[lane] = static_cast<float>(
                     bearingReactionForceN * structuralSideRatio[index]);
-                pressureSample.structural.crankReactionTorqueNm[index] = static_cast<float>(
+                pressureSample.structural.crankReactionTorqueNm[lane] = static_cast<float>(
                     bearingReactionForceN * gasTorqueLeverArmM[index]);
                 // Port-end (valve-side) state of the 1-D runner, refreshed by
                 // the intake network advances earlier in this substep.
-                pressureSample.intakeMassFlowKgPerSecond[index] = static_cast<float>(
+                pressureSample.intakeMassFlowKgPerSecond[lane] = static_cast<float>(
                     instantaneousIntakeTransferredMassKg[index] / subDt);
-                pressureSample.intakeRunnerPressureKpa[index] = static_cast<float>(
-                    intakeRunnerPressureKpa_[index]);
-                pressureSample.intakeRunnerDensityKgPerM3[index] = static_cast<float>(
-                    intakePortDensityKgPerM3_[index]);
-                pressureSample.intakeRunnerSpeedOfSoundMps[index] = static_cast<float>(
-                    intakePortSpeedOfSoundMps_[index]);
-                pressureSample.intakeValveConductanceAreaM2[index] = static_cast<float>(
+                // A two-stroke's own transfer ducts: every duct's port by its
+                // open area, as the flow and conductance above sum them all.
+                const auto ductPort = transferDuctCount_[index] > 1
+                    ? transferDuctPortMean(transferDuctCount_[index], transferDuctValveAreaM2[index],
+                        transferDuctPortKpa_[index], transferDuctPortDensityKgPerM3_[index],
+                        transferDuctPortSpeedOfSoundMps_[index])
+                    : std::nullopt;
+                pressureSample.intakeRunnerPressureKpa[lane] = static_cast<float>(
+                    ductPort ? ductPort->pressureKpa : intakeRunnerPressureKpa_[index]);
+                pressureSample.intakeRunnerDensityKgPerM3[lane] = static_cast<float>(
+                    ductPort ? ductPort->densityKgPerM3 : intakePortDensityKgPerM3_[index]);
+                pressureSample.intakeRunnerSpeedOfSoundMps[lane] = static_cast<float>(
+                    ductPort ? ductPort->speedOfSoundMps : intakePortSpeedOfSoundMps_[index]);
+                pressureSample.intakeValveConductanceAreaM2[lane] = static_cast<float>(
                     intakeValveAreaM2[index] * intakeValveDischargeCoefficient[index]);
-                pressureSample.intakePathIndex[index] =
+                pressureSample.intakePathIndex[lane] =
                     static_cast<std::uint8_t>(
                         intakePathIndexByCylinder_[index]);
-                pressureSample.exhaustRunnerPressureKpa[index] = static_cast<float>(exhaustRunnerPressureKpa_[index]);
+                pressureSample.exhaustRunnerPressureKpa[lane] = static_cast<float>(exhaustRunnerPressureKpa_[index]);
                 // The valve's flow and conductance at the boundary's delay,
                 // interpolated between the substeps that bracket it: see
                 // valveFlowHistory_.
@@ -7626,19 +8209,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 const auto valvePhase = valveInterval > 0.0
                     ? std::clamp((delayedTimeSeconds - valveBefore->timeSeconds) / valveInterval, 0.0, 1.0)
                     : 1.0;
-                pressureSample.exhaustMassFlowKgPerSecond[index] = static_cast<float>(
+                pressureSample.exhaustMassFlowKgPerSecond[lane] = static_cast<float>(
                     valveBefore->massFlowKgPerSecond
                     + (valveAfter->massFlowKgPerSecond - valveBefore->massFlowKgPerSecond) * valvePhase);
-                pressureSample.exhaustAcousticMassFlowKgPerSecond[index] =
+                pressureSample.exhaustAcousticMassFlowKgPerSecond[lane] =
                     static_cast<float>(exhaustAcousticMassFlowKgPerSecond[index]);
-                pressureSample.exhaustPortDensityKgPerM3[index] =
+                pressureSample.exhaustPortDensityKgPerM3[lane] =
                     static_cast<float>(exhaustPortDensityKgPerM3[index]);
-                pressureSample.exhaustPortSpeedOfSoundMps[index] =
+                pressureSample.exhaustPortSpeedOfSoundMps[lane] =
                     static_cast<float>(exhaustPortSpeedOfSoundMps[index]);
-                pressureSample.exhaustValveConductanceAreaM2[index] = static_cast<float>(
+                pressureSample.exhaustValveConductanceAreaM2[lane] = static_cast<float>(
                     valveBefore->conductanceAreaM2
                     + (valveAfter->conductanceAreaM2 - valveBefore->conductanceAreaM2) * valvePhase);
-                pressureSample.exhaustFlowMgPerCycle[index] = static_cast<float>(exhaustFlowMgPerCycle_[index]);
+                pressureSample.exhaustFlowMgPerCycle[lane] = static_cast<float>(exhaustFlowMgPerCycle_[index]);
                 auto cams = activeCamshaft(
                     config_, config_.cylinders[index],
                     state_.rpm, state_.throttle);
@@ -7648,19 +8231,22 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // A two-stroke's opening is its exhaust port's, as a share of
                 // the port fully open at bottom dead centre.
                 const auto& ported = config_.cylinders[index];
-                pressureSample.exhaustValveOpening[index] = static_cast<float>(std::clamp(
+                pressureSample.exhaustValveOpening[lane] = static_cast<float>(std::clamp(
                     twoStroke
                         ? exhaustValveAreaM2[index] * 1.0e6 / std::max(1.0e-9, exhaustPortsAreaMm2(
                             config_.twoStroke, ported, exhaustPortOpenDegrees, 180.0))
                         : valveTrainResults_[index].exhaustLiftMm / maximumExhaustLiftMm, 0.0, 1.0));
-                pressureSample.exhaustPathIndex[index] =
+                pressureSample.exhaustPathIndex[lane] =
                     static_cast<std::uint8_t>(
                         exhaustPathIndexByCylinder_[index]);
-                pressureSample.thermoacousticBoundaryValid[index] =
+                pressureSample.thermoacousticBoundaryValid[lane] =
                     thermoacousticBoundaryValid[index];
             }
+            if (pressureFramePushed)
+                pressureFramePushed = pressureSamples_->tryPush(pressureSample);
+            }
             valveFlowHistoryWrite_ = (valveFlowHistoryWrite_ + 1) % exhaustBoundaryKnotCount;
-            if (pressureSamples_->tryPush(pressureSample))
+            if (pressureFramePushed)
                 ++frame.cylinderPressureSampleCount;
             else
                 ++frame.droppedCylinderPressureSampleCount;
@@ -7786,8 +8372,38 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
 void EngineSimulator::configureGasFieldSnapshot() {
     auto& elements = gasField_.elements;
     elements.clear();
+    gasField_.outlets.clear();
+    exhaustOutletShares_.clear();
+    exhaustElementKeys_.clear();
+    exhaustOutletAreaShares_.clear();
+    exhaustOutletAfterfireKw_.clear();
+    exhaustOutletEnergyJ_.clear();
     if (physicalExhaustNetwork_) {
         const auto& layout = physicalExhaustNetwork_->layout();
+        // Where each element's gas leaves: the flame at an outlet is the
+        // afterfire of the gas that leaves by it (GasFieldOutlet).
+        exhaustOutletShares_ = gasdynamics::exhaustOutletShares(layout);
+        const auto key = [](std::uint32_t pathIndex, std::uint32_t nodeId) noexcept {
+            return (static_cast<std::uint64_t>(pathIndex) << 32U) | nodeId;
+        };
+        for (std::size_t index = 0; index < layout.ducts().size(); ++index)
+            exhaustElementKeys_.emplace_back(key(layout.ducts()[index].pathIndex, layout.ducts()[index].nodeId), index);
+        for (std::size_t index = 0; index < layout.junctions().size(); ++index)
+            exhaustElementKeys_.emplace_back(key(layout.junctions()[index].pathIndex, layout.junctions()[index].nodeId),
+                                             layout.ducts().size() + index);
+        std::sort(exhaustElementKeys_.begin(), exhaustElementKeys_.end());
+        auto openingM2 = 0.0;
+        for (const auto& outlet : layout.outlets()) openingM2 += outlet.openingAreaM2;
+        for (const auto& outlet : layout.outlets()) {
+            GasFieldOutlet entry;
+            entry.pathIndex = outlet.pathIndex;
+            entry.componentId = outlet.sourceComponentId;
+            gasField_.outlets.push_back(entry);
+            exhaustOutletAreaShares_.push_back(openingM2 > 0.0
+                ? outlet.openingAreaM2 / openingM2 : 1.0 / static_cast<double>(layout.outlets().size()));
+        }
+        exhaustOutletAfterfireKw_.assign(layout.outlets().size(), 0.0);
+        exhaustOutletEnergyJ_.assign(layout.outlets().size(), 0.0);
         for (const auto& duct : layout.ducts()) {
             GasFieldElement element;
             element.kind = GasFieldElementKind::exhaustDuct;
@@ -7923,6 +8539,44 @@ void EngineSimulator::recordGasProbe() noexcept {
     gasProbeStarted_ = true;
 }
 
+void EngineSimulator::updateOutletAfterfire(const gasdynamics::ExhaustFuelReactionResult& reaction,
+                                           double durationSeconds) noexcept {
+    const auto outletCount = exhaustOutletAfterfireKw_.size();
+    if (outletCount == 0 || exhaustOutletEnergyJ_.size() != outletCount
+        || exhaustOutletAreaShares_.size() != outletCount) return;
+    std::fill(exhaustOutletEnergyJ_.begin(), exhaustOutletEnergyJ_.end(), 0.0);
+    auto namedJ = 0.0;
+    for (std::size_t index = 0; index < reaction.sourceCount; ++index) {
+        const auto& source = reaction.sources[index];
+        const auto key = (static_cast<std::uint64_t>(source.pathIndex) << 32U) | source.nodeId;
+        const auto found = std::lower_bound(exhaustElementKeys_.begin(), exhaustElementKeys_.end(),
+            std::pair<std::uint64_t, std::size_t> { key, 0 });
+        if (found == exhaustElementKeys_.end() || found->first != key) continue;
+        const auto row = found->second * outletCount;
+        if (row + outletCount > exhaustOutletShares_.size()) continue;
+        auto reachedShare = 0.0;
+        for (std::size_t o = 0; o < outletCount; ++o) reachedShare += exhaustOutletShares_[row + o];
+        if (!(reachedShare > 0.0)) continue;
+        namedJ += source.releasedEnergyJoules;
+        for (std::size_t o = 0; o < outletCount; ++o)
+            exhaustOutletEnergyJ_[o] += source.releasedEnergyJoules * exhaustOutletShares_[row + o] / reachedShare;
+    }
+    // A source the result dropped (its 32 slots full) or an element whose gas
+    // reaches no outlet: shared out by opening area, so the outlets still sum
+    // to the total.
+    const auto remainderJ = reaction.releasedEnergyJoules - namedJ;
+    for (std::size_t o = 0; o < outletCount; ++o) {
+        const auto energyJ = exhaustOutletEnergyJ_[o] + remainderJ * exhaustOutletAreaShares_[o];
+        // An outlet gone dark stays at zero instead of decaying for ever.
+        if (energyJ == 0.0 && exhaustOutletAfterfireKw_[o] < 1.0e-12) {
+            exhaustOutletAfterfireKw_[o] = 0.0;
+            continue;
+        }
+        exhaustOutletAfterfireKw_[o] = smooth(exhaustOutletAfterfireKw_[o],
+            energyJ / durationSeconds / 1'000.0, durationSeconds, 80.0);
+    }
+}
+
 void EngineSimulator::captureGasField() noexcept {
     gasFieldCaptureSeconds_ = state_.simulationTimeSeconds;
     ++gasField_.sequence;
@@ -7931,6 +8585,8 @@ void EngineSimulator::captureGasField() noexcept {
     gasField_.ambientPressurePa = config_.ambientPressureKpa * 1'000.0;
     gasField_.ambientTemperatureK = config_.ambientTemperatureC + 273.15;
     gasField_.afterfireHeatReleaseKw = state_.exhaustAfterfireHeatReleaseKw;
+    for (std::size_t o = 0; o < gasField_.outlets.size() && o < exhaustOutletAfterfireKw_.size(); ++o)
+        gasField_.outlets[o].afterfireHeatReleaseKw = exhaustOutletAfterfireKw_[o];
 
     // Sample s sits at (s + 0.5) / sampleCount of the element's length: every
     // cell when it has few, evenly spread cells otherwise.
@@ -8143,6 +8799,8 @@ void EngineSimulator::reset() noexcept {
     intakeValveConductanceTimeIntegralM2S_.fill(0.0);
     transferDuctConductanceTimeIntegralM2S_.fill({});
     transferDuctPortKpa_ = {};
+    transferDuctPortDensityKgPerM3_ = {};
+    transferDuctPortSpeedOfSoundMps_ = {};
     intakeCouplingDurationSeconds_ = 0.0;
     intakeSchedulingPhaseSeconds_ = 0.0;
     intakeForwardPendingExchange_.fill({});
@@ -8171,6 +8829,12 @@ void EngineSimulator::reset() noexcept {
     parallelCompressorSolveAgeSeconds_ = 0.0;
     networkTurbineOutletPressureKpa_ = config_.ambientPressureKpa;
     wastegateIntegral_ = 0.0;
+    sequentialDwellSeconds_ = 0.0;
+    state_.sequentialStage = 0;
+    state_.sequentialExhaustValve = 0.0;
+    state_.sequentialPreSpoolValve = 0.0;
+    state_.sequentialChargeValveOpen = false;
+    state_.sequentialSwitchCount = 0;
     chargePressureKpa_ = 0.0;
     compressorDuctFlowKgPerSecond_ = 0.0;
     throttleFlowKgLastStep_ = 0.0;
@@ -8184,11 +8848,13 @@ void EngineSimulator::reset() noexcept {
         while (exhaustAcousticSamples_->tryPop(discarded)) {}
     }
     state_ = {};
+    std::fill(exhaustOutletAfterfireKw_.begin(), exhaustOutletAfterfireKw_.end(), 0.0);
     state_.coolantTemperatureC = config_.ambientTemperatureC;
     state_.oilTemperatureC = config_.ambientTemperatureC;
     applyRegulatedTemperatures();
     state_.exhaustTemperatureC = config_.ambientTemperatureC;
     state_.turbineInletTemperatureC = config_.ambientTemperatureC;
+    state_.turbineInletGasTemperatureC = config_.ambientTemperatureC;
     state_.manifoldPressureKpa = config_.ambientPressureKpa;
     state_.boostPressureRatio = 1.0;
     state_.forcedInductionShaftSpeedRpm = 0.0;
@@ -8298,6 +8964,10 @@ void EngineSimulator::reset() noexcept {
     commandedSparkPhaseLastCycle_.fill(-1.0);
     completedIgnitionPhaseThisCycle_.fill(-1.0);
     completedIgnitionPhaseLastCycle_.fill(-1.0);
+    for (std::size_t mark = 0; mark < 3; ++mark) {
+        burnFractionPhaseThisCycle_[mark].fill(-1.0);
+        burnFractionPhaseLastCycle_[mark].fill(-1.0);
+    }
     eventEvaluationAngleDegrees_ = state_.crankAngleDegrees;
     eventEvaluationTimeSeconds_ = state_.simulationTimeSeconds;
     indicatedWorkThisCycleJoules_ = 0.0;
@@ -8363,6 +9033,15 @@ void EngineSimulator::reset() noexcept {
         blowByPendingSeconds_[index] = 0.0;
         individualThrottleMapKpa_[index] = config_.ambientPressureKpa;
         configureFuel(cylinderGas_[index]);
+        // The burned gas in chemical equilibrium (BurnedGasDissociation):
+        // four-stroke spark pistons on the isooctane surrogate the table was
+        // computed for. The rotary and two-strokes still run the older
+        // completeness curve (journal 2026-11-28) and the diesel burns lean
+        // on its own chemistry: all keep the frozen gas.
+        cylinderGas_[index].setBurnedGasDissociation(
+            config_.cycle == EngineCycle::fourStroke && config_.fuel == FuelType::gasoline
+            && std::abs(config_.fuelProperties.oxygenMolesPerFuelMole - 12.5) < 1.0e-9
+            && std::abs(config_.fuelProperties.productMolesPerFuelMole - 17.0) < 1.0e-9);
 
         const auto& cyl = config_.cylinders[index];
         const auto pistonAreaM2 = std::numbers::pi * std::pow(cyl.boreMm * 0.0005, 2.0);

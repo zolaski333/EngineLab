@@ -1,6 +1,6 @@
 #include <enginelab/render/EngineModel3D.hpp>
-#include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/ValveSizing.hpp>
 
 #include <algorithm>
@@ -1044,8 +1044,13 @@ void EngineModel3D::buildDucts() {
 
         if (twoStrokeBarrel) {
             // Exhaust port: out of its window through the barrel's wall to the
-            // spigot the pipe is clamped on, sloping a little down.
-            const auto exhaustDiameter = 0.45F * b;
+            // spigot the pipe is clamped on, sloping a little down. As wide
+            // as the round hole of the windows' full area (owner 2026-11-30:
+            // drawn at 0.45 bore whatever the window), held to the barrel.
+            const auto exhaustDiameter = std::clamp(
+                static_cast<float>(std::sqrt(4.0 * exhaustPortsGeometricAreaMm2(config_.twoStroke, config)
+                    / std::numbers::pi)),
+                0.2F * b, 0.8F * b);
             const auto exhaustInner = cylinder.exhaustWindowCentre;
             const auto spigot = exhaustInner + side * (cylinder.barrelRadius - 0.5F * b + 0.06F * b);
             const auto exhaustOut = normalise(side - axis * 0.2F);
@@ -1053,8 +1058,15 @@ void EngineModel3D::buildDucts() {
             appendTube(exhaust, catmullRom({ exhaustInner, spigot, exhaustEnd }, 10), { exhaustDiameter * 0.5F }, 18);
             exhaustPorts_.push_back(portAnchor(config.id, exhaustEnd, exhaustOut, exhaustDiameter, exhaustInner));
         } else {
-            // Exhaust port stub: out of the head on the exhaust side.
-            const auto exhaustDiameter = 0.34F * b;
+            // Exhaust port stub: out of the head on the exhaust side, as wide
+            // as the port the engine flows (all its valves' effective area
+            // in one round stub, the diameter the port editor shows; owner
+            // 2026-11-27: a new port size moved nothing). A production
+            // four-valve port draws within 1 % of the 0.34 bore it was drawn
+            // at before. A rotary's ports run as valves: drawn the same way
+            // (owner 2026-11-30: drawn at 0.34 bore whatever was set).
+            const auto exhaustDiameter = static_cast<float>(
+                cylinderExhaustPortDiameterMm(camshaftOfCylinder(config_, config), config));
             const auto exhaustInner = cylinder.deckCentre + axis * (0.1F * b) + side * (0.22F * b);
             const auto exhaustPort = cylinder.deckCentre + axis * (0.3F * b) + side * (0.70F * b);
             const auto exhaustOut = normalise(side - axis * 0.25F);
@@ -1165,6 +1177,7 @@ void EngineModel3D::buildDucts() {
         appendCylinder(plume, Mat4::frameAlongY(tip, axis), 0.85F * radius, 1.7F * radius, 5.0F * radius, 20, false, false);
         appendSphere(plume, Mat4::translation(tip + axis * (1.2F * radius)), 0.95F * radius, 16, 10);
         outletFlameParts_.push_back(addPart(std::move(plume), SceneMaterial::flame, layerExhaust));
+        outletFlameDucts_.push_back(d);
     }
     farParts_.resize(parts_.size(), false);
 }
@@ -1590,7 +1603,11 @@ void EngineModel3D::pose(const ScenePoseInput& input, std::vector<SceneInstance>
             out[cylinder.powerValvePart].transform = Mat4::translation(cylinder.powerValveDrop
                 * -static_cast<float>(1.0 - std::clamp(input.powerValveOpening, 0.0, 1.0)));
     }
-    for (const auto part : outletFlameParts_) out[part].intensity = std::clamp(input.afterfire, 0.0F, 1.0F);
+    // Each outlet burns the gas that leaves by it (GasFieldView).
+    for (std::size_t flame = 0; flame < outletFlameParts_.size(); ++flame) {
+        const auto own = flame < input.outletAfterfire.size() ? input.outletAfterfire[flame] : -1.0F;
+        out[outletFlameParts_[flame]].intensity = std::clamp(own < 0.0F ? input.afterfire : own, 0.0F, 1.0F);
+    }
     poseCycleParts(input, out);
     poseControls(input, out);
     for (std::size_t index = 0; index < turbos_.size(); ++index) {

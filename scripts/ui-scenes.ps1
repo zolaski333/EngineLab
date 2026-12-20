@@ -43,6 +43,8 @@ $captures = [ordered]@{
     'layer-gas'          = "--engine 2JZ --throttle 0.2 --layer gas --width 1440 --height 860 $short"
     'cutaway-2d'         = "--engine 2JZ --throttle 0.2 --renderer 2d --width 1440 --height 860 $short"
     'cutaway-2d-v8'      = "--engine LS3 --throttle 0.2 --renderer 2d --width 1280 --height 720 $short"
+    # From 2026-12-10 on (--switch-to): the CSV's last line times the switch.
+    'switch-ls3'         = "--engine K20 --switch-to LS3 --throttle 0 --width 1440 --height 860 $short"
 }
 $costs = [ordered]@{
     'perf-2jz'      = '--engine 2JZ --dyno --tab dyno --width 1440 --height 860 --warmup 8 --seconds 20'

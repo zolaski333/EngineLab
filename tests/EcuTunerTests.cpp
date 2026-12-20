@@ -1,0 +1,510 @@
+// The ECU tuner's map editor, built for real on a catalogue engine's tables:
+// the keyboard, copy and paste, "set to", CSV, axes, the operating point's
+// trace, the comparison and the views. No window is shown; every edit goes
+// through the same live store as the app's.
+// ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each screen checked.
+
+#include <enginelab/app/EcuTunerWindow.hpp>
+#include <enginelab/calibration/CalibrationEditing.hpp>
+#include <enginelab/calibration/CalibrationJson.hpp>
+#include <enginelab/calibration/CalibrationStore.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
+#include <enginelab/catalog/EngineCatalog.hpp>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace {
+
+namespace calibration = enginelab::calibration;
+
+void require(bool condition, std::string_view message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+
+void snapshot(juce::Component& component, const char* name) {
+    const auto directory = juce::SystemStats::getEnvironmentVariable("ENGINELAB_SNAPSHOT_DIR", {});
+    if (directory.isEmpty()) return;
+    const auto image = component.createComponentSnapshot(component.getLocalBounds(), true, 1.0F);
+    juce::File file = juce::File(directory).getChildFile(name);
+    (void)file.deleteFile();
+    juce::FileOutputStream stream(file);
+    juce::PNGImageFormat png;
+    require(stream.openedOk() && png.writeImageToStream(image, stream), "a snapshot is written");
+}
+
+[[nodiscard]] juce::KeyPress key(int code, juce::ModifierKeys mods = {}) { return juce::KeyPress(code, mods, 0); }
+[[nodiscard]] juce::KeyPress ctrl(char letter) {
+    return juce::KeyPress(letter, juce::ModifierKeys::commandModifier, 0);
+}
+
+/** The published AFR table now. */
+[[nodiscard]] calibration::CalibrationTable2D afrTable(const calibration::CalibrationStore& store) {
+    const auto published = store.snapshot();
+    const auto* entry = published->find(calibration::keys::targetAirFuelRatio);
+    require(entry != nullptr && std::holds_alternative<calibration::CalibrationTable2D>(*entry),
+            "the engine has a target AFR table");
+    return std::get<calibration::CalibrationTable2D>(*entry);
+}
+
+[[nodiscard]] bool near(double a, double b, double tolerance = 1.0e-9) { return std::abs(a - b) <= tolerance; }
+
+struct Bench final {
+    std::shared_ptr<calibration::CalibrationStore> store = std::make_shared<calibration::CalibrationStore>();
+    std::unique_ptr<enginelab::EcuTunerComponent> tuner;
+    juce::String clipboard;
+    juce::String warning;
+
+    explicit Bench(const enginelab::EngineConfig& config) {
+        require(store->publish(calibration::makeDefaultEcuCalibration(config), { 0, "engine-default" }).published,
+                "the default calibration publishes");
+        tuner = std::make_unique<enginelab::EcuTunerComponent>(store);
+        tuner->setSize(980, 620);
+        tuner->writeClipboard = [this](const juce::String& text) { clipboard = text; };
+        tuner->readClipboard = [this] { return clipboard; };
+        tuner->showWarning = [this](const juce::String& title, const juce::String& message) {
+            warning = title + ": " + message;
+        };
+        tuner->showPage(std::string(calibration::keys::targetAirFuelRatio));
+        require(tuner->shownPageId() == juce::String(std::string(calibration::keys::targetAirFuelRatio)),
+                "the tuner shows the AFR table");
+    }
+};
+
+void checkKeyboardAndClipboard(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    require(columns >= 4 && original.yAxis.breakpoints.size() >= 4, "the AFR table is at least 4 x 4");
+
+    // The arrows move the selected cell; Shift extends the block.
+    tuner.selectCell(0);
+    require(tuner.handleKey(key(juce::KeyPress::rightKey)) && tuner.selectedCells() == std::vector<std::size_t> { 1 },
+            "Right moves to the next column");
+    require(tuner.handleKey(key(juce::KeyPress::downKey)) && tuner.selectedCells() == std::vector<std::size_t> { 1 + columns },
+            "Down moves to the next row");
+    tuner.handleKey(key(juce::KeyPress::upKey));
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1, 2, 1 + columns, 2 + columns },
+            "Shift and the arrows select a 2 x 2 block");
+    tuner.handleKey(key(juce::KeyPress::leftKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1 + columns }, "an arrow alone collapses the block");
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::leftKey));
+    tuner.handleKey(key(juce::KeyPress::upKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 0 }, "the arrows stop at the edges");
+    tuner.handleKey(key(juce::KeyPress::tabKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1 }, "Tab moves along the row");
+
+    // Ctrl+C then Ctrl+V: a 2 x 2 block copied to the bottom-right corner.
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    require(tuner.handleKey(ctrl('C')), "Ctrl+C is taken");
+    const auto lines = juce::StringArray::fromLines(bench.clipboard.trimEnd());
+    require(lines.size() == 2 && juce::StringArray::fromTokens(lines[0], "\t", "").size() == 2,
+            "the clipboard holds the 2 x 2 block, tabs and newlines: " + bench.clipboard.toStdString());
+    const auto rows = original.yAxis.breakpoints.size();
+    const auto corner = (rows - 2) * columns + columns - 2;
+    tuner.selectCell(corner);
+    require(tuner.handleKey(ctrl('V')), "Ctrl+V is taken");
+    auto pasted = afrTable(*bench.store);
+    const auto digits = std::pow(10.0, original.metadata.displayPrecision);
+    const auto shown = [&](std::size_t index) { return std::round(original.values[index] * digits) / digits; };
+    require(near(pasted.values[corner], shown(0), 1.0e-6) && near(pasted.values[corner + 1], shown(1), 1.0e-6)
+                && near(pasted.values[corner + columns], shown(columns), 1.0e-6)
+                && near(pasted.values[corner + columns + 1], shown(columns + 1), 1.0e-6),
+            "the block lands at the selected cell, live in the store");
+    require(tuner.selectedCells().size() == 4, "the pasted block becomes the selection");
+    require(tuner.cellText(corner) == tuner.cellText(0), "the cells show the pasted values");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).values == original.values,
+            "Ctrl+Z takes the whole paste back in one step");
+    require(tuner.handleKey(ctrl('Y')) && afrTable(*bench.store).values == pasted.values, "Ctrl+Y puts it back");
+
+    // A spreadsheet's text (a French one's 13,2), and one value filling a
+    // selection.
+    tuner.selectCell(0);
+    require(tuner.pasteText("13,2;12,8\n12,5;12,1\n"), "a French spreadsheet's block pastes");
+    pasted = afrTable(*bench.store);
+    require(near(pasted.values[0], 13.2) && near(pasted.values[1], 12.8) && near(pasted.values[columns], 12.5)
+                && near(pasted.values[columns + 1], 12.1), "its decimal commas read as points");
+    require(tuner.handleKey(ctrl('A')) && tuner.selectedCells().size() == columns * rows, "Ctrl+A selects every cell");
+    require(tuner.pasteText("14.1"), "one value pastes on a selection");
+    const auto filled = afrTable(*bench.store).values;
+    require(std::all_of(filled.begin(), filled.end(), [](double value) { return near(value, 14.1); }),
+            "one value pasted fills the whole selection");
+    require(!tuner.pasteText("not a number"), "text that is not a block of numbers changes nothing");
+
+    // Page Up steps the selection by one step (0.1 on a two-decimal map).
+    tuner.selectCell(0);
+    require(tuner.handleKey(key(juce::KeyPress::pageUpKey)) && near(afrTable(*bench.store).values[0], 14.2, 1.0e-9),
+            "Page Up steps the selected cell up");
+
+    // A locked tuner (a dyno run) pastes nothing.
+    tuner.setSessionLocked(true);
+    const auto locked = afrTable(*bench.store).values;
+    tuner.selectCell(0);
+    require(!tuner.pasteText("12.0") && afrTable(*bench.store).values == locked, "a locked tuner pastes nothing");
+    snapshot(tuner, "ecu-tuner-keyboard.png");
+}
+
+template <typename T>
+[[nodiscard]] T* child(juce::Component& parent, const std::function<bool(T&)>& match) {
+    for (auto* component : parent.getChildren())
+        if (auto* typed = dynamic_cast<T*>(component); typed != nullptr && match(*typed)) return typed;
+    return nullptr;
+}
+
+[[nodiscard]] juce::TextButton& button(juce::Component& parent, const juce::String& text) {
+    auto* found = child<juce::TextButton>(parent, [&](juce::TextButton& candidate) {
+        return candidate.getButtonText() == text;
+    });
+    require(found != nullptr, "the tuner has a " + text.toStdString() + " button");
+    return *found;
+}
+
+void checkSetTo(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    auto* amount = &tuner.amountField();
+    require(amount->isShowing() || amount->getParentComponent() != nullptr, "the tool row has an amount field");
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    const std::vector<std::size_t> block { 0, 1, columns, columns + 1 };
+    const auto blockIs = [&](double expected) {
+        const auto values = afrTable(*bench.store).values;
+        return std::all_of(block.begin(), block.end(), [&](std::size_t index) { return near(values[index], expected); });
+    };
+    amount->setText("13", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(13.0), "Set sets every selected cell to the number");
+    require(near(afrTable(*bench.store).values[2], original.values[2]), "a cell outside the selection keeps its value");
+    amount->setText("0,5", false);
+    button(tuner, "Add").onClick();
+    require(blockIs(13.5), "Add adds the number (a decimal comma reads)");
+    amount->setText("-10", false);
+    button(tuner, "%").onClick();
+    require(blockIs(13.5 * 0.9), "% scales by the number in percent");
+    amount->setText("12.25", false);
+    amount->onReturnKey();
+    require(blockIs(12.25), "Enter in the field sets the selection");
+    amount->setText("abc", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(12.25), "a field that is not a number changes nothing");
+    amount->setText("99", false);
+    button(tuner, "Set").onClick();
+    require(blockIs(original.metadata.hardLimits.maximum.value_or(99.0)), "Set clamps to the map's hard limits");
+    require(tuner.handleKey(ctrl('Z')) && blockIs(12.25), "Set is one undo step");
+
+    // On methanol the map reads in methanol AFR: Set takes that number.
+    constexpr double methanol = 6.47;
+    tuner.setFuel("Methanol M100", methanol, false);
+    tuner.selectCell(0);
+    amount->setText("5.8", false);
+    button(tuner, "Set").onClick();
+    const auto scale = methanol / calibration::ecuLimits::petrolStoichiometricAirFuelRatio;
+    require(near(afrTable(*bench.store).values[0], 5.8 / scale), "Set on methanol stores petrol AFR");
+    require(tuner.cellText(0) == "5.80", "and the cell reads the methanol AFR typed");
+
+    tuner.setSessionLocked(true);
+    amount->setText("11", false);
+    button(tuner, "Set").onClick();
+    require(near(afrTable(*bench.store).values[0], 5.8 / scale), "a locked tuner sets nothing");
+    tuner.setSessionLocked(false);
+    tuner.setSize(720 - 16, 520 - 30);
+    for (const auto* name : { "Set", "Add", "%", "Undo", "Redo" }) {
+        const auto& tool = button(tuner, name);
+        require(tool.getRight() <= tuner.getWidth() - 12, std::string("at the narrowest window ") + name + " fits");
+    }
+    snapshot(tuner, "ecu-tuner-set-to.png");
+}
+
+void checkCsv(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto csv = tuner.exportCsv();
+    require(csv.toStdString() == calibration::entryToCsv(original), "the CSV is the shown map's");
+    const auto lines = juce::StringArray::fromLines(csv.trimEnd());
+    require(static_cast<std::size_t>(lines.size()) == original.yAxis.breakpoints.size() + 1
+                && lines[0].startsWith(juce::String(std::string(calibration::keys::targetAirFuelRatio)) + ","),
+            "one row of X breakpoints under the map's id, one row a load");
+
+    // A spreadsheet's edit read back: a moved breakpoint and a new value.
+    auto edited = original;
+    edited.xAxis.breakpoints[1] = (edited.xAxis.breakpoints[0] + edited.xAxis.breakpoints[1]) / 2.0;
+    edited.values[0] = 12.34;
+    require(tuner.importCsv(calibration::entryToCsv(edited)), "a CSV of the map's size is read");
+    const auto read = afrTable(*bench.store);
+    require(read.values == edited.values && read.xAxis.breakpoints == edited.xAxis.breakpoints,
+            "its breakpoints and values are live in the store");
+    require(tuner.cellText(0) == "12.34", "the cells show them");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).values == original.values
+                && afrTable(*bench.store).xAxis.breakpoints == original.xAxis.breakpoints,
+            "one undo takes the whole CSV back");
+
+    const auto before = afrTable(*bench.store).values;
+    require(!tuner.importCsv("fuel.target_afr,1000,2000\n0.5,13,13\n") && bench.warning.contains("rows")
+                && afrTable(*bench.store).values == before,
+            "a CSV of another size is refused, says why and changes nothing: " + bench.warning.toStdString());
+
+    // Methanol: written and read in methanol AFR.
+    constexpr double methanol = 6.47;
+    const auto scale = methanol / calibration::ecuLimits::petrolStoichiometricAirFuelRatio;
+    tuner.setFuel("Methanol M100", methanol, false);
+    require(tuner.exportCsv().toStdString() == calibration::entryToCsv(original, scale), "a methanol map's CSV reads in methanol AFR");
+    require(tuner.importCsv(tuner.exportCsv()), "and reads back");
+    const auto roundTrip = afrTable(*bench.store);
+    for (std::size_t index = 0; index < roundTrip.values.size(); ++index)
+        require(near(roundTrip.values[index], original.values[index], 1.0e-9), "through the same scale");
+    tuner.setSessionLocked(true);
+    require(!tuner.importCsv(calibration::entryToCsv(edited)), "a locked tuner reads no CSV");
+}
+
+[[nodiscard]] juce::Label& axisLabel(juce::Component& tuner, const juce::String& id) {
+    auto* found = child<juce::Label>(tuner, [&](juce::Label& label) { return label.getComponentID() == id; });
+    require(found != nullptr, "the grid has the breakpoint " + id.toStdString());
+    return *found;
+}
+
+void checkAxes(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto& xs = original.xAxis.breakpoints;
+    require(!tuner.axisEditKeepsValues() && button(tuner, "Axes: interpolate").isVisible(),
+            "a moved breakpoint re-interpolates by default");
+
+    // A double-clicked speed typed between its neighbours: the map is read
+    // at the new speed, the other columns exact.
+    auto& speed = axisLabel(tuner, "x-breakpoint-1");
+    require(speed.isEditableOnDoubleClick(), "a breakpoint is edited with a double-click");
+    const auto moved = std::round((xs[0] + xs[1]) / 2.0);
+    speed.setText(juce::String(moved, 0), juce::sendNotificationSync);
+    auto expected = calibration::CalibrationEntry(original);
+    std::string error;
+    require(calibration::setBreakpoint(expected, calibration::AxisSide::x, 1, moved, calibration::AxisEdit::reinterpolate,
+                                       error), "the reference edit applies");
+    auto now = afrTable(*bench.store);
+    require(now.xAxis.breakpoints[1] == moved && now.values == std::get<calibration::CalibrationTable2D>(expected).values,
+            "the store holds the new speed and the re-interpolated cells");
+    require(now.values[0] == original.values[0] && now.values[2] == original.values[2], "the unmoved columns are exact");
+    require(speed.getText() == juce::String(moved, 0), "the axis shows the new speed");
+
+    // Keep values: the cells stay, the load moves.
+    button(tuner, "Axes: interpolate").onClick();
+    require(tuner.axisEditKeepsValues() && button(tuner, "Axes: keep values").isVisible(), "the mode switches");
+    const auto ys = original.yAxis.breakpoints;
+    const auto load = (ys[1] + ys[2]) / 2.0;
+    axisLabel(tuner, "y-breakpoint-1").setText(juce::String(load, 3), juce::sendNotificationSync);
+    const auto kept = afrTable(*bench.store);
+    require(kept.values == now.values && std::abs(kept.yAxis.breakpoints[1] - load) < 1.0e-9,
+            "keeping the values moves only the load");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).yAxis.breakpoints == ys, "an axis edit is one undo step");
+
+    // Refused: past a neighbour, or not a number; the axis reads as before.
+    // (The undo rebuilt the grid: the label is a new one.)
+    auto& again = axisLabel(tuner, "x-breakpoint-1");
+    bench.warning.clear();
+    again.setText(juce::String(xs[2] + 100.0, 0), juce::sendNotificationSync);
+    require(bench.warning.contains("between its neighbours") && afrTable(*bench.store).xAxis.breakpoints[1] == moved
+                && again.getText() == juce::String(moved, 0),
+            "a speed past its neighbour is refused and the label restored: " + bench.warning.toStdString());
+    bench.warning.clear();
+    again.setText("fast", juce::sendNotificationSync);
+    require(bench.warning.isNotEmpty() && afrTable(*bench.store).xAxis.breakpoints[1] == moved, "a word is refused");
+
+    tuner.setSessionLocked(true);
+    require(!again.isEditableOnDoubleClick() && !tuner.commitBreakpoint(false, 1, juce::String(xs[1], 0)),
+            "a locked tuner's axes are read-only");
+    snapshot(tuner, "ecu-tuner-axes.png");
+}
+
+[[nodiscard]] juce::TextEditor& cell(juce::Component& tuner, std::size_t index) {
+    std::vector<juce::TextEditor*> cells;
+    for (auto* component : tuner.getChildren())
+        if (auto* editor = dynamic_cast<juce::TextEditor*>(component); editor != nullptr && editor->getName() != "amount")
+            cells.push_back(editor);
+    require(index < cells.size(), "the grid has the cell");
+    return *cells[index];
+}
+
+void checkTrace(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    const auto& xs = table.xAxis.breakpoints;
+    const auto& ys = table.yAxis.breakpoints;
+    const auto columns = xs.size();
+    require(tuner.traceShown() && tuner.traceLength() == 0 && !tuner.tracePosition(), "no trace before the engine runs");
+
+    // On a breakpoint the dot is on its cell's centre.
+    tuner.setOperatingPoint(xs[2], ys[1]);
+    const auto onCell = tuner.tracePosition();
+    const auto centre = cell(tuner, columns + 2).getBounds().toFloat().getCentre();
+    require(onCell && onCell->getDistanceFrom(centre) < 2.5F, "on a breakpoint the dot is on its cell");
+    // Halfway between two speeds, halfway between their cells.
+    tuner.setOperatingPoint((xs[2] + xs[3]) / 2.0, ys[1]);
+    const auto between = tuner.tracePosition();
+    const auto next = cell(tuner, columns + 3).getBounds().toFloat().getCentre();
+    require(between && std::abs(between->x - (centre.x + next.x) / 2.0F) < 2.5F && std::abs(between->y - centre.y) < 2.5F,
+            "between two speeds the dot is between their cells, where the ECU reads the map");
+    require(tuner.traceLength() == 2, "each move is kept");
+    snapshot(tuner, "ecu-tuner-trace.png");
+    for (int step = 0; step < 200; ++step)
+        tuner.setOperatingPoint(xs.front() + (xs.back() - xs.front()) * step / 200.0, ys[step % ys.size()]);
+    require(tuner.traceLength() == 90, "the trace holds the last 90 moves");
+    tuner.setOperatingPoint(xs.back() * 3.0, ys.back() * 3.0);
+    require(tuner.tracePosition() && tuner.gridArea().toFloat().contains(*tuner.tracePosition()),
+            "past the map's ends the dot stays on its edge, as the ECU reads it clamped");
+    button(tuner, "Trace on").onClick();
+    require(!tuner.traceShown() && !tuner.tracePosition(), "Trace off hides it");
+    button(tuner, "Trace off").onClick();
+    require(tuner.tracePosition().has_value(), "and Trace on shows it again");
+}
+
+void checkComparison(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto cells = original.values.size();
+    require(!tuner.comparing() && !tuner.cellDifference(0), "no comparison until asked");
+    // The file as saved before the edits, to compare with later.
+    const auto saved = calibration::CalibrationJson::serialize(*bench.store->snapshot());
+
+    tuner.compareWithOriginal();
+    require(tuner.comparing() && button(tuner, "vs original").isVisible(), "comparing with the original");
+    require(tuner.cellDifference(0) == 0.0 && tuner.comparisonSummary().contains("0 of"),
+            "an unedited map equals its original: " + tuner.comparisonSummary().toStdString());
+    tuner.selectCell(0);
+    tuner.pasteText("13.0");
+    const auto delta = 13.0 - original.values[0];
+    require(tuner.cellDifference(0) && near(*tuner.cellDifference(0), delta, 1.0e-9), "an edited cell shows its difference");
+    require(tuner.cellDifference(1) == 0.0, "an untouched cell shows none");
+    require(tuner.comparisonSummary().contains("1 of " + juce::String(static_cast<int>(cells))),
+            "the line counts the cells that differ: " + tuner.comparisonSummary().toStdString());
+    require(cell(tuner, 0).findColour(juce::TextEditor::backgroundColourId)
+                != cell(tuner, 1).findColour(juce::TextEditor::backgroundColourId),
+            "the edited cell is tinted");
+    snapshot(tuner, "ecu-tuner-compare.png");
+
+    // A moved breakpoint (re-interpolated) still compares equal where the
+    // engine runs.
+    tuner.commitBreakpoint(false, 1, juce::String(std::round((original.xAxis.breakpoints[0]
+                                                               + original.xAxis.breakpoints[1]) / 2.0), 0));
+    // (Row 1: row 0's moved cell reads the edited cell 0 beside it.)
+    const auto rowOne = original.xAxis.breakpoints.size() + 1;
+    require(tuner.cellDifference(rowOne) && std::abs(*tuner.cellDifference(rowOne)) < 1.0e-9,
+            "a re-interpolated column compares at its own breakpoint, equal");
+
+    // With a file: the tables saved before the edit.
+    require(tuner.compareWithJson(saved, "before.ecu.json") && button(tuner, "vs before.ecu.json").isVisible(),
+            "comparing with a calibration file");
+    require(tuner.cellDifference(0) && near(*tuner.cellDifference(0), delta, 1.0e-9), "the file's map is the reference");
+    bench.warning.clear();
+    require(!tuner.compareWithJson("{ not json", "broken.json") && bench.warning.isNotEmpty()
+                && tuner.comparisonSummary().contains("before.ecu.json"),
+            "a file that is not a calibration is refused, the comparison kept");
+    tuner.stopComparing();
+    require(!tuner.comparing() && !tuner.cellDifference(0) && button(tuner, "Compare").isVisible(), "Stop comparing");
+}
+
+void checkViews(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    const auto columns = table.xAxis.breakpoints.size();
+    const auto rows = table.yAxis.breakpoints.size();
+    require(tuner.view() == enginelab::EcuMapViewMode::table && !tuner.mapView().isVisible()
+                && button(tuner, "View: table").isVisible(), "the table view first");
+    tuner.setOperatingPoint(table.xAxis.breakpoints[2], table.yAxis.breakpoints[1]);
+
+    // Curves: one line a load against speed, read off the same values.
+    tuner.setView(enginelab::EcuMapViewMode::curves);
+    auto& view = tuner.mapView();
+    require(view.isVisible() && !cell(tuner, 0).isVisible() && view.getHeight() > 200,
+            "the curves replace the cells");
+    const auto first = view.pointOf(0);
+    const auto second = view.pointOf(1);
+    require(first && second && second->x > first->x, "speed runs left to right");
+    // Two cells of one column with different values: the larger is higher.
+    auto higher = std::size_t { 0 };
+    auto lower = std::size_t { 0 };
+    for (std::size_t column = 0; column < columns && higher == lower; ++column)
+        for (std::size_t row = 1; row < rows; ++row) {
+            const auto a = column;
+            const auto b = row * columns + column;
+            if (table.values[a] == table.values[b]) continue;
+            higher = table.values[a] > table.values[b] ? a : b;
+            lower = table.values[a] > table.values[b] ? b : a;
+            break;
+        }
+    require(higher != lower, "the AFR map varies with load");
+    require(view.pointOf(higher)->y < view.pointOf(lower)->y && std::abs(view.pointOf(higher)->x - view.pointOf(lower)->x) < 0.5F,
+            "a larger value is drawn higher, at the same speed");
+    const auto now = view.operatingPoint();
+    const auto onCell = view.pointOf(columns + 2);
+    require(now && onCell && now->getDistanceFrom(*onCell) < 1.0F, "the operating point sits on its line");
+    snapshot(tuner, "ecu-tuner-curves.png");
+
+    // Surface: a raised cell rises on screen and stays above its place.
+    tuner.setView(enginelab::EcuMapViewMode::surface);
+    require(view.isVisible() && button(tuner, "View: surface").isVisible(), "the surface view");
+    const auto target = columns + 2;
+    const auto before = view.pointOf(target);
+    tuner.selectCell(target);
+    require(tuner.pasteText(juce::String(table.values[target] + 1.5, 2)), "a cell edited from the surface view's selection");
+    const auto after = view.pointOf(target);
+    require(before && after && after->y < before->y - 1.0F && std::abs(after->x - before->x) < 0.5F,
+            "the raised cell rises straight up on the surface");
+    require(view.operatingPoint() && view.getLocalBounds().toFloat().contains(*view.operatingPoint()),
+            "the operating point is on the surface");
+    snapshot(tuner, "ecu-tuner-surface.png");
+    view.setOrientation(1.4, 0.9);
+    require(view.pointOf(target) && view.pointOf(target)->getDistanceFrom(*after) > 1.0F, "turning the surface moves it");
+    snapshot(tuner, "ecu-tuner-surface-turned.png");
+
+    tuner.setView(enginelab::EcuMapViewMode::table);
+    require(!view.isVisible() && cell(tuner, 0).isVisible(), "back to the cells");
+    // At the narrowest window the view buttons stay inside the tuner.
+    tuner.setSize(720 - 16, 520 - 30);
+    require(button(tuner, "View: table").getRight() <= tuner.getWidth() - 160, "the view button clears the operating point");
+}
+
+} // namespace
+
+int main() {
+    juce::ScopedJuceInitialiser_GUI initialiseGui;
+    const auto catalog = enginelab::loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
+    const auto ls3 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+        [](const auto& entry) { return entry.config.name.find("LS3") != std::string::npos; });
+    require(ls3 != catalog.entries.end(), "the catalogue has the LS3");
+    checkKeyboardAndClipboard(ls3->config);
+    checkSetTo(ls3->config);
+    checkCsv(ls3->config);
+    checkAxes(ls3->config);
+    checkTrace(ls3->config);
+    checkComparison(ls3->config);
+    checkViews(ls3->config);
+    std::cout << "ecu tuner: ok\n";
+    return 0;
+}

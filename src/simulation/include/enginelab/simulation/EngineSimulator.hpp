@@ -159,6 +159,9 @@ struct EngineSimulatorOptions final {
     std::optional<double> exhaustValveAreaMultiplier;
     /** Diagnostic port plateau, expressed as effective area / valve-head area. */
     std::optional<double> exhaustMaximumHeadAreaFraction;
+    /** Diagnostic intake port plateau, effective area / valve-head area
+     * (absent: the production 0.58). */
+    std::optional<double> intakeMaximumHeadAreaFraction;
     /** A/B override for directed exhaust-collector momentum. Production uses it. */
     std::optional<bool> evolveExhaustJunctionAxialMomentum;
     /** A/B override: advance the exhaust's unconnected parts as networks of
@@ -238,6 +241,12 @@ public:
     }
     [[nodiscard]] double intakeWallHeatUpdateIntervalSeconds() const noexcept {
         return intakeWallHeatUpdateIntervalSeconds_;
+    }
+    /** Diagnostics: the pressure behind a two-stroke transfer duct's windows
+     *  at its last exchange, kPa; 0 before one, or without ducts. */
+    [[nodiscard]] double transferDuctPortPressureKpa(std::size_t cylinder, std::size_t duct) const noexcept {
+        return cylinder < transferDuctPortKpa_.size() && duct < maximumTwoStrokeTransferDucts
+            ? transferDuctPortKpa_[cylinder][duct] : 0.0;
     }
     [[nodiscard]] bool tryPopCylinderPressureSample(CylinderPressureSample& sample) noexcept {
         return pressureSamples_ && pressureSamples_->tryPop(sample);
@@ -381,6 +390,17 @@ public:
     [[nodiscard]] std::size_t exhaustTurbineFaceCount() const noexcept {
         return exhaustTurbineFaces_.size();
     }
+    /** Where each turbine face sits: its interface in physicalExhaustLayout()
+     * and the turbocharger it drives. */
+    struct TurbineFacePlacement final {
+        std::size_t interfaceIndex { 0 };
+        std::size_t turbocharger { 0 };
+    };
+    [[nodiscard]] std::vector<TurbineFacePlacement> exhaustTurbineFacePlacements() const {
+        std::vector<TurbineFacePlacement> placements;
+        for (const auto& face : exhaustTurbineFaces_) placements.push_back({ face.interfaceIndex, face.turbocharger });
+        return placements;
+    }
     /** Keep the gas field (GasFieldSnapshot) captured at a crank angle over
      * the cycle: each time the crank crosses it between two sub-steps, and at
      * the end of a frame once 0.25 s of simulated time has passed without a
@@ -402,11 +422,23 @@ public:
     /** The probe's trace; its sequence grows at the end of every frame it
         records. */
     [[nodiscard]] const GasProbeTrace& gasProbe() const noexcept { return gasProbe_; }
+    /** The physical exhaust's unburned-pocket counters since it was built
+     *  (zero without one). Read on the simulation thread. */
+    [[nodiscard]] gasdynamics::UnburnedPocketCounters exhaustUnburnedPocketCounters() const noexcept {
+        return physicalExhaustNetwork_ ? physicalExhaustNetwork_->unburnedPocketCounters()
+                                       : gasdynamics::UnburnedPocketCounters {};
+    }
+    [[nodiscard]] std::size_t exhaustActiveUnburnedPocketCount() const noexcept {
+        return physicalExhaustNetwork_ ? physicalExhaustNetwork_->activeUnburnedPocketCount() : 0;
+    }
 private:
     /** Sized once the networks exist, so a capture never allocates. */
     void configureGasFieldSnapshot();
     void pollGasFieldCapture() noexcept;
     void captureGasField() noexcept;
+    /** Shares one step's afterfire out over the outlets (GasFieldOutlet). */
+    void updateOutletAfterfire(const gasdynamics::ExhaustFuelReactionResult& reaction,
+                               double durationSeconds) noexcept;
     /** Pressure of one cell of the solver, by gas field element and sample. */
     [[nodiscard]] double gasFieldPressurePa(std::size_t element, std::size_t sample) const noexcept;
     void recordGasProbe() noexcept;
@@ -502,12 +534,19 @@ private:
         constexpr double saturatedInjectorUtilisation = 0.99;
         auto bits = state_.wastegateOpening > regulatingWastegateOpening
             ? static_cast<std::uint32_t>(ActiveLimit::boostAtTarget) : 0U;
+        // Wide open and still 0.05 past the ratio it holds: the controller
+        // has nothing left, the gate is too small.
+        constexpr double wideOpenWastegate = 0.99;
+        constexpr double creepMarginRatio = 0.05;
+        if (state_.wastegateOpening >= wideOpenWastegate && wastegateTargetRatio_ > 1.0
+            && state_.boostPressureRatio > wastegateTargetRatio_ + creepMarginRatio)
+            bits |= static_cast<std::uint32_t>(ActiveLimit::boostCreep);
         if (config_.forcedInduction.enabled && config_.forcedInduction.type == ForcedInductionType::turbocharger) {
-            const auto topRpm = turboMaximumShaftSpeedRpm(config_.forcedInduction);
             const auto units = std::min<std::size_t>(state_.turbochargerCount, state_.turbochargers.size());
             for (std::size_t index = 0; index < units; ++index) {
                 const auto& unit = state_.turbochargers[index];
-                if (unit.shaftSpeedRpm > topRpm || unit.wheelDamage >= 1.0)
+                // Each unit's own top line: a smaller one spins faster.
+                if (unit.shaftSpeedRpm > turboMaximumShaftSpeedRpm(turbochargerUnit(config_.forcedInduction, index)))
                     bits |= static_cast<std::uint32_t>(ActiveLimit::turboOverspeed);
             }
         }
@@ -657,10 +696,12 @@ private:
      * refreshed at the 240 Hz product-frame cadence: the audio renderer applies
      * boundaries once per 187.5 Hz block, so copying them at ~8 kHz discarded
      * CPU without increasing the delivered temporal resolution. */
-    std::array<float, ExhaustAcousticSample::maximumDucts>
-        exhaustDuctDensityKgPerM3_ {};
-    std::array<float, ExhaustAcousticSample::maximumDucts>
-        exhaustDuctSpeedOfSoundMps_ {};
+    // One entry per duct of the network, sized when it is built (never fewer
+    // than one ExhaustAcousticSample chunk carries).
+    std::vector<float> exhaustDuctDensityKgPerM3_ =
+        std::vector<float>(ExhaustAcousticSample::maximumDucts, 0.0F);
+    std::vector<float> exhaustDuctSpeedOfSoundMps_ =
+        std::vector<float>(ExhaustAcousticSample::maximumDucts, 0.0F);
     std::size_t exhaustDuctMediumCount_ { 0 };
     double lastExhaustAcousticStatePublishSeconds_ { -1.0 };
     bool exhaustAcousticEveryCoupling_ { false };
@@ -716,6 +757,15 @@ private:
      *  except on a rotary, whose faces are three ports on one runner. */
     std::array<std::size_t, 32> intakeRunnerPortIndex_ {};
     GasFieldSnapshot gasField_;
+    /** exhaustOutletShares of the running layout; each exhaust element's
+     *  (path << 32 | node) key, sorted, with its row; each outlet's part of
+     *  the opening area (a reaction no source names); the outlets' smoothed
+     *  afterfire (kW) and one step's energy (J). Sized with the snapshot. */
+    std::vector<double> exhaustOutletShares_;
+    std::vector<std::pair<std::uint64_t, std::size_t>> exhaustElementKeys_;
+    std::vector<double> exhaustOutletAreaShares_;
+    std::vector<double> exhaustOutletAfterfireKw_;
+    std::vector<double> exhaustOutletEnergyJ_;
     double gasFieldTargetDegrees_ { 0.0 };
     double gasFieldLastDegrees_ { 0.0 };
     double gasFieldCaptureSeconds_ { 0.0 };
@@ -750,6 +800,11 @@ private:
     std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctConductanceTimeIntegralM2S_ {};
     std::array<std::size_t, 32> transferDuctCount_ {};
     std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortKpa_ {};
+    /** The same port cell's density and speed of sound, published only: the
+     *  audio sample and the telemetry weight every duct's port by its open
+     *  area (`publishedTransferDuctPort`); the physics reads none of them. */
+    std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortDensityKgPerM3_ {};
+    std::array<std::array<double, maximumTwoStrokeTransferDucts>, 32> transferDuctPortSpeedOfSoundMps_ {};
     double intakeCouplingDurationSeconds_ { 0.0 };
     /** Periodic deadline phase, independent of forced valve-closing flushes.
      * Retaining the rounding residual avoids RPM-dependent cadence jumps. */
@@ -957,6 +1012,10 @@ private:
     std::array<double, 32> commandedSparkPhaseLastCycle_ {};
     std::array<double, 32> completedIgnitionPhaseThisCycle_ {};
     std::array<double, 32> completedIgnitionPhaseLastCycle_ {};
+    /** Where the flame's burned fraction crossed 10, 50 and 90 % this cycle
+     *  and the last (telemetry only: the burn angles from the spark). */
+    std::array<std::array<double, 32>, 3> burnFractionPhaseThisCycle_ {};
+    std::array<std::array<double, 32>, 3> burnFractionPhaseLastCycle_ {};
     FlamePhysicsModel flamePhysics_ {};
     /** Where each two-stroke cylinder stands in its scavenging window. The
      *  window is a state because the composition bias it produces must not be
@@ -1088,6 +1147,11 @@ private:
     double parallelCompressorSolveAgeSeconds_ { 0.0 };
     /** The boost controller's integral term, as a wastegate opening. */
     double wastegateIntegral_ { 0.0 };
+    /** A sequential pair: the time since its stage last switched. */
+    double sequentialDwellSeconds_ { 0.0 };
+    /** The pressure ratio the wastegate controller held last (telemetry for
+     *  ActiveLimit::boostCreep). */
+    double wastegateTargetRatio_ { 0.0 };
     /** `compressorSurge`: the charge's pressure, the duct's flow, and the
      *  mass the throttles passed over the last substep. */
     double chargePressureKpa_ { 0.0 };

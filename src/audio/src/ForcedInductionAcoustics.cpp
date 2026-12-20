@@ -1,5 +1,6 @@
 #include <enginelab/audio/ForcedInductionAcoustics.hpp>
 #include <enginelab/audio/FreeFieldObserver.hpp>
+#include <enginelab/foundation/ExhaustGasAcoustics.hpp>
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 
 #include <algorithm>
@@ -152,6 +153,53 @@ ForcedInductionAcoustics::partitionExhaustFlow(
     return { split.turbineKgPerSecond, split.wastegateKgPerSecond };
 }
 
+ForcedInductionAcoustics::JetMedia ForcedInductionAcoustics::jetMediaFor(
+    const ForcedInductionConfig& config, double ambientPressureKpa,
+    double ambientTemperatureC, double pressureRatio,
+    double turbineInletTemperatureC, double turbineOutletPressureKpa,
+    double turbinePowerWatts, double exhaustMassFlowKgPerSecond,
+    double wastegateOpening) noexcept {
+    constexpr double airGasConstantJPerKgK = 287.05;
+    constexpr double airHeatCapacityRatio = 1.4;
+    // The simulator's turbine works its share of the flow at this cp.
+    constexpr double exhaustCpJPerKgK = 1'120.0;
+    const auto finiteOr = [](double value, double fallback) {
+        return std::isfinite(value) ? value : fallback;
+    };
+    const auto ambientK = std::max(150.0, finiteOr(ambientTemperatureC, 20.0) + 273.15);
+    const auto ambientPa = 1'000.0 * std::max(1.0, finiteOr(ambientPressureKpa, 101.325));
+    const auto air = [&](double pressurePa, double temperatureK) {
+        return Medium {
+            static_cast<float>(pressurePa / (airGasConstantJPerKgK * temperatureK)),
+            static_cast<float>(std::sqrt(airHeatCapacityRatio * airGasConstantJPerKgK * temperatureK)) };
+    };
+    const auto exhaust = [](double pressurePa, double temperatureK) {
+        return Medium {
+            static_cast<float>(pressurePa / (exhaustSpecificGasConstantJPerKgK * temperatureK)),
+            static_cast<float>(exhaustSpeedOfSoundMps(temperatureK - 273.15)) };
+    };
+    JetMedia media;
+    media.compressorInlet = air(ambientPa, ambientK);
+    const auto ratio = std::max(1.0, finiteOr(pressureRatio, 1.0));
+    auto chargeK = ambientK * (1.0 + (std::pow(ratio, turboIsentropicExponent) - 1.0)
+        / std::max(0.35, config.compressorEfficiency));
+    chargeK -= std::clamp(config.intercoolerEffectiveness, 0.0, 1.0) * (chargeK - ambientK);
+    media.compressorOutlet = air(ambientPa * ratio, chargeK);
+    const auto turbineInletK = std::max(ambientK, finiteOr(turbineInletTemperatureC, 20.0) + 273.15);
+    const auto turbineOutletPa = 1'000.0 * std::max(1.0, finiteOr(turbineOutletPressureKpa, 101.325));
+    const auto split = partitionTurboExhaustFlow(config,
+        std::max(0.0, finiteOr(exhaustMassFlowKgPerSecond, 0.0)),
+        std::clamp(finiteOr(wastegateOpening, 0.0), 0.0, 1.0));
+    const auto workDropK = split.turbineKgPerSecond > 1.0e-6
+        ? std::max(0.0, finiteOr(turbinePowerWatts, 0.0))
+            / (split.turbineKgPerSecond * exhaustCpJPerKgK)
+        : 0.0;
+    media.turbineOutlet = exhaust(turbineOutletPa,
+        std::clamp(turbineInletK - workDropK, ambientK, turbineInletK));
+    media.wastegateOutlet = exhaust(turbineOutletPa, turbineInletK);
+    return media;
+}
+
 float ForcedInductionAcoustics::nextWhiteNoise(std::size_t source) noexcept {
     auto& state = noiseStates_[std::min(source, noiseStates_.size() - 1U)];
     state ^= state << 13U;
@@ -176,6 +224,13 @@ void ForcedInductionAcoustics::smoothTelemetry(const Input& input) noexcept {
         0.0F, target.blowOffMassFlowKgPerSecond);
     target.densityKgPerM3 = std::clamp(target.densityKgPerM3, 0.1F, 5.0F);
     target.soundSpeedMps = std::clamp(target.soundSpeedMps, 250.0F, 800.0F);
+    for (auto* medium : { &target.jetMedia.compressorInlet, &target.jetMedia.compressorOutlet,
+                          &target.jetMedia.turbineOutlet, &target.jetMedia.wastegateOutlet }) {
+        medium->densityKgPerM3 = std::isfinite(medium->densityKgPerM3)
+            ? std::clamp(medium->densityKgPerM3, 0.1F, 5.0F) : 1.2F;
+        medium->soundSpeedMps = std::isfinite(medium->soundSpeedMps)
+            ? std::clamp(medium->soundSpeedMps, 250.0F, 800.0F) : 343.0F;
+    }
     target.acousticTimeScale = std::clamp(target.acousticTimeScale, 0.0F, 4.0F);
     if (!telemetryInitialised_) {
         smoothedInput_ = target;
@@ -210,6 +265,14 @@ void ForcedInductionAcoustics::smoothTelemetry(const Input& input) noexcept {
         telemetrySmoothingCoefficient_);
     smooth(target.soundSpeedMps, smoothedInput_.soundSpeedMps,
         telemetrySmoothingCoefficient_);
+    const auto smoothMedium = [&](const Medium& targetMedium, Medium& state) {
+        smooth(targetMedium.densityKgPerM3, state.densityKgPerM3, telemetrySmoothingCoefficient_);
+        smooth(targetMedium.soundSpeedMps, state.soundSpeedMps, telemetrySmoothingCoefficient_);
+    };
+    smoothMedium(target.jetMedia.compressorInlet, smoothedInput_.jetMedia.compressorInlet);
+    smoothMedium(target.jetMedia.compressorOutlet, smoothedInput_.jetMedia.compressorOutlet);
+    smoothMedium(target.jetMedia.turbineOutlet, smoothedInput_.jetMedia.turbineOutlet);
+    smoothMedium(target.jetMedia.wastegateOutlet, smoothedInput_.jetMedia.wastegateOutlet);
     // Time scale is already ramped by the renderer and must reach zero
     // immediately when the simulation is paused.
     smoothedInput_.acousticTimeScale = target.acousticTimeScale;
@@ -265,6 +328,14 @@ float ForcedInductionAcoustics::process(const Input& input) noexcept {
     };
     const auto rho = std::clamp(static_cast<double>(source.densityKgPerM3), 0.1, 5.0);
     const auto c = std::clamp(static_cast<double>(source.soundSpeedMps), 250.0, 800.0);
+    // A jet's gas: its own with the switch on, else the runners' mean.
+    struct JetGas final { double rho; double c; };
+    const auto jetGas = [&](const Medium& own) {
+        return ownJetMediaEnabled_
+            ? JetGas { std::clamp(static_cast<double>(own.densityKgPerM3), 0.1, 5.0),
+                       std::clamp(static_cast<double>(own.soundSpeedMps), 250.0, 800.0) }
+            : JetGas { rho, c };
+    };
     auto pressurePa = 0.0;
 
     if (config_.type == ForcedInductionType::supercharger) {
@@ -307,11 +378,12 @@ float ForcedInductionAcoustics::process(const Input& input) noexcept {
         const auto correctedFlow = std::max(0.0F,
             source.correctedAirFlowKgPerSecond);
         if (compressorAreaM2 > 0.0 && correctedFlow > 0.0) {
-            const auto velocity = correctedFlow / (rho * compressorAreaM2);
+            const auto gas = jetGas(source.jetMedia.compressorInlet);
+            const auto velocity = correctedFlow / (gas.rho * compressorAreaM2);
             const auto diameterM = config_.compressorInducerDiameterMm * 0.001;
             const auto centreHz = 0.2 * velocity / diameterM * spectralScale;
             const auto pressureFromPower = pressurePeakFromPower(jetPower(
-                correctedFlow, compressorAreaM2, rho, c), rho, c)
+                correctedFlow, compressorAreaM2, gas.rho, gas.c), gas.rho, gas.c)
                 * (broadbandPowerNormalisationEnabled_
                     ? 1.0 / std::sqrt(2.0) : 1.0);
             pressurePa += pressureFromPower
@@ -326,12 +398,13 @@ float ForcedInductionAcoustics::process(const Input& input) noexcept {
         const auto flowSplit = partitionExhaustFlow(
             source.exhaustMassFlowKgPerSecond, source.wastegateOpening);
         if (turbineAreaM2 > 0.0 && flowSplit.turbineKgPerSecond > 0.0) {
-            const auto velocity = flowSplit.turbineKgPerSecond / (rho * turbineAreaM2);
+            const auto gas = jetGas(source.jetMedia.turbineOutlet);
+            const auto velocity = flowSplit.turbineKgPerSecond / (gas.rho * turbineAreaM2);
             const auto diameterM = 2.0 * std::sqrt(
                 turbineAreaM2 / std::numbers::pi);
             const auto centreHz = 0.2 * velocity / diameterM * spectralScale;
             const auto pressureFromPower = pressurePeakFromPower(jetPower(
-                flowSplit.turbineKgPerSecond, turbineAreaM2, rho, c), rho, c)
+                flowSplit.turbineKgPerSecond, turbineAreaM2, gas.rho, gas.c), gas.rho, gas.c)
                 * (broadbandPowerNormalisationEnabled_
                     ? 1.0 / std::sqrt(2.0) : 1.0);
             pressurePa += pressureFromPower
@@ -340,13 +413,14 @@ float ForcedInductionAcoustics::process(const Input& input) noexcept {
         const auto wastegateAreaM2 = std::max(0.0,
             config_.wastegateFlowAreaMm2) * 1.0e-6;
         if (wastegateAreaM2 > 0.0 && flowSplit.wastegateKgPerSecond > 0.0) {
+            const auto gas = jetGas(source.jetMedia.wastegateOutlet);
             const auto velocity = flowSplit.wastegateKgPerSecond
-                / (rho * wastegateAreaM2);
+                / (gas.rho * wastegateAreaM2);
             const auto diameterM = 2.0 * std::sqrt(
                 wastegateAreaM2 / std::numbers::pi);
             const auto centreHz = 0.2 * velocity / diameterM * spectralScale;
             const auto pressureFromPower = pressurePeakFromPower(jetPower(
-                flowSplit.wastegateKgPerSecond, wastegateAreaM2, rho, c), rho, c)
+                flowSplit.wastegateKgPerSecond, wastegateAreaM2, gas.rho, gas.c), gas.rho, gas.c)
                 * (broadbandPowerNormalisationEnabled_
                     ? 1.0 / std::sqrt(2.0) : 1.0);
             pressurePa += pressureFromPower
@@ -357,12 +431,13 @@ float ForcedInductionAcoustics::process(const Input& input) noexcept {
         const auto blowOffFlow = std::max(0.0F,
             source.blowOffMassFlowKgPerSecond);
         if (blowOffAreaM2 > 0.0 && blowOffFlow > 0.0) {
-            const auto velocity = blowOffFlow / (rho * blowOffAreaM2);
+            const auto gas = jetGas(source.jetMedia.compressorOutlet);
+            const auto velocity = blowOffFlow / (gas.rho * blowOffAreaM2);
             const auto diameterM = 2.0 * std::sqrt(
                 blowOffAreaM2 / std::numbers::pi);
             const auto centreHz = 0.2 * velocity / diameterM * spectralScale;
             const auto pressureFromPower = pressurePeakFromPower(jetPower(
-                blowOffFlow, blowOffAreaM2, rho, c), rho, c)
+                blowOffFlow, blowOffAreaM2, gas.rho, gas.c), gas.rho, gas.c)
                 * (broadbandPowerNormalisationEnabled_
                     ? 1.0 / std::sqrt(2.0) : 1.0);
             pressurePa += pressureFromPower

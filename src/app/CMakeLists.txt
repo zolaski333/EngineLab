@@ -18,12 +18,16 @@ juce_add_binary_data(EngineLabFonts
 target_sources(EngineLabApp PRIVATE
     src/Main.cpp src/MainComponent.cpp src/ActionMap.cpp src/AudioWorkshopWindow.cpp src/EcuTunerWindow.cpp
     src/FuelEditing.cpp src/FuelWindow.cpp src/EquipmentWindow.cpp src/PassByWindow.cpp src/WavRecorder.cpp
+    src/WhySoundWindow.cpp include/enginelab/app/WhySoundWindow.hpp
     src/EngineDesignerWindow.cpp src/ExhaustDesignerWindow.cpp
     src/Theme.cpp src/Widgets.cpp src/DashboardModel.cpp src/TopBar.cpp src/ControlPanel.cpp
-    src/EngineViewport.cpp src/EngineScene.cpp src/ReadoutStrip.cpp src/DynoPanel.cpp src/SidePanel.cpp src/StatusBar.cpp
+    src/EngineViewport.cpp src/SceneBuildQueue.cpp src/EngineScene.cpp src/ReadoutStrip.cpp src/DynoPanel.cpp src/SidePanel.cpp src/StatusBar.cpp
     src/UnitFormat.cpp include/enginelab/app/UnitFormat.hpp
+    src/ListeningRoomSettings.cpp include/enginelab/app/ListeningRoomSettings.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp
+    src/OffByDefaultWindow.cpp include/enginelab/app/OffByDefaultWindow.hpp
+    src/AccuracySheetWindow.cpp include/enginelab/app/AccuracySheetWindow.hpp
     include/enginelab/app/MainComponent.hpp include/enginelab/app/ActionMap.hpp
     include/enginelab/app/AudioWorkshopWindow.hpp
     include/enginelab/app/EcuTunerWindow.hpp

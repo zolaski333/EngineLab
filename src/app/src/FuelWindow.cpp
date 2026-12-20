@@ -4,6 +4,7 @@
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/app/Widgets.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -15,6 +16,7 @@ namespace {
 using ui::utf8;
 
 constexpr int margin = 20;
+constexpr int windowWidth = 520;
 constexpr int rowHeight = 30;
 constexpr int rowGap = 8;
 constexpr int labelWidth = 170;
@@ -133,16 +135,44 @@ public:
         revertButton_.setBounds(buttons.removeFromRight(revertWidth));
         area.removeFromTop(12);
         status_.setBounds(area.removeFromTop(40));
-        note_.setBounds(area.removeFromTop(90));
+        note_.setBounds(area.removeFromTop(noteHeight(diesel_)));
     }
 
-    [[nodiscard]] static int preferredHeight(bool diesel) {
+    [[nodiscard]] int preferredHeight(bool diesel) const {
         const auto fieldCount = static_cast<int>(fuel_editing::fields(diesel).size());
         return 14 + 18 + 26 + 18 + 8 + rowHeight + rowGap + 6 + fieldCount * (rowHeight + rowGap) + energyHeight
-            + 6 + 34 + 12 + 40 + 90 + 14;
+            + 6 + 34 + 12 + 40 + noteHeight(diesel) + 14;
     }
 
 private:
+    /** The note's whole text at the window's width: a fixed 90 px cut the
+     *  petrol note's last sentence off (screen tour 2026-12-11). */
+    [[nodiscard]] int noteHeight(bool diesel) const {
+        auto& look = note_.getLookAndFeel();
+        const auto font = look.getLabelFont(const_cast<juce::Label&>(note_));
+        const auto border = look.getLabelBorderSize(const_cast<juce::Label&>(note_));
+        const auto width = static_cast<float>(windowWidth - 2 * margin - border.getLeftAndRight());
+        const auto text = utf8(fuel_editing::note(diesel));
+        const auto shown = [](juce::GlyphArrangement& glyphs) {
+            auto count = 0;
+            for (int index = 0; index < glyphs.getNumGlyphs(); ++index)
+                if (!glyphs.getGlyph(index).isWhitespace()) ++count;
+            return count;
+        };
+        auto characters = 0;
+        for (const auto character : text)
+            if (!juce::CharacterFunctions::isWhitespace(character)) ++characters;
+        // The fewest lines the label's own fitting shows all of it in.
+        for (auto lines = 1; lines < 40; ++lines) {
+            const auto height = std::ceil(static_cast<float>(lines) * font.getHeight());
+            juce::GlyphArrangement glyphs;
+            glyphs.addFittedText(font, text, 0.0F, 0.0F, width, height, juce::Justification::topLeft, lines,
+                                 note_.getMinimumHorizontalScale());
+            if (shown(glyphs) == characters) return static_cast<int>(height) + border.getTopAndBottom() + 2;
+        }
+        return 90;
+    }
+
     struct Row final {
         juce::Label label;
         juce::Slider slider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
@@ -326,7 +356,7 @@ FuelWindow::FuelWindow(const EngineConfig& config, std::vector<FuelPreset> prese
     ui::enableKeyboardNavigation(*content_);
     setUsingNativeTitleBar(true);
     setResizable(false, false);
-    ui::centreWithinScreen(*this, 520, Content::preferredHeight(config.fuel == FuelType::diesel));
+    ui::centreWithinScreen(*this, windowWidth, content_->preferredHeight(config.fuel == FuelType::diesel));
 }
 
 FuelWindow::~FuelWindow() = default;

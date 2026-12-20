@@ -296,6 +296,65 @@ void aFiredExhaustLightsTheSlugInItsOwnPipe() {
     require(burnFor(10) > 25.0, "the other cylinder's slug waits for its own fired exhaust");
 }
 
+// The pocket counters say what happened to every pocket the cylinders hand
+// over: taken, or refused and why. Cylinder 1 exhausts straight into a
+// junction that splits into two tailpipes, so every pocket taken leaves it by
+// one of the two on the next reaction call.
+void thePocketCountersSayWhatHappened() {
+    const ExhaustNetworkLayout layout = ExhaustNetworkLayout::assemble(
+        { duct(31, 0.40, 0.040, 4), duct(32, 0.40, 0.040, 4) }, { junction() },
+        { face({ ExhaustEndpointType::junction, 0, 15 }, { ExhaustEndpointType::ductInlet, 0, 31 }),
+          face({ ExhaustEndpointType::junction, 0, 15 }, { ExhaustEndpointType::ductInlet, 1, 32 }) },
+        { [] {
+              CompiledCylinderPort result;
+              result.cylinderId = 1;
+              result.networkEndpoint = { ExhaustEndpointType::junction, 0, 15 };
+              result.runnerConnectionAreaM2 = std::numbers::pi * 0.040 * 0.040 * 0.25;
+              return result;
+          }() },
+        { outlet(33, 0, 31, 0.040), outlet(34, 1, 32, 0.040) });
+    PartitionedExhaustNetwork network;
+    require(network.configure(layout, rigConfig(), true), "the Y must configure");
+    require(network.unburnedPocketCounters().splittingJunctions == 1,
+        "the Y's junction has two outgoing ducts");
+    ExhaustFuelReactionConfig reaction;
+    reaction.ignitionTemperatureK = 800.0;
+    reaction.pocketMixingTimeSeconds = 0.040;
+    // 1 mg of fuel: 4 mg of oxygen is phi 0.88, 0.1 mg is phi 35, 100 mg is
+    // phi 0.035.
+    require(!network.emitUnburnedPocket(1, 1.0e-6, 1.0e-7, 450.0, reaction)
+            && !network.emitUnburnedPocket(1, 1.0e-6, 0.0, 450.0, reaction)
+            && !network.emitUnburnedPocket(1, 1.0e-6, 1.0e-4, 450.0, reaction)
+            && !network.emitUnburnedPocket(9, 1.0e-6, 4.0e-6, 450.0, reaction)
+            && !network.emitUnburnedPocket(1, -1.0e-6, 4.0e-6, 450.0, reaction),
+        "a rich, an oxygen-free, a lean, a portless and an invalid pocket are refused");
+    auto counters = network.unburnedPocketCounters();
+    require(counters.emitted == 0 && counters.rejectedEquivalenceRatio == 3
+            && counters.rejectedRich == 2 && counters.rejectedOxygenFree == 1
+            && std::abs(counters.rejectedRichEquivalenceRatioSum - 35.1) < 0.5
+            && counters.rejectedNoPort == 1 && counters.rejectedInvalid == 1
+            && counters.rejectedSlotsFull == 0,
+        "each refusal is counted under its own reason");
+
+    const auto slots = ExhaustGasNetwork::unburnedPocketSlots();
+    for (std::size_t index = 0; index < slots; ++index)
+        require(network.emitUnburnedPocket(1, 1.0e-6, 4.0e-6, 450.0, reaction),
+            "a flammable pocket takes a free slot");
+    require(!network.emitUnburnedPocket(1, 1.0e-6, 4.0e-6, 450.0, reaction),
+        "the pocket after the last slot is refused");
+    counters = network.unburnedPocketCounters();
+    require(counters.emitted == slots && counters.rejectedSlotsFull == 1
+            && network.activeUnburnedPocketCount() == slots,
+        "the full slots are counted, and the refused pocket is not carried");
+
+    (void)network.reactUnburnedFuel(stepSeconds, reaction);
+    counters = network.unburnedPocketCounters();
+    const auto& exits = counters.splitJunctionExitsByBranch;
+    require(exits[0] + exits[1] + exits[2] + exits[3] == slots
+            && exits[2] == 0 && exits[3] == 0,
+        "every pocket leaves the Y by one of its two branches, and is counted");
+}
+
 } // namespace
 
 int main() {
@@ -304,6 +363,7 @@ int main() {
     unpartitionedIsTheWholeNetwork();
     aSharedCylinderJoinsThePipes();
     aFiredExhaustLightsTheSlugInItsOwnPipe();
+    thePocketCountersSayWhatHappened();
     std::cout << "PartitionedExhaustNetwork: all checks passed\n";
     return EXIT_SUCCESS;
 }

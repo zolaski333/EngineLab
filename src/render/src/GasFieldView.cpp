@@ -128,6 +128,35 @@ std::vector<int> bindGasField(const EngineModel3D& model, const GasFieldSnapshot
     return binding;
 }
 
+std::vector<int> bindOutletFlames(const EngineModel3D& model, const GasFieldSnapshot& field) {
+    const auto& config = model.config();
+    std::vector<int> binding(model.outletFlameDucts().size(), -1);
+    for (std::size_t flame = 0; flame < binding.size(); ++flame) {
+        const auto ductIndex = model.outletFlameDucts()[flame];
+        if (ductIndex >= model.ducts().size()) continue;
+        const auto& duct = model.ducts()[ductIndex];
+        const auto pathIndex = indexOfPath(config.exhaustPaths, duct.pathId);
+        if (!pathIndex) continue;
+        int only = -1;
+        int count = 0;
+        for (std::size_t o = 0; o < field.outlets.size(); ++o) {
+            const auto& outlet = field.outlets[o];
+            if (outlet.pathIndex != *pathIndex) continue;
+            if (outlet.componentId != 0 && outlet.componentId == duct.elementId) {
+                only = static_cast<int>(o);
+                count = 1;
+                break;
+            }
+            only = static_cast<int>(o);
+            ++count;
+        }
+        // A path's one outlet is this flame's whatever its id (the solver
+        // generates a geometry-only path's ids); among several, only the id.
+        if (count == 1) binding[flame] = only;
+    }
+    return binding;
+}
+
 Vec3 pressureColour(float normalised) noexcept {
     // The Test cell scale (ui::colours accent, accentLight, pressureLow):
     // violet for rarefaction so it never reads as intake air (cyan).
@@ -160,14 +189,19 @@ void GasFieldView::clear() {
     scalePa_ = 0.0F;
     strengthScalePa_ = 0.0F;
     afterfire_ = 0.0F;
+    boundOutlets_ = 0;
+    outletBinding_.clear();
+    outletAfterfire_.fill(-1.0F);
 }
 
 void GasFieldView::update(const EngineModel3D& model, const GasFieldSnapshot& field) {
-    if (model_ != &model || boundElements_ != field.elements.size()) {
+    if (model_ != &model || boundElements_ != field.elements.size() || boundOutlets_ != field.outlets.size()) {
         clear();
         model_ = &model;
         boundElements_ = field.elements.size();
+        boundOutlets_ = field.outlets.size();
         binding_ = bindGasField(model, field);
+        outletBinding_ = bindOutletFlames(model, field);
     }
 
     // The running mean, over simulated time: 0.5 s is three cycles at
@@ -204,7 +238,17 @@ void GasFieldView::update(const EngineModel3D& model, const GasFieldSnapshot& fi
     scalePa_ = std::max({ 2'000.0F, peak, 0.94F * scalePa_ });
     // The strength map holds still, so its scale may too: 1 kPa at least.
     strengthScalePa_ = std::max({ 1'000.0F, std::sqrt(peakSquare), 0.98F * strengthScalePa_ });
-    afterfire_ = static_cast<float>(1.0 - std::exp(-std::max(0.0, field.afterfireHeatReleaseKw) / 10.0));
+    const auto flameOf = [](double heatReleaseKw) noexcept {
+        return static_cast<float>(1.0 - std::exp(-std::max(0.0, heatReleaseKw) / 10.0));
+    };
+    afterfire_ = flameOf(field.afterfireHeatReleaseKw);
+    // Each outlet flames with the afterfire of the gas that leaves by it, on
+    // the same scale: a single outlet reads as before, a bank that did not
+    // pop stays dark.
+    outletAfterfire_.fill(-1.0F);
+    for (std::size_t flame = 0; flame < outletBinding_.size() && flame < outletAfterfire_.size(); ++flame)
+        if (const auto outlet = outletBinding_[flame]; outlet >= 0)
+            outletAfterfire_[flame] = flameOf(field.outlets[static_cast<std::size_t>(outlet)].afterfireHeatReleaseKw);
 
     parts_.clear();
     for (std::size_t d = 0; d < binding_.size(); ++d) {

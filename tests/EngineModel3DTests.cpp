@@ -7,7 +7,9 @@
 #include <enginelab/exhaust/ExhaustPathTopologyEditor.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/gasdynamics/ExhaustNetworkLayout.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
+#include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/render/CrankClock.hpp>
@@ -21,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -1710,6 +1713,67 @@ void checkRotaryExhaust(const EngineConfig& config) {
     }
 }
 
+/** The exhaust port is drawn at the diameter the port editor shows, on a
+ *  four-stroke, a rotary and a two-stroke, and its primary flares from it to
+ *  its own bore (owner 2026-11-30: a 36 mm primary on a port read 25 mm, a
+ *  step where they met, a two-stroke's and a rotary's ports drawn at a share
+ *  of the bore whatever was set). */
+void checkExhaustPortsMeetTheirPipes(const EngineCatalogLoadResult& catalogue) {
+    const auto engine = [&catalogue](const std::string& name) -> const EngineConfig* {
+        for (const auto& entry : catalogue.entries)
+            if (entry.config.name.find(name) != std::string::npos) return &entry.config;
+        return nullptr;
+    };
+    const auto* k20 = engine("K20A");
+    require(k20 != nullptr, "the catalogue has the K20A");
+    {
+        const EngineModel3D model(*k20);
+        const auto port = exhaustPortDiameterMm(*k20);
+        require(port.has_value(), "the K20A's port reads a diameter");
+        const auto& anchor = model.exhaustPorts().front();
+        require(std::abs(anchor.diameterMm - *port) < 0.01, "the K20A's port is drawn at the diameter shown");
+        const auto primary = std::find_if(model.ducts().begin(), model.ducts().end(), [&](const SceneDuct& duct) {
+            return duct.kind == DuctKind::exhaustComponent && duct.componentType == ExhaustComponentType::pipe
+                && duct.centreline.size() >= 2U && duct.radii.size() == duct.centreline.size()
+                && length(duct.centreline.front() - anchor.position) < 1.0F;
+        });
+        require(primary != model.ducts().end(), "the K20A's primary starts on its port");
+        std::cout << "EngineModel3D: K20A port " << anchor.diameterMm << " mm, primary " << 2.0F * primary->radii.back()
+                  << " mm, drawn from " << 2.0F * primary->radii.front() << " mm\n";
+        require(std::abs(primary->radii.back() - 0.5F * anchor.diameterMm) > 2.0F,
+                "the K20A's primary is not the port's size (else nothing is checked)");
+        require(std::abs(primary->radii.front() - 0.5F * anchor.diameterMm) < 0.2F,
+                "the primary starts at its port's bore, no step");
+        for (std::size_t k = 1; k < primary->radii.size(); ++k)
+            require(std::abs(primary->radii[k] - primary->radii[k - 1U]) < 0.25F * primary->radii.back(),
+                    "and flares smoothly to its own");
+    }
+    const auto* rotary = engine("13B");
+    require(rotary != nullptr, "the catalogue has the 13B");
+    {
+        const auto port = exhaustPortDiameterMm(*rotary);
+        require(port.has_value(), "a rotary's port reads a diameter");
+        auto narrower = *rotary;
+        require(setExhaustPortDiameterMm(narrower, 0.9 * *port).empty(), "a rotary's port is set as a four-stroke's");
+        const EngineModel3D before(*rotary);
+        const EngineModel3D after(narrower);
+        require(std::abs(before.exhaustPorts().front().diameterMm - *port) < 0.01
+                    && std::abs(after.exhaustPorts().front().diameterMm - 0.9 * *port) < 0.01,
+                "a rotary's port is drawn at the diameter set");
+    }
+    for (const auto& entry : catalogue.entries) {
+        if (entry.config.cycle != EngineCycle::twoStroke || entry.config.cylinders.empty()) continue;
+        const EngineModel3D model(entry.config);
+        if (model.exhaustPorts().empty()) continue;
+        const auto& cylinder = entry.config.cylinders.front();
+        const auto round = std::sqrt(4.0 * exhaustPortsGeometricAreaMm2(entry.config.twoStroke, cylinder)
+            / std::numbers::pi);
+        const auto drawn = static_cast<double>(model.exhaustPorts().front().diameterMm);
+        require(std::abs(drawn - std::clamp(round, 0.2 * cylinder.boreMm, 0.8 * cylinder.boreMm)) < 0.05,
+                entry.config.name + ": a two-stroke's port is drawn as the round hole of its window");
+    }
+}
+
 void checkRotaryExhausts(const EngineCatalogLoadResult& catalogue) {
     for (const auto& entry : catalogue.entries)
         if (entry.config.cycle == EngineCycle::rotary) checkRotaryExhaust(entry.config);
@@ -2197,6 +2261,227 @@ void checkOddVCentred() {
     }
 }
 
+/**
+ * What follows a turned collector spreads across the trunk: the turned mouth
+ * lays its inputs along the trunk, and the junctions after it inherited that
+ * spread, which a lane (across the trunk) cannot hold. A designed I6's dual
+ * and X drew both pipes and both silencers in one place (114 mm deep), and a
+ * Hayabusa-like 4-2-1's merge took its two secondaries one behind the other,
+ * one slot inside its own body (41 mm deep; audit R01, 2026-12-12).
+ */
+void checkSpreadAfterTurnedCollectors(const EngineCatalogLoadResult& catalogue) {
+    const auto silencerClashes = [](const EngineModel3D& model) {
+        std::size_t count = 0;
+        const auto& ducts = model.ducts();
+        const auto silencer = [&](int d) {
+            return d >= 0 && ducts[static_cast<std::size_t>(d)].kind == DuctKind::exhaustComponent
+                && ducts[static_cast<std::size_t>(d)].componentType == ExhaustComponentType::muffler;
+        };
+        for (const auto& issue : checkRoutes(model).issues)
+            if (issue.kind == RouteIssueKind::ductClash && silencer(issue.duct) && silencer(issue.other)) ++count;
+        return count;
+    };
+    for (const auto system : { ExhaustSystem::dual, ExhaustSystem::dualXPipe }) {
+        EngineSpec spec;
+        spec.name = "Designed I6";
+        spec.use = EngineUse::sportCar;
+        spec.layout = EngineLayout::inlineLayout;
+        spec.cylinderCount = 6;
+        spec.boreMm = 86.0;
+        spec.strokeMm = 86.0;
+        spec.exhaustSystem = system;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "an I6 designs with two pipes: " + designed.error);
+        const EngineModel3D model(*designed.config);
+        const auto clashes = silencerClashes(model);
+        std::cout << "EngineModel3D: I6 " << (system == ExhaustSystem::dual ? "dual" : "X-pipe") << ": " << clashes
+                  << " silencers through each other\n";
+        require(clashes == 0U, "a one-bank engine's two silencers stand apart");
+    }
+    // An X whose inputs share a lane spreads its outputs: a designed V4
+    // motorcycle's two collectors stand one behind the other along the
+    // trunk, and its X sent both pipes and silencers down one lane (84 mm).
+    {
+        EngineSpec spec;
+        spec.name = "Designed V4 motorcycle";
+        spec.use = EngineUse::sportMotorcycle;
+        spec.layout = EngineLayout::vLayout;
+        spec.cylinderCount = 4;
+        spec.bankAngleDegrees = 65.0;
+        spec.boreMm = 81.0;
+        spec.strokeMm = 53.5;
+        spec.exhaustSystem = ExhaustSystem::dualXPipe;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a V4 motorcycle designs with an X: " + designed.error);
+        const EngineModel3D model(*designed.config);
+        const auto clashes = silencerClashes(model);
+        std::cout << "EngineModel3D: V4 motorcycle X-pipe: " << clashes << " silencers through each other\n";
+        require(clashes == 0U, "an X fed down one lane sends its two silencers apart");
+    }
+    for (const auto& entry : catalogue.entries) {
+        if (entry.config.name.find("Hayabusa") == std::string::npos) continue;
+        const EngineModel3D model(entry.config);
+        const auto clashes = checkRoutes(model).count(RouteIssueKind::ductClash);
+        std::cout << "EngineModel3D: " << entry.config.name << ": " << clashes << " duct clashes\n";
+        require(clashes == 0U, "a 4-2-1's two secondaries come into their merge side by side");
+        return;
+    }
+    require(false, "the catalogue has its Hayabusa-like 4-2-1");
+}
+
+/** Each exhaust outlet flames with the afterfire of the gas that leaves by
+    it, not with the engine's total: a bank whose gas did not pop stays dark
+    (S26). Over the catalogue and the designer's two-bank exhausts: every
+    outlet flame is bound to its solver outlet, every cylinder's gas reaches
+    an outlet, and the shares follow the mean flow (an X's mixed crossover
+    sends both banks to both tips; a separate bank, or one an H's balance
+    pipe joins, only to its own). */
+void checkOutletFlames(const EngineCatalogLoadResult& catalogue) {
+    std::vector<EngineConfig> engines;
+    for (const auto& entry : catalogue.entries) engines.push_back(entry.config);
+    for (const auto system : { ExhaustSystem::dual, ExhaustSystem::dualHPipe, ExhaustSystem::dualXPipe }) {
+        EngineSpec spec;
+        spec.name = "Designed V8 outlets";
+        spec.use = EngineUse::sportCar;
+        spec.layout = EngineLayout::vLayout;
+        spec.cylinderCount = 8;
+        spec.displacementLitres = 5.0;
+        spec.exhaustSystem = system;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a two-bank V8 designs: " + designed.error);
+        engines.push_back(*designed.config);
+        engines.back().name += system == ExhaustSystem::dual ? " (dual)"
+            : system == ExhaustSystem::dualHPipe ? " (H)" : " (X)";
+    }
+    for (const auto& config : engines) {
+        const EngineModel3D model(config);
+        Bench bench(config);
+        bench.simulator->captureGasFieldNow();
+        const auto& field = bench.simulator->gasField();
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(
+            ExhaustGraph::makeForEngine(config), gasdynamics::realtimeExhaustFeedbackDiscretisation());
+        require(layout.valid(), config.name + ": the exhaust compiles");
+        const auto outletCount = layout.outlets().size();
+        require(field.outlets.size() == outletCount, config.name + ": the snapshot lists every solver outlet");
+        const auto shares = gasdynamics::exhaustOutletShares(layout);
+        const auto elementCount = layout.ducts().size() + layout.junctions().size();
+        require(shares.size() == elementCount * outletCount, config.name + ": one row of shares per element");
+        const auto rowOf = [&](const gasdynamics::ExhaustEndpoint& endpoint) {
+            return endpoint.type == gasdynamics::ExhaustEndpointType::junction
+                ? layout.ducts().size() + endpoint.elementIndex : endpoint.elementIndex;
+        };
+        for (std::size_t element = 0; element < elementCount; ++element) {
+            double sum = 0.0;
+            for (std::size_t o = 0; o < outletCount; ++o) sum += shares[element * outletCount + o];
+            require(std::abs(sum) < 1.0e-12 || std::abs(sum - 1.0) < 1.0e-9,
+                    config.name + ": an element's gas leaves whole, or by no outlet");
+        }
+        std::string reaches;
+        for (const auto& port : layout.cylinderPorts()) {
+            const auto row = rowOf(port.networkEndpoint);
+            double sum = 0.0;
+            reaches += " c" + std::to_string(port.cylinderId) + ":";
+            for (std::size_t o = 0; o < outletCount; ++o) {
+                sum += shares[row * outletCount + o];
+                if (shares[row * outletCount + o] > 0.0) {
+                    char text[32];
+                    std::snprintf(text, sizeof text, "%zu=%.2f,", o, shares[row * outletCount + o]);
+                    reaches += text;
+                }
+            }
+            require(std::abs(sum - 1.0) < 1.0e-9,
+                    config.name + ": cylinder " + std::to_string(port.cylinderId) + "'s gas reaches an outlet");
+            // A path of its own never sends its gas out by another path's outlet.
+            for (std::size_t o = 0; o < outletCount; ++o)
+                if (layout.outlets()[o].pathIndex != port.pathIndex)
+                    require(shares[row * outletCount + o] == 0.0,
+                            config.name + ": a cylinder's gas leaves only by its own path's outlets");
+        }
+        const auto binding = bindOutletFlames(model, field);
+        std::size_t bound = 0;
+        for (std::size_t flame = 0; flame < binding.size(); ++flame) {
+            if (binding[flame] >= 0) ++bound;
+            for (std::size_t other = flame + 1; other < binding.size(); ++other)
+                require(binding[flame] < 0 || binding[flame] != binding[other],
+                        config.name + ": two outlet flames are bound to one solver outlet");
+        }
+        std::cout << "  outlets " << config.name << ": " << outletCount << " solver, " << binding.size()
+                  << " drawn, " << bound << " bound;" << reaches << '\n';
+        require(bound == binding.size(), config.name + ": every outlet flame has its own solver outlet");
+        require(binding.size() <= 16U, config.name + ": the pose carries every outlet flame");
+    }
+
+    // The X-pipe V8's crossover is one well-mixed volume: both banks leave by
+    // both tips. Its separate dual sends each bank only to its own tip.
+    const auto bankShares = [](const EngineConfig& config) {
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(
+            ExhaustGraph::makeForEngine(config), gasdynamics::realtimeExhaustFeedbackDiscretisation());
+        const auto shares = gasdynamics::exhaustOutletShares(layout);
+        std::size_t outletsReached = 0;
+        const auto outletCount = layout.outlets().size();
+        for (const auto& port : layout.cylinderPorts()) {
+            const auto row = port.networkEndpoint.type == gasdynamics::ExhaustEndpointType::junction
+                ? layout.ducts().size() + port.networkEndpoint.elementIndex : port.networkEndpoint.elementIndex;
+            std::size_t reached = 0;
+            for (std::size_t o = 0; o < outletCount; ++o)
+                if (shares[row * outletCount + o] > 0.0) ++reached;
+            outletsReached = std::max(outletsReached, reached);
+        }
+        return std::pair { outletCount, outletsReached };
+    };
+    const auto& dual = engines[engines.size() - 3];
+    const auto& balanced = engines[engines.size() - 2];
+    const auto& crossed = engines[engines.size() - 1];
+    const auto [dualOutlets, dualReach] = bankShares(dual);
+    const auto [balancedOutlets, balancedReach] = bankShares(balanced);
+    const auto [crossedOutlets, crossedReach] = bankShares(crossed);
+    require(dualOutlets == 2 && dualReach == 1, "a dual exhaust's banks each leave by their own tip");
+    // The H's balance pipe joins two like banks: no mean flow crosses it.
+    require(balancedOutlets == 2 && balancedReach == 1, "an H-pipe's banks each leave by their own tip");
+    require(crossedOutlets == 2 && crossedReach == 2, "an X-pipe sends both banks to both tips");
+
+    // The flames themselves: one outlet's afterfire lights its flame and
+    // leaves the other dark; the total alone lit both (the defect).
+    const EngineModel3D model(dual);
+    Bench bench(dual);
+    bench.simulator->captureGasFieldNow();
+    auto field = bench.simulator->gasField();
+    require(field.outlets.size() == 2, "the dual V8 has two solver outlets");
+    field.afterfireHeatReleaseKw = 40.0;
+    field.outlets[0].afterfireHeatReleaseKw = 40.0;
+    field.outlets[1].afterfireHeatReleaseKw = 0.0;
+    GasFieldView view;
+    view.update(model, field);
+    ScenePoseInput input;
+    input.afterfire = view.afterfire();
+    input.outletAfterfire = view.outletAfterfire();
+    std::vector<SceneInstance> posed;
+    model.pose(input, posed);
+    const auto binding = bindOutletFlames(model, field);
+    require(model.outletFlameParts().size() == 2 && binding.size() == 2, "the dual V8 draws two outlet flames");
+    for (std::size_t flame = 0; flame < 2; ++flame) {
+        const auto intensity = posed[model.outletFlameParts()[flame]].intensity;
+        const auto lit = binding[flame] == 0;
+        std::cout << "  outlet flame " << flame << " (solver outlet " << binding[flame] << "): " << intensity << '\n';
+        require(lit ? intensity > 0.9F : intensity == 0.0F,
+                "an outlet flames with its own afterfire, and only with it");
+    }
+    // A single outlet reads exactly as the total did.
+    const auto& single = catalogue.entries.front().config;
+    const EngineModel3D singleModel(single);
+    Bench singleBench(single);
+    singleBench.simulator->captureGasFieldNow();
+    auto singleField = singleBench.simulator->gasField();
+    if (singleField.outlets.size() == 1 && singleModel.outletFlameParts().size() == 1) {
+        singleField.afterfireHeatReleaseKw = 7.0;
+        singleField.outlets[0].afterfireHeatReleaseKw = 7.0;
+        GasFieldView singleView;
+        singleView.update(singleModel, singleField);
+        require(singleView.outletAfterfire()[0] == singleView.afterfire(),
+                "a single outlet flames as the total did");
+    }
+}
+
 int main() {
     checkValveHeads();
     checkOddVCentred();
@@ -2211,6 +2496,7 @@ int main() {
     require(catalogue.errors.empty() && !catalogue.entries.empty(), "the shipped catalogue loads");
     for (const auto& entry : catalogue.entries) checkEngine(entry.config);
     checkCycleAndControls(catalogue);
+    checkOutletFlames(catalogue);
     {
         // A geometry-only exhaust with a mid pipe: the binding the catalogue's
         // authored networks never reach (audit RENDER-01).
@@ -2316,7 +2602,9 @@ int main() {
         require(chambers == 0, "a V4 two-stroke's expansion chambers clear each other");
     }
     checkEngineEnvelope();
+    checkSpreadAfterTurnedCollectors(catalogue);
     checkRotaryExhausts(catalogue);
+    checkExhaustPortsMeetTheirPipes(catalogue);
     for (const auto& entry : catalogue.entries)
         if (entry.config.cycle == EngineCycle::twoStroke) checkTwoStrokeDrawing(entry.config);
     // Both kinds of injection are checked, on a direct-injection copy of the first engine if the catalogue has none.
@@ -2557,7 +2845,10 @@ int main() {
     // the front (+1 clash), the I5's collector (+3 bends), the CP4's (+1);
     // the Hayabusa's and CP4's self-clashes gone (-2), the LS3's stretch
     // halved (-2).
-    const std::array<std::size_t, 5> measured { 3, 0, 0, 16, 2 };
+    // 2026-12-12 (audit R01): 2, 0, 0, 15, 2. What follows a turned
+    // collector spreads across the trunk, not along it: the Hayabusa's 4-2-1
+    // merge takes its secondaries side by side (1 clash, 1 bend fewer).
+    const std::array<std::size_t, 5> measured { 2, 0, 0, 15, 2 };
     const std::array<const char*, 5> names { "duct clashes", "self-clashes", "engine clashes", "tight bends",
                                              "stretched pipes" };
     for (std::size_t k = 0; k < measured.size(); ++k)

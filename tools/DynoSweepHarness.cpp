@@ -14,6 +14,7 @@
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/calibration/CalibrationEditing.hpp>
 #include <enginelab/calibration/CalibrationStore.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
@@ -41,6 +42,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -84,6 +86,43 @@ std::optional<double> intakeCellMillimetres;
 // --exhaust-port-plateau: the exhaust port's effective area as a fraction of
 // the valve head area (production 0.51), to read a measured flow bench against.
 std::optional<double> exhaustPortPlateauOverride;
+// --intake-port-plateau: the same for the intake port (production 0.58).
+std::optional<double> intakePortPlateauOverride;
+// --ambient-kpa, --ambient-c: the ambient (dry air) pressure and temperature
+// the engine breathes, instead of its file's (default 101.325 kPa, 22 C).
+// Makers rate at 99 kPa dry and 25 C (SAE J1349, ISO 1585), ~3 % thinner air.
+std::optional<double> ambientPressureOverrideKpa;
+std::optional<double> ambientTemperatureOverrideC;
+void applyAmbientOverride(enginelab::EngineConfig& config) {
+    if (ambientPressureOverrideKpa) config.ambientPressureKpa = *ambientPressureOverrideKpa;
+    if (ambientTemperatureOverrideC) config.ambientTemperatureC = *ambientTemperatureOverrideC;
+}
+// --energy-balance file.csv: where the fuel's energy went at each point (the
+// cylinders' ledger in EngineState, differenced over the sample window), one
+// row a point in that file. The main CSV is not touched.
+std::ofstream energyBalanceOutput;
+// Part-load modes, one at a time, for comparison with measured BSFC maps:
+// --throttle t holds the pedal at t (0-1) instead of 1; --map-kpa p moves the
+// pedal, an integral controller on the manifold's pressure, to hold p; --idle
+// measures one free idle (no absorber, pedal shut, the ECU's idle control).
+std::optional<double> fixedThrottle;
+std::optional<double> targetManifoldPressureKpa;
+bool idleMode = false;
+// --lambda l: the ECU's target AFR table set to l x stoichiometric in every
+// cell (its spark map unchanged), so the mixture is the one factor moved.
+std::optional<double> fixedLambda;
+// --map-kpa: the pedal its integral controller moves, carried from point to
+// point as the sweep's warm start is; each engine starts a third open.
+double heldThrottle = 0.35;
+constexpr std::array<std::string_view, 34> energyColumnNames {
+    "engine", "mode", "target_rpm", "actual_rpm", "throttle", "map_kpa", "lambda",
+    "compression_ratio", "power_kw", "bsfc_g_kwh", "fuel_kw", "completeness",
+    "flame_efficiency", "eta_gross_metered", "eta_gross_burnt", "eta_net_metered",
+    "eta_brake", "fuel_air_ceiling", "fuel_air_ceiling_burnt", "share_brake", "share_friction", "share_pumping",
+    "share_wall", "share_wall_sealed", "share_exhaust", "share_unburnt", "share_sum",
+    "exhaust_fuel_share", "diluent_at_spark", "advance_deg",
+    "spark_to_ignition_deg", "spark_to_ca10_deg", "ca10_to_ca90_deg", "ca50_atdc_deg",
+};
 constexpr std::array<std::string_view, 40> dynoColumnNames {
     "engine", "cylinders", "target_rpm", "actual_rpm", "torque_nm",
     "power_kw", "power_ps", "ve", "lambda", "imep_bar", "peak_cyl_bar",
@@ -147,6 +186,52 @@ struct Sample final {
     /** Seconds the ECU's overboost cut held, settling included. */
     double overboostCutSeconds {};
 };
+
+/** The cylinders' energy ledger over one sample window (--energy-balance). */
+struct EnergyWindow final {
+    double seconds {};
+    double fuelGrams {};
+    double heatReleaseJoules {};
+    double wallHeatJoules {};
+    double sealedWallHeatJoules {};
+    double indicatedWorkJoules {};
+    double pumpingWorkJoules {};
+    /** From the completed brake cycles: torque x angle, per second. */
+    double brakePowerW {};
+    double torqueIndicatedPowerW {};
+    /** Frame means. */
+    double flameEfficiency {};
+    double diluentAtSpark {};
+    double exhaustFuelMgPerSecond {};
+    double throttle {};
+    /** The flame's angles from the commanded spark, last completed cycle,
+     *  over the cylinders and frames that had one (Heywood 9.2.3: spark to
+     *  10 % is the flame-development angle, 10 to 90 % the rapid burn). */
+    double sparkToIgnitionDeg {};
+    double sparkToBurn10Deg {};
+    double sparkToBurn50Deg {};
+    double burn10To90Deg {};
+    double burnAngleSamples {};
+};
+
+/** Forward crank angle from `from` to `to` within one cycle; NaN if either
+ *  phase is missing (-1). */
+[[nodiscard]] double forwardCycleDegrees(double from, double to, double cycleDegrees) noexcept {
+    if (from < 0.0 || to < 0.0) return std::numeric_limits<double>::quiet_NaN();
+    return std::fmod(to - from + 2.0 * cycleDegrees, cycleDegrees);
+}
+
+void captureLedger(EnergyWindow& window, const enginelab::EngineState& state, double sign) noexcept {
+    window.seconds += sign * state.simulationTimeSeconds;
+    window.fuelGrams += sign * state.fuelConsumedGrams;
+    window.heatReleaseJoules += sign * state.cylinderHeatReleaseJoules;
+    window.wallHeatJoules += sign * state.cylinderWallHeatJoules;
+    window.sealedWallHeatJoules += sign * state.cylinderSealedWallHeatJoules;
+    window.indicatedWorkJoules += sign * state.cylinderIndicatedWorkJoules;
+    window.pumpingWorkJoules += sign * state.cylinderPumpingWorkJoules;
+}
+
+EnergyWindow lastEnergyWindow;
 
 [[nodiscard]] std::array<double, dynoColumnNames.size() - 1U> numericColumns(
     const Sample& sample, std::size_t cylinderCount, double targetRpm) noexcept {
@@ -307,24 +392,84 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
     auto scavengingSeAcc = 0.0;
     auto scavengingTeAcc = 0.0;
     auto scavengingTeFrames = 0.0;
+    // A sequential pair: its stage, cut-off valve and shaft speeds over the
+    // window, and the switches it made in it (stderr only).
+    const auto sequentialPair = enginelab::sequentialTurbochargers(config.forcedInduction);
+    auto sequentialStageAcc = 0.0, sequentialValveAcc = 0.0, sequentialChargeAcc = 0.0;
+    auto sequentialShaftAcc = std::array<double, 2> {};
+    auto sequentialSwitchesAtStart = -1.0;
     // A four-stroke's carburettor meters nothing at full throttle and
     // cranking speed: the venturi's depression is under the jet's lift and the
     // manifold sits at ambient, so it is started shut, as one is in the world.
     // A two-stroke's crankcase draws its pilot even at full throttle.
     const auto startsShut = config.cycle == enginelab::EngineCycle::fourStroke
         && (config.intakePaths.empty() ? config.intake : config.intakePaths.front().geometry).carburettor.enabled;
+    const auto energyBalance = energyBalanceOutput.is_open();
+    EnergyWindow energy;
+    auto brakeDurationForEnergy = 0.0;
+    auto torqueIndicatedWorkJoules = 0.0;
     for (int step = 0; step < settleSteps + sampleSteps; ++step) {
         const auto absorberOutput = absorber.advance(
             dt, targetRpm, simulator.state());
         enginelab::EngineControls controls;
         controls.ignitionEnabled = true;
         controls.starterEngaged = simulator.state().rpm < enginelab::dynoStarterCutoutRpm(config);
-        controls.throttle = startsShut && controls.starterEngaged ? 0.0 : 1.0;
-        controls.dynamometerTorqueNm =
+        auto pedal = 1.0;
+        if (idleMode) pedal = 0.0;
+        else if (fixedThrottle) pedal = *fixedThrottle;
+        else if (targetManifoldPressureKpa) {
+            // 1.5 /s of pedal per unit of relative pressure error: slow beside
+            // the manifold's filling, so it settles without hunting.
+            const auto error = (*targetManifoldPressureKpa - simulator.state().manifoldPressureKpa)
+                / *targetManifoldPressureKpa;
+            heldThrottle = std::clamp(heldThrottle + 1.5 * error * dt, 0.0, 1.0);
+            pedal = heldThrottle;
+        }
+        controls.throttle = startsShut && controls.starterEngaged ? 0.0 : pedal;
+        controls.dynamometerTorqueNm = idleMode ? 0.0 :
             absorberOutput.brakeTorqueNm;
-        if (step == settleSteps)
+        if (step == settleSteps) {
             sampleStartTimeSeconds = simulator.state().simulationTimeSeconds;
+            if (energyBalance) captureLedger(energy, simulator.state(), -1.0);
+        }
         const auto frame = simulator.step(dt, controls);
+        if (energyBalance && step >= settleSteps) {
+            auto efficiency = 0.0, diluent = 0.0;
+            for (std::size_t c = 0; c < frame.state.cylinderStateCount; ++c) {
+                efficiency += frame.state.cylinderStates[c].combustionEfficiency;
+                diluent += frame.state.cylinderStates[c].diluentFractionAtSpark;
+            }
+            const auto count = std::max<double>(1.0, static_cast<double>(frame.state.cylinderStateCount));
+            energy.flameEfficiency += efficiency / count;
+            energy.diluentAtSpark += diluent / count;
+            const auto cycleDegrees = config.cycle == enginelab::EngineCycle::twoStroke ? 360.0
+                : config.cycle == enginelab::EngineCycle::rotary ? 1'080.0 : 720.0;
+            for (std::size_t c = 0; c < frame.state.cylinderStateCount; ++c) {
+                const auto& cylinder = frame.state.cylinderStates[c];
+                const auto spark = cylinder.commandedSparkPhaseLastCycle;
+                const auto toIgnition = forwardCycleDegrees(spark, cylinder.completedIgnitionPhaseLastCycle, cycleDegrees);
+                const auto to10 = forwardCycleDegrees(spark, cylinder.burn10PhaseLastCycle, cycleDegrees);
+                const auto to50 = forwardCycleDegrees(spark, cylinder.burn50PhaseLastCycle, cycleDegrees);
+                const auto to90 = forwardCycleDegrees(spark, cylinder.burn90PhaseLastCycle, cycleDegrees);
+                if (!std::isfinite(toIgnition) || !std::isfinite(to10) || !std::isfinite(to50)
+                        || !std::isfinite(to90) || !(toIgnition <= to10 && to10 <= to50 && to50 <= to90))
+                    continue;
+                energy.sparkToIgnitionDeg += toIgnition;
+                energy.sparkToBurn10Deg += to10;
+                energy.sparkToBurn50Deg += to50;
+                energy.burn10To90Deg += to90 - to10;
+                energy.burnAngleSamples += 1.0;
+            }
+            energy.exhaustFuelMgPerSecond += frame.state.exhaustFuelInMgPerSecond;
+            energy.throttle += frame.state.throttle;
+            for (std::size_t cycleIndex = 0; cycleIndex < frame.completedBrakeCycleSampleCount; ++cycleIndex) {
+                const auto& cycle = frame.completedBrakeCycleSamples[cycleIndex];
+                if (!cycle.numericallyValid || cycle.startTimeSeconds + 1.0e-12 < sampleStartTimeSeconds)
+                    continue;
+                torqueIndicatedWorkJoules += cycle.indicatedWorkJoules;
+                brakeDurationForEnergy += cycle.durationSeconds;
+            }
+        }
         if (enginelab::hasActiveLimit(frame.state.activeLimits, enginelab::ActiveLimit::overboostCut))
             acc.overboostCutSeconds += dt;
         if (step >= settleSteps) {
@@ -401,6 +546,15 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             // The simulator's per-sub-step cycle peak: a per-frame sample of
             // the chamber pressure misses the firing peak.
             peak = std::max(peak, frame.state.peakCylinderPressureBar);
+            if (sequentialPair) {
+                if (sequentialSwitchesAtStart < 0.0)
+                    sequentialSwitchesAtStart = static_cast<double>(frame.state.sequentialSwitchCount);
+                sequentialStageAcc += static_cast<double>(frame.state.sequentialStage);
+                sequentialValveAcc += frame.state.sequentialExhaustValve;
+                sequentialChargeAcc += frame.state.sequentialChargeValveOpen ? 1.0 : 0.0;
+                sequentialShaftAcc[0] += frame.state.turbochargers[0].shaftSpeedRpm;
+                sequentialShaftAcc[1] += frame.state.turbochargers[1].shaftSpeedRpm;
+            }
             if (scavengingReport && frame.state.cylinderStateCount > 0) {
                 auto se = 0.0;
                 auto te = 0.0;
@@ -438,6 +592,13 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             }
         }
     }
+    if (sequentialPair && n > 0.0)
+        std::cerr << "sequential " << targetRpm << " stage=" << sequentialStageAcc / n
+                  << " exhaust_valve=" << sequentialValveAcc / n << " charge_valve=" << sequentialChargeAcc / n
+                  << " shaft1_rpm=" << sequentialShaftAcc[0] / n << " shaft2_rpm=" << sequentialShaftAcc[1] / n
+                  << " switches=" << static_cast<double>(simulator.state().sequentialSwitchCount)
+                      - std::max(0.0, sequentialSwitchesAtStart)
+                  << " boost=" << boostAcc / n << '\n';
     if (scavengingReport && n > 0.0)
         std::cerr << "scavenging " << targetRpm << " se=" << scavengingSeAcc / n
                   << " te=" << (scavengingTeFrames > 0.0 ? scavengingTeAcc / scavengingTeFrames : 0.0)
@@ -507,7 +668,135 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
     acc.heavyKnockShare = heavyKnockAcc / d;
     acc.advanceDegrees = advanceAcc / d;
     acc.endGasPeakTemperatureK = endGasAcc / d;
+    if (energyBalance) {
+        captureLedger(energy, simulator.state(), 1.0);
+        energy.flameEfficiency /= d;
+        energy.diluentAtSpark /= d;
+        const auto burnSamples = energy.burnAngleSamples > 0.0
+            ? energy.burnAngleSamples : std::numeric_limits<double>::quiet_NaN();
+        energy.sparkToIgnitionDeg /= burnSamples;
+        energy.sparkToBurn10Deg /= burnSamples;
+        energy.sparkToBurn50Deg /= burnSamples;
+        energy.burn10To90Deg /= burnSamples;
+        energy.exhaustFuelMgPerSecond /= d;
+        energy.throttle /= d;
+        energy.brakePowerW = brakeDurationForEnergy > 0.0 ? brakeWorkJoules / brakeDurationForEnergy : 0.0;
+        energy.torqueIndicatedPowerW = brakeDurationForEnergy > 0.0
+            ? torqueIndicatedWorkJoules / brakeDurationForEnergy : 0.0;
+        lastEnergyWindow = energy;
+    }
     return acc;
+}
+
+// The fuel-air cycle (Heywood, Internal Combustion Engine Fundamentals, 5.5):
+// frozen isentropic compression, constant-volume combustion to equilibrium,
+// isentropic expansion in equilibrium; isooctane vapour, no residual, no heat
+// loss. tools/fuel_air_cycle.py --t1 350 --p1 1 (Cantera 3.2.0, nasa_gas.yaml:
+// NASA Glenn coefficients) computed both tables: the cycle's indicated
+// efficiency on the fuel supplied, and the share of the fuel's heating value
+// (44.65 MJ/kg, the same data) its products still hold as CO and H2 after
+// expansion. Rows compression ratio 8-14, columns lambda.
+constexpr std::array<double, 7> fuelAirRatios { 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0 };
+constexpr std::array<double, 9> fuelAirLambdas { 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.20, 1.30 };
+constexpr std::array<std::array<double, 9>, 7> fuelAirEfficiency {{
+    { 0.3392, 0.3634, 0.3867, 0.4082, 0.4250, 0.4327, 0.4381, 0.4464, 0.4530 },
+    { 0.3534, 0.3787, 0.4031, 0.4258, 0.4437, 0.4514, 0.4568, 0.4651, 0.4718 },
+    { 0.3657, 0.3920, 0.4173, 0.4410, 0.4599, 0.4677, 0.4730, 0.4814, 0.4880 },
+    { 0.3765, 0.4036, 0.4299, 0.4544, 0.4742, 0.4820, 0.4873, 0.4956, 0.5023 },
+    { 0.3862, 0.4141, 0.4410, 0.4664, 0.4870, 0.4947, 0.5000, 0.5084, 0.5151 },
+    { 0.3949, 0.4234, 0.4511, 0.4771, 0.4984, 0.5061, 0.5114, 0.5198, 0.5265 },
+    { 0.4028, 0.4319, 0.4602, 0.4869, 0.5088, 0.5165, 0.5218, 0.5301, 0.5368 },
+}};
+constexpr std::array<std::array<double, 9>, 7> fuelAirChemicalEnergyLeft {{
+    { 0.2647, 0.1994, 0.1336, 0.0672, 0.0065, 0.0011, 0.0004, 0.0001, 0.0000 },
+    { 0.2644, 0.1992, 0.1334, 0.0670, 0.0051, 0.0007, 0.0003, 0.0001, 0.0000 },
+    { 0.2641, 0.1990, 0.1333, 0.0669, 0.0041, 0.0005, 0.0002, 0.0000, 0.0000 },
+    { 0.2638, 0.1988, 0.1331, 0.0669, 0.0033, 0.0004, 0.0001, 0.0000, 0.0000 },
+    { 0.2635, 0.1986, 0.1330, 0.0668, 0.0027, 0.0003, 0.0001, 0.0000, 0.0000 },
+    { 0.2633, 0.1984, 0.1329, 0.0667, 0.0023, 0.0002, 0.0001, 0.0000, 0.0000 },
+    { 0.2630, 0.1982, 0.1327, 0.0667, 0.0019, 0.0001, 0.0001, 0.0000, 0.0000 },
+}};
+
+// Bilinear in compression ratio and lambda; NaN outside the tables (no
+// extrapolation: a two-stroke's trapped ratio or a diesel's falls out).
+template <std::size_t Rows, std::size_t Columns>
+[[nodiscard]] double fuelAirLookup(const std::array<std::array<double, Columns>, Rows>& table,
+                                   double compressionRatio, double lambda) noexcept {
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    if (!(compressionRatio >= fuelAirRatios.front() && compressionRatio <= fuelAirRatios.back())
+        || !(lambda >= fuelAirLambdas.front() && lambda <= fuelAirLambdas.back()))
+        return nan;
+    auto bracket = [](const auto& axis, double value) {
+        std::size_t index = 0;
+        while (index + 2 < axis.size() && value > axis[index + 1]) ++index;
+        return std::pair { index, (value - axis[index]) / (axis[index + 1] - axis[index]) };
+    };
+    const auto [row, rowWeight] = bracket(fuelAirRatios, compressionRatio);
+    const auto [column, columnWeight] = bracket(fuelAirLambdas, lambda);
+    const auto low = table[row][column] + (table[row][column + 1] - table[row][column]) * columnWeight;
+    const auto high = table[row + 1][column]
+        + (table[row + 1][column + 1] - table[row + 1][column]) * columnWeight;
+    return low + (high - low) * rowWeight;
+}
+
+[[nodiscard]] double fuelAirCycleCeiling(double compressionRatio, double lambda) noexcept {
+    return fuelAirLookup(fuelAirEfficiency, compressionRatio, lambda);
+}
+
+// The same ceiling on the fuel the cycle could burn: over 1 - the chemical
+// energy its products keep, so it reads against eta_gross_burnt.
+[[nodiscard]] double fuelAirCycleCeilingBurnt(double compressionRatio, double lambda) noexcept {
+    return fuelAirCycleCeiling(compressionRatio, lambda)
+        / (1.0 - fuelAirLookup(fuelAirChemicalEnergyLeft, compressionRatio, lambda));
+}
+
+void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
+                    std::string_view mode, double targetRpm, const Sample& sample,
+                    const EnergyWindow& window) {
+    const auto lhvJPerKg = config.fuelProperties.lowerHeatingValueMjPerKg * 1.0e6;
+    const auto seconds = std::max(1.0e-12, window.seconds);
+    const auto fuelPowerW = window.fuelGrams * 1.0e-3 * lhvJPerKg / seconds;
+    const auto perFuel = [fuelPowerW](double watts) {
+        return fuelPowerW > 0.0 ? watts / fuelPowerW : std::numeric_limits<double>::quiet_NaN();
+    };
+    const auto heatReleaseW = window.heatReleaseJoules / seconds;
+    const auto indicatedW = window.indicatedWorkJoules / seconds;
+    const auto pumpingW = window.pumpingWorkJoules / seconds;
+    const auto grossW = indicatedW - pumpingW;
+    const auto wallW = window.wallHeatJoules / seconds;
+    const auto completeness = perFuel(heatReleaseW);
+    const auto shareBrake = perFuel(window.brakePowerW);
+    const auto shareFriction = perFuel(window.torqueIndicatedPowerW - window.brakePowerW);
+    const auto sharePumping = perFuel(-pumpingW);
+    const auto shareWall = perFuel(wallW);
+    // What the closed cycle left in its gas: released heat less gross work
+    // and wall heat. Leaves through the exhaust valve with the pumping work.
+    const auto shareExhaust = perFuel(heatReleaseW - grossW - wallW);
+    const auto shareUnburnt = 1.0 - completeness;
+    double compressionRatio = 0.0;
+    for (const auto& cylinder : config.cylinders) compressionRatio += cylinder.compressionRatio;
+    compressionRatio /= std::max<double>(1.0, static_cast<double>(config.cylinders.size()));
+    const auto powerKw = window.brakePowerW / 1'000.0;
+    output << std::quoted(config.name) << ',' << mode << ',' << targetRpm << ',' << sample.actualRpm
+           << ',' << window.throttle << ',' << sample.mapKpa << ',' << sample.lambda
+           << ',' << compressionRatio << ',' << powerKw
+           << ',' << (powerKw > 0.1 ? window.fuelGrams / seconds * 3'600.0 / powerKw
+                                    : std::numeric_limits<double>::quiet_NaN())
+           << ',' << fuelPowerW / 1'000.0 << ',' << completeness << ',' << window.flameEfficiency
+           << ',' << perFuel(grossW) << ','
+           << (heatReleaseW > 0.0 ? grossW / heatReleaseW : std::numeric_limits<double>::quiet_NaN())
+           << ',' << perFuel(indicatedW) << ',' << shareBrake
+           << ',' << fuelAirCycleCeiling(compressionRatio, sample.lambda)
+           << ',' << fuelAirCycleCeilingBurnt(compressionRatio, sample.lambda)
+           << ',' << shareBrake << ',' << shareFriction << ',' << sharePumping << ',' << shareWall
+           << ',' << perFuel(window.sealedWallHeatJoules / seconds) << ',' << shareExhaust
+           << ',' << shareUnburnt
+           << ',' << shareBrake + shareFriction + sharePumping + shareWall + shareExhaust + shareUnburnt
+           << ',' << perFuel(window.exhaustFuelMgPerSecond * 1.0e-6 * lhvJPerKg)
+           << ',' << window.diluentAtSpark << ',' << sample.advanceDegrees
+           << ',' << window.sparkToIgnitionDeg << ',' << window.sparkToBurn10Deg
+           << ',' << window.burn10To90Deg << ',' << window.sparkToBurn50Deg - sample.advanceDegrees
+           << '\n' << std::flush;
 }
 
 struct SweepSummary final {
@@ -528,8 +817,27 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
                          double couplingMicroseconds) {
     auto config = baseConfig;
     enginelab::normaliseEngineConfig(config);
+    applyAmbientOverride(config);
     auto calibrations = std::make_shared<enginelab::calibration::CalibrationStore>();
-    if (savedCalibration) (void)calibrations->publish(*savedCalibration);
+    if (fixedLambda) {
+        namespace calibration = enginelab::calibration;
+        auto draft = savedCalibration ? *savedCalibration : calibration::makeDefaultEcuCalibration(config);
+        const auto* found = draft.find(calibration::keys::targetAirFuelRatio);
+        if (found == nullptr) {
+            std::cerr << "--lambda: " << config.name << "'s ECU has no target AFR table\n";
+            std::exit(EXIT_FAILURE);
+        }
+        auto entry = *found;
+        const auto* table = std::get_if<calibration::CalibrationTable2D>(&entry);
+        std::vector<std::size_t> cells(table != nullptr ? table->values.size() : 1);
+        std::iota(cells.begin(), cells.end(), std::size_t { 0 });
+        // The table is in petrol AFR (lambda x 14.7) whatever the fuel.
+        (void)calibration::applyCellOperation(entry, cells,
+            calibration::CellOperation::set, *fixedLambda * 14.7);
+        draft.set(std::move(entry));
+        (void)calibrations->publish(draft);
+    } else if (savedCalibration) (void)calibrations->publish(*savedCalibration);
+    heldThrottle = 0.35;
     enginelab::SimpleEcuModel ecu(calibrations);
     enginelab::SimplifiedGasolinePhysics physics;
     enginelab::FourStrokeEventGenerator events;
@@ -539,6 +847,7 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
         !useWellMixedExhaustJunctions;
     simulatorOptions.partitionExhaustNetwork = partitionExhaustNetworkOverride;
     simulatorOptions.exhaustMaximumHeadAreaFraction = exhaustPortPlateauOverride;
+    simulatorOptions.intakeMaximumHeadAreaFraction = intakePortPlateauOverride;
     const auto resolution =
         enginelab::applyAccuracyProfile(accuracyProfile, config, simulatorOptions);
     if (massLedgerReport) simulatorOptions.exhaustMassLedger = true;
@@ -613,6 +922,18 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
         std::round(config.idleRpm * 1.5 / stepRpm) * stepRpm);
     auto first = true;
     SweepSummary summary;
+    const std::string mode = idleMode ? "idle"
+        : fixedThrottle ? "throttle"
+        : targetManifoldPressureKpa ? "map" : "wot";
+    if (idleMode) {
+        // One point: the engine left to its idle control, nothing on the shaft.
+        const auto sample = holdPoint(simulator, config, config.idleRpm,
+            settleSeconds + 3.0, sampleSeconds);
+        writeRow(std::cout, config, config.idleRpm, sample);
+        if (energyBalanceOutput.is_open())
+            writeEnergyRow(energyBalanceOutput, config, mode, config.idleRpm, sample, lastEnergyWindow);
+        return summary;
+    }
     for (double target = startRpm; target <= maxRpm + 1.0; target += stepRpm) {
         // Longer settle for the first point (cold ramp), shorter warm-started.
         // The sweep is warm-started, so every point inherits its predecessor's
@@ -624,6 +945,8 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
             first ? settleSeconds + 3.0 : settleSeconds, sampleSeconds);
         first = false;
         writeRow(std::cout, config, target, sample);
+        if (energyBalanceOutput.is_open())
+            writeEnergyRow(energyBalanceOutput, config, mode, target, sample, lastEnergyWindow);
         if (massLedgerReport) {
             const auto& after = simulator.state();
             const auto throughputKg =
@@ -691,6 +1014,7 @@ bool validateReferencePoints(const std::filesystem::path& catalogRoot,
 
         auto config = entry.config;
         enginelab::normaliseEngineConfig(config);
+        applyAmbientOverride(config);
         enginelab::SimpleEcuModel ecu;
         enginelab::SimplifiedGasolinePhysics physics;
         enginelab::FourStrokeEventGenerator events;
@@ -699,6 +1023,7 @@ bool validateReferencePoints(const std::filesystem::path& catalogRoot,
         simulatorOptions.evolveExhaustJunctionAxialMomentum =
             !useWellMixedExhaustJunctions;
         simulatorOptions.exhaustMaximumHeadAreaFraction = exhaustPortPlateauOverride;
+        simulatorOptions.intakeMaximumHeadAreaFraction = intakePortPlateauOverride;
         enginelab::EngineSimulator simulator(
             config, ecu, physics, events, exhaust, simulatorOptions);
         const double dt = frameSeconds;
@@ -878,6 +1203,30 @@ int main(int argc, char** argv) {
             pipeTemperatureReport = true;
         else if (argument == "--exhaust-port-plateau" && index + 1 < argc)
             exhaustPortPlateauOverride = std::stod(argv[++index]);
+        else if (argument == "--intake-port-plateau" && index + 1 < argc)
+            intakePortPlateauOverride = std::stod(argv[++index]);
+        else if (argument == "--ambient-kpa" && index + 1 < argc)
+            ambientPressureOverrideKpa = std::stod(argv[++index]);
+        else if (argument == "--ambient-c" && index + 1 < argc)
+            ambientTemperatureOverrideC = std::stod(argv[++index]);
+        else if (argument == "--energy-balance" && index + 1 < argc) {
+            energyBalanceOutput.open(argv[++index]);
+            if (!energyBalanceOutput) {
+                std::cerr << "--energy-balance: cannot write " << argv[index] << '\n';
+                return EXIT_FAILURE;
+            }
+            energyBalanceOutput << std::fixed << std::setprecision(4);
+            for (std::size_t column = 0; column < energyColumnNames.size(); ++column)
+                energyBalanceOutput << (column != 0U ? "," : "") << energyColumnNames[column];
+            energyBalanceOutput << '\n';
+        }
+        else if (argument == "--throttle" && index + 1 < argc)
+            fixedThrottle = std::clamp(std::stod(argv[++index]), 0.0, 1.0);
+        else if (argument == "--map-kpa" && index + 1 < argc)
+            targetManifoldPressureKpa = std::stod(argv[++index]);
+        else if (argument == "--idle") idleMode = true;
+        else if (argument == "--lambda" && index + 1 < argc)
+            fixedLambda = std::stod(argv[++index]);
         else {
             std::cerr << "usage: EngineLabDynoSweepHarness [--catalog-root dir]"
                          " [--filter name-fragment] [--saved-engine file.json [--saved-ecu]] [--step rpm]"
@@ -889,9 +1238,26 @@ int main(int argc, char** argv) {
                          " [--taper-refine k] [--min-duct-cells n] [--intake-cell-mm mm]"
                          " [--crank-degrees deg] [--coupling-us us] [--frame-hz hz]"
                          " [--exhaust-whole] [--pipe-temperature] [--scavenging]"
-                         " [--exhaust-port-plateau fraction]\n";
+                         " [--exhaust-port-plateau fraction] [--intake-port-plateau fraction]"
+                         " [--ambient-kpa kPa] [--ambient-c C] [--energy-balance file.csv]"
+                         " [--throttle 0-1 | --map-kpa kpa | --idle] [--lambda l]\n";
             return EXIT_FAILURE;
         }
+    }
+    if (static_cast<int>(fixedThrottle.has_value()) + static_cast<int>(targetManifoldPressureKpa.has_value())
+            + static_cast<int>(idleMode) > 1) {
+        std::cerr << "--throttle, --map-kpa and --idle are one mode each: pick one\n";
+        return EXIT_FAILURE;
+    }
+    if ((targetManifoldPressureKpa && !(*targetManifoldPressureKpa > 0.0))
+            || (fixedLambda && !(*fixedLambda >= 0.5 && *fixedLambda <= 2.0))) {
+        std::cerr << "--map-kpa must be positive; --lambda between 0.5 and 2.0\n";
+        return EXIT_FAILURE;
+    }
+    if (!referenceFile.empty() && (fixedThrottle || targetManifoldPressureKpa || idleMode
+            || fixedLambda || energyBalanceOutput.is_open())) {
+        std::cerr << "--energy-balance and the part-load modes are sweep options\n";
+        return EXIT_FAILURE;
     }
     if (!(settleSeconds > 0.0) || !(sampleSeconds > 0.0)) {
         std::cerr << "--settle and --sample must both be positive\n";
@@ -930,6 +1296,8 @@ int main(int argc, char** argv) {
             std::cerr << "saved engine: " << saved.error << '\n';
             return EXIT_FAILURE;
         }
+        if (!saved.unknownKeys.empty())
+            std::cerr << "saved engine: " << enginelab::unreadKeysLine(savedEngineFile, saved) << '\n';
         if (useSavedEcu) {
             if (!saved.engine->calibration) {
                 std::cerr << "--saved-ecu: " << savedEngineFile.string() << " carries no ECU calibration\n";

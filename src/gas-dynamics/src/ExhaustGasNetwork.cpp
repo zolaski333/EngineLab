@@ -13,6 +13,56 @@
 #endif
 
 namespace enginelab::gasdynamics {
+
+double turbineNozzleRotorFlowRatio(double pressureRatio, double gamma) noexcept {
+    const auto g = std::clamp(std::isfinite(gamma) ? gamma : 1.4, 1.01, 2.0);
+    const auto critical = std::pow(2.0 / (g + 1.0), g / (g - 1.0));
+    if (!std::isfinite(pressureRatio) || pressureRatio <= critical * critical) return 1.0;
+    if (pressureRatio >= 1.0) return 1.0 / std::sqrt(1.0 + critical * critical);
+    // One nozzle's flow per unit area and inlet stagnation state, to a
+    // constant factor: sqrt(t (t - s)) with t = s^(1/gamma), held at its
+    // critical value below r*.
+    const auto flow = [g, critical](double ratio) noexcept {
+        const auto held = std::max(ratio, critical);
+        const auto t = std::pow(held, 1.0 / g);
+        return std::sqrt(std::max(0.0, t * (t - held)));
+    };
+    const auto r = pressureRatio;
+    // x: the pressure between nozzle and rotor over the inlet's stagnation
+    // pressure. The gas reaches the rotor without its jet, so the rotor
+    // (1 / r* the nozzle's area) passes x / r* times one nozzle's flow over
+    // r / x. The nozzle's flow falls with x and the rotor's rises: one root,
+    // bracketed by r* (where the rotor alone is short of the nozzle's choked
+    // flow, as r > r*^2) and 1 (no drop across the rotor).
+    const auto residual = [&](double x) noexcept { return flow(x) - x / critical * flow(r / x); };
+    auto low = critical;
+    auto high = 1.0;
+    auto lowValue = residual(low);
+    auto highValue = residual(high);
+    auto x = 0.5 * (low + high);
+    // Illinois regula falsi: superlinear, and the bracket always shrinks.
+    auto keptSide = 0;
+    for (int iteration = 0; iteration < 60; ++iteration) {
+        x = (low * highValue - high * lowValue) / (highValue - lowValue);
+        if (!(x > low && x < high)) x = 0.5 * (low + high);
+        const auto value = residual(x);
+        if (value == 0.0 || high - low < 1.0e-13) break;
+        if (value > 0.0) {
+            low = x;
+            lowValue = value;
+            if (keptSide == 1) highValue *= 0.5;
+            keptSide = 1;
+        } else {
+            high = x;
+            highValue = value;
+            if (keptSide == -1) lowValue *= 0.5;
+            keptSide = -1;
+        }
+        if (std::abs(value) < 1.0e-14) break;
+    }
+    return std::clamp(flow(x) / flow(r), 0.0, 1.0);
+}
+
 namespace {
 
 #if defined(_MSC_VER) && defined(_M_X64)
@@ -1063,6 +1113,15 @@ bool ExhaustGasNetwork::configure(const ExhaustNetworkLayout& layout,
         ductReactionStates_.emplace_back(duct.cells_.size());
     junctionReactionStates_.assign(junctionStates_.size(), {});
     unburnedPockets_.fill(UnburnedPocket {});
+    unburnedPocketCounters_ = UnburnedPocketCounters {};
+    junctionOutgoingDuctCounts_.assign(junctionStates_.size(), 0U);
+    for (const auto& face : layout_.interfaces())
+        if (face.upstream.type == ExhaustEndpointType::junction
+            && face.downstream.type == ExhaustEndpointType::ductInlet
+            && face.upstream.elementIndex < junctionOutgoingDuctCounts_.size())
+            ++junctionOutgoingDuctCounts_[face.upstream.elementIndex];
+    for (const auto count : junctionOutgoingDuctCounts_)
+        if (count > 1U) ++unburnedPocketCounters_.splittingJunctions;
     configured_ = true;
     return true;
 }
@@ -1244,6 +1303,7 @@ bool ExhaustGasNetwork::adoptStateFrom(const ExhaustGasNetwork& previous) noexce
               previous.junctionReactionStates_.end(), junctionReactionStates_.begin());
     // Same ducts, another mesh: a pocket's position is in metres.
     unburnedPockets_ = previous.unburnedPockets_;
+    unburnedPocketCounters_ = previous.unburnedPocketCounters_;
     std::copy(previous.cylinderReservoirStates_.begin(),
               previous.cylinderReservoirStates_.end(), cylinderReservoirStates_.begin());
     std::copy(previous.cylinderReservoirPrimitives_.begin(),
@@ -1300,14 +1360,15 @@ bool ExhaustGasNetwork::setExhaustValveOpening(double openFraction) noexcept {
 
 bool ExhaustGasNetwork::setRestrictionTurbine(std::size_t interfaceIndex,
                                               double wheelShare,
-                                              double efficiency) noexcept {
+                                              double efficiency,
+                                              bool nozzleAndRotor) noexcept {
     if (interfaceIndex >= layout_.interfaces().size()
         || interfaceIndex >= interfaceTurbines_.size()
         || !layout_.interfaces()[interfaceIndex].restriction
         || !std::isfinite(wheelShare) || !std::isfinite(efficiency))
         return false;
     interfaceTurbines_[interfaceIndex] = {
-        std::clamp(wheelShare, 0.0, 1.0), std::clamp(efficiency, 0.0, 1.0) };
+        std::clamp(wheelShare, 0.0, 1.0), std::clamp(efficiency, 0.0, 1.0), nozzleAndRotor };
     return true;
 }
 
@@ -1760,11 +1821,19 @@ void ExhaustGasNetwork::carryPocket(UnburnedPocket& pocket,
     // A junction is well mixed: a pocket leaves it by its first outgoing duct
     // on the next call.
     if (pocket.inJunction) {
+        const auto splitting = pocket.elementIndex
+                < junctionOutgoingDuctCounts_.size()
+            && junctionOutgoingDuctCounts_[pocket.elementIndex] > 1U;
+        std::size_t rank = 0;
         for (const auto& face : interfaces) {
             if (!matches(face.upstream, ExhaustEndpointType::junction,
                     pocket.elementIndex)
                 || face.downstream.type != ExhaustEndpointType::ductInlet)
                 continue;
+            if (splitting) {
+                auto& exits = unburnedPocketCounters_.splitJunctionExitsByBranch;
+                ++exits[std::min(rank, exits.size() - 1)];
+            }
             pocket.inJunction = false;
             pocket.elementIndex = face.downstream.elementIndex;
             pocket.positionM = 0.0;
@@ -1835,24 +1904,49 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     if (!configured_ || !(reaction.pocketMixingTimeSeconds > 0.0)
         || !(fuelKg > 0.0) || !(oxygenKg > 0.0) || !(temperatureK > 0.0)
         || !finite(fuelKg) || !finite(oxygenKg) || !finite(temperatureK)
-        || !(reaction.fuelMolarMassKg > 0.0))
+        || !(reaction.fuelMolarMassKg > 0.0)) {
+        // Fuel without oxygen is a pocket too rich to burn, not a bad input.
+        const auto oxygenFree = configured_
+            && reaction.pocketMixingTimeSeconds > 0.0 && fuelKg > 0.0
+            && finite(fuelKg) && oxygenKg == 0.0;
+        if (oxygenFree) {
+            ++unburnedPocketCounters_.rejectedEquivalenceRatio;
+            ++unburnedPocketCounters_.rejectedRich;
+            ++unburnedPocketCounters_.rejectedOxygenFree;
+        } else {
+            ++unburnedPocketCounters_.rejectedInvalid;
+        }
         return false;
+    }
     const auto oxygenMassPerFuelMass =
         reaction.oxygenMolesPerFuelMole * 0.032 / reaction.fuelMolarMassKg;
     const auto equivalenceRatio = fuelKg * oxygenMassPerFuelMass / oxygenKg;
     if (equivalenceRatio < reaction.minimumEquivalenceRatio
-        || equivalenceRatio > richEquivalenceLimit(reaction, temperatureK))
+        || equivalenceRatio > richEquivalenceLimit(reaction, temperatureK)) {
+        ++unburnedPocketCounters_.rejectedEquivalenceRatio;
+        if (!(equivalenceRatio < reaction.minimumEquivalenceRatio)) {
+            ++unburnedPocketCounters_.rejectedRich;
+            unburnedPocketCounters_.rejectedRichEquivalenceRatioSum +=
+                equivalenceRatio;
+        }
         return false;
+    }
     const auto ports = layout_.cylinderPorts();
     const auto port = std::find_if(ports.begin(), ports.end(),
         [cylinderId](const CompiledCylinderPort& candidate) {
             return candidate.cylinderId == cylinderId;
         });
-    if (port == ports.end()) return false;
+    if (port == ports.end()) {
+        ++unburnedPocketCounters_.rejectedNoPort;
+        return false;
+    }
     const auto slot = std::find_if(unburnedPockets_.begin(),
         unburnedPockets_.end(),
         [](const UnburnedPocket& pocket) { return !pocket.active; });
-    if (slot == unburnedPockets_.end()) return false;
+    if (slot == unburnedPockets_.end()) {
+        ++unburnedPocketCounters_.rejectedSlotsFull;
+        return false;
+    }
     const auto& endpoint = port->networkEndpoint;
     UnburnedPocket pocket;
     pocket.active = true;
@@ -1865,6 +1959,7 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     pocket.oxygenKg = oxygenKg;
     pocket.temperatureK = temperatureK;
     *slot = pocket;
+    ++unburnedPocketCounters_.emitted;
     return true;
 }
 
@@ -1881,6 +1976,11 @@ void ExhaustGasNetwork::igniteUnburnedPockets(std::uint32_t cylinderId) noexcept
         if (pocket.active && pocket.inJunction == inJunction
             && pocket.elementIndex == endpoint.elementIndex)
             pocket.burning = true;
+}
+
+UnburnedPocketCounters ExhaustGasNetwork::unburnedPocketCounters()
+    const noexcept {
+    return unburnedPocketCounters_;
 }
 
 std::size_t ExhaustGasNetwork::activeUnburnedPocketCount() const noexcept {
@@ -2629,9 +2729,28 @@ bool ExhaustGasNetwork::evaluateStage(
         const auto& supplyCell = forward ? upstreamCell : downstreamCell;
         supplyFlux.momentumFluxPa = supplyCell.pressurePa + massFlux * supplyCell.velocityMps;
         const auto& turbine = interfaceTurbines_[index];
+        auto wheelShare = turbine.wheelShare;
+        if (turbine.nozzleAndRotor && wheelShare > 0.0 && massFlux != 0.0) {
+            // The wheel's share of the opening passes a radial turbine's
+            // flow at this pressure ratio, the wastegate's an orifice's: the
+            // face is the smaller opening that passes both, the same jet
+            // per kilogram (from the same stagnation state).
+            const auto& receivingCell = forward ? downstreamCell : upstreamCell;
+            const auto towardFaceMps = forward ? upstreamCell.velocityMps : -downstreamCell.velocityMps;
+            const auto gamma = std::clamp(supplyCell.heatCapacityRatio, 1.01, 2.0);
+            const auto mach = supplyCell.speedOfSoundMps > 0.0
+                ? std::max(0.0, towardFaceMps) / supplyCell.speedOfSoundMps : 0.0;
+            const auto stagnationPa = supplyCell.pressurePa
+                * std::pow(1.0 + 0.5 * (gamma - 1.0) * mach * mach, gamma / (gamma - 1.0));
+            const auto wheelArea = wheelShare
+                * turbineNozzleRotorFlowRatio(receivingCell.pressurePa / stagnationPa, gamma);
+            const auto scale = wheelArea + (1.0 - wheelShare);
+            openingAreaM2 *= scale;
+            wheelShare = scale > 0.0 ? wheelArea / scale : 0.0;
+        }
         auto workFlux = 0.0;
-        if (massFlux > 0.0 && turbine.wheelShare > 0.0 && turbine.efficiency > 0.0) {
-            workFlux = massFlux * turbine.wheelShare * turbine.efficiency
+        if (massFlux > 0.0 && wheelShare > 0.0 && turbine.efficiency > 0.0) {
+            workFlux = massFlux * wheelShare * turbine.efficiency
                 * isentropicExpansionWorkJPerKg(upstreamCell,
                     upstreamCell.velocityMps, downstreamCell.pressurePa);
             downstreamFlux.totalEnergyFluxWPerM2 -= workFlux;

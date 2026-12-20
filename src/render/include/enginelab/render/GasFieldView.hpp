@@ -13,6 +13,11 @@ namespace enginelab::render {
     GasFieldSnapshot element that carries its gas, or -1 when the solver has
     none (an airbox, a throttle body, an acoustic side branch). */
 [[nodiscard]] std::vector<int> bindGasField(const EngineModel3D&, const GasFieldSnapshot&);
+/** For each outlet flame of the model (outletFlameDucts() order), the index
+    of its outlet in the snapshot's `outlets`, -1 where none is known: an
+    authored outlet by its path and component id, a geometry-only path by
+    its one outlet. */
+[[nodiscard]] std::vector<int> bindOutletFlames(const EngineModel3D&, const GasFieldSnapshot&);
 
 /** The prototype's wave colours, linear RGB: violet below the mean, grey at
     the mean, orange then pale yellow above. `normalised` is the departure
@@ -63,6 +68,9 @@ public:
     }
     /** Strength of the flash at the outlets, 0..1. */
     [[nodiscard]] float afterfire() const noexcept { return afterfire_; }
+    /** Each outlet flame's own strength, 0..1, for ScenePoseInput; -1 where
+        the flame has no outlet of its own and takes afterfire(). */
+    [[nodiscard]] const std::array<float, 16>& outletAfterfire() const noexcept { return outletAfterfire_; }
     [[nodiscard]] bool valid() const noexcept { return !parts_.empty(); }
 
 private:
@@ -82,6 +90,10 @@ private:
     float scalePa_ {};
     float strengthScalePa_ {};
     float afterfire_ {};
+    std::size_t boundOutlets_ {};
+    std::vector<int> outletBinding_;
+    std::array<float, 16> outletAfterfire_ { -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F,
+                                             -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F };
 };
 
 } // namespace enginelab::render

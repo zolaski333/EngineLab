@@ -57,9 +57,12 @@ name "Track variant"
 set engine.redline_rpm = 8200 rpm
 ```
 
-`base` accepts a v1 or v2 engine JSON or YAML. A v1 base is migrated in memory
-and the compiled result uses the current v2 schema. The path is relative to the
-file that holds the instruction.
+`base` accepts an engine JSON or YAML of any schema this build reads (1 to
+10); an older one is migrated in memory and the compiled result uses the
+current schema. A base holding keys this build does not read (a newer
+EngineLab's settings, or a typo) still compiles, with warning `ES310` naming
+them; a base of a newer schema fails with `ES308`, naming the version that
+wrote it. The path is relative to the file that holds the instruction.
 
 `include` reads another script in the same variable and configuration context:
 
@@ -112,7 +115,8 @@ families currently supported cover:
 - rev limiter and spark curve;
 - injection mode, window, rail, flow, film and cooling;
 - physical cycle-to-cycle combustion variability and physical afterfire;
-- solver frequency, sub-steps and resolution;
+- solver frequency, sub-steps and resolution, and the opt-in fine outlet
+  mesh (`solver.exhaust_outlet_refinement_mm`, a length; 0 is off);
 - forced-induction enable and main parameters;
 - per-cylinder geometry, masses, friction, journal, bank and attenuation.
 
@@ -163,6 +167,17 @@ with the valve shut; 0, none), `two_stroke.power_valve_opening_start_rpm` and
 whether the engine breathes through it or through a crankcase reed
 (`intake: crankcase_reed | cylinder_port`, `intake_port_reed`) is set in a
 JSON or YAML engine file or in the designer.
+Over a base engine whose ports are windows (`exhaust_windows`,
+`transfer_windows`), a port timing moves the group's windows together, each
+keeping its offset from the earliest, and a width scales them in proportion,
+as the app's port editor does; no scalar width is written beside them.
+`two_stroke.exhaust_port_corner_radius_mm` and
+`two_stroke.transfer_port_corner_radius_mm` round every window of the group,
+top and bottom corners; a plain port becomes one window of the group's
+final angle and width first (applied after the whole script, so a later
+bore, timing or width is taken), and 0 leaves a plain port as it is. Windows
+of their own (several per group, a boost port, a discharge map, a duct) are
+set in a JSON or YAML engine file.
 The final validation applies the two-stroke rules (petrol, one cylinder per
 intake path).
 

@@ -51,6 +51,72 @@ inline void synchronisePortWindowTimings(TwoStrokeConfig& ports) noexcept {
     ports.transferPortOpenDegrees = earliest(ports.transferWindows, ports.transferPortOpenDegrees);
 }
 
+/** Moves a port group to open `openDegrees` after top dead centre. Its
+ *  windows, if it has any, move together, each keeping its offset from the
+ *  earliest, and the group's angle is then that earliest window's, as
+ *  validation asks (a scalar angle alone would leave the windows where they
+ *  were, and the engine refused). A power valve is not moved. */
+inline void movePortGroup(std::vector<TwoStrokePortWindow>& windows, double& groupOpenDegrees,
+                          double openDegrees) noexcept {
+    if (windows.empty()) {
+        groupOpenDegrees = openDegrees;
+        return;
+    }
+    auto earliest = windows.front().openDegrees;
+    for (const auto& window : windows) earliest = std::min(earliest, window.openDegrees);
+    const auto shift = openDegrees - earliest;
+    for (auto& window : windows)
+        window.openDegrees = window.openDegrees == earliest ? openDegrees : window.openDegrees + shift;
+    groupOpenDegrees = windows.front().openDegrees;
+    for (const auto& window : windows) groupOpenDegrees = std::min(groupOpenDegrees, window.openDegrees);
+}
+
+/** Gives a port group the total width `widthMm`: its windows, if it has any,
+ *  scaled together (their own width must stay 0), else its own width. */
+inline void resizePortGroup(std::vector<TwoStrokePortWindow>& windows, double& groupWidthMm,
+                            double widthMm) noexcept {
+    if (windows.empty()) {
+        groupWidthMm = widthMm;
+        return;
+    }
+    const auto now = portWindowsWidthMm(windows);
+    if (!(now > 0.0)) return;
+    for (auto& window : windows) window.widthMm *= widthMm / now;
+}
+
+/** Rounds a port group's corners, top and bottom, to `radiusMm`. A group
+ *  without windows becomes one window of its angle and of `groupWidthNowMm`
+ *  (its width, derived or authored) first, under the power valve if
+ *  `powerValve`: at radius 0 that window is the rectangle bit for bit
+ *  (journal 2026-11-25), so a group is converted only for a radius above
+ *  0. Every window takes the same radius. */
+inline void setPortGroupCornerRadius(std::vector<TwoStrokePortWindow>& windows, double& groupWidthMm,
+                                     double groupOpenDegrees, double groupWidthNowMm, bool powerValve,
+                                     double radiusMm) {
+    if (windows.empty()) {
+        if (radiusMm == 0.0) return;
+        TwoStrokePortWindow made;
+        made.openDegrees = groupOpenDegrees;
+        made.widthMm = groupWidthNowMm;
+        made.powerValve = powerValve;
+        windows.push_back(made);
+        groupWidthMm = 0.0;
+    }
+    for (auto& window : windows) {
+        window.topCornerRadiusMm = radiusMm;
+        window.bottomCornerRadiusMm = radiusMm;
+    }
+}
+
+/** A port group's corner radius as one number: its windows' largest, top or
+ *  bottom; 0 without windows. */
+[[nodiscard]] inline double portGroupCornerRadiusMm(const std::vector<TwoStrokePortWindow>& windows) noexcept {
+    auto radius = 0.0;
+    for (const auto& window : windows)
+        radius = std::max({ radius, window.topCornerRadiusMm, window.bottomCornerRadiusMm });
+    return radius;
+}
+
 [[nodiscard]] inline bool hasPowerValve(const TwoStrokeConfig& ports) noexcept {
     return ports.powerValveClosedExhaustPortOpenDegrees > ports.exhaustPortOpenDegrees
         && ports.powerValveFullyOpenRpm > ports.powerValveOpeningStartRpm;
@@ -217,6 +283,27 @@ struct PortFlowCondition final {
         sum += portWindowEffectiveAreaMm2(cylinder, window,
             window.powerValve ? std::max(window.openDegrees, exhaustOpenDegrees) : window.openDegrees,
             ports.portDischargeCoefficient, phaseDegrees, flow);
+    return sum;
+}
+
+/** The exhaust ports' geometric area fully open, mm^2: every window uncovered
+ *  down to bottom dead centre, a power valve open, no discharge coefficient.
+ *  The hole a pipe is clamped to: the 3-D view draws the port at the round
+ *  hole of this area, and the port editor shows it beside the primary. */
+[[nodiscard]] inline double exhaustPortsGeometricAreaMm2(const TwoStrokeConfig& ports,
+                                                         const CylinderConfig& cylinder) noexcept {
+    const auto heightBelow = [&cylinder](double openDegrees) {
+        return std::max(0.0, cylinder.strokeMm
+            - pistonTravelMm(cylinder.strokeMm, cylinder.connectingRodMm, openDegrees));
+    };
+    if (ports.exhaustWindows.empty())
+        return exhaustPortWidthMm(ports, cylinder) * heightBelow(exhaustPortOpenDegreesAt(ports, 1.0));
+    auto sum = 0.0;
+    for (const auto& window : ports.exhaustWindows) {
+        const auto height = heightBelow(window.openDegrees);
+        sum += roundedWindowAreaMm2(window.widthMm, height, window.topCornerRadiusMm, window.bottomCornerRadiusMm,
+            height);
+    }
     return sum;
 }
 

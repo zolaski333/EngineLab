@@ -847,6 +847,23 @@ DesignedEngine withIntakeStyle(const EngineConfig& config, IntakeStyle style) {
     return designed;
 }
 
+namespace {
+
+/** An individual throttle's bore: the runner's own at the plate, so that wide
+ *  open the plate is the runner (the simulator caps a plate at its runner's
+ *  face). Sharing the single body's area out between the runners gave a
+ *  K20A 31.9 mm plates in 40.4 mm runners, a WOT restriction and a step on
+ *  screen (owner 2026-11-27). */
+[[nodiscard]] double individualThrottleBoreMm(const IntakeConfig& intake) noexcept {
+    const auto valveEnd = intake.runnerDiameterMm;
+    const auto mouth = intake.runnerPlenumDiameterMm > 0.0 ? intake.runnerPlenumDiameterMm : valveEnd;
+    const auto share = intake.throttleDistanceFromValveMm > 0.0 && intake.runnerLengthMm > 0.0
+        ? std::clamp(intake.throttleDistanceFromValveMm / intake.runnerLengthMm, 0.0, 1.0) : 0.55;
+    return valveEnd + (mouth - valveEnd) * share;
+}
+
+} // namespace
+
 ThrottleLayout throttleLayoutOf(const EngineConfig& config) noexcept {
     const auto& intake = config.intakePaths.empty() ? config.intake : config.intakePaths.front().geometry;
     if (intake.individualThrottles) return ThrottleLayout::individual;
@@ -880,13 +897,16 @@ DesignedEngine withThrottleLayout(const EngineConfig& config, ThrottleLayout lay
             config.forcedInduction.enabled ? std::max(1.0, config.forcedInduction.pressureRatio) : 1.0,
             cycleDegreesOf(config.cycle),
             diesel || !(stoichiometric > 0.0) ? 1.0 : stoichiometric / 14.7 };
-        // The plates' total area is kept: the engine breathes as it did at
-        // full throttle, through one bore or one a runner.
+        // Bodies ahead of the plenum keep the plates' total area: the engine
+        // breathes as it did at full throttle, through one bore or several.
+        // A plate in a runner takes the runner's bore at the plate.
         const auto refit = [&](IntakeConfig& intake, std::size_t cylinders, Derivation& settle) {
             const auto bores = individual || layout == ThrottleLayout::plenumBodies
                 ? static_cast<std::uint32_t>(std::max<std::size_t>(1, cylinders)) : 1U;
             const auto before = static_cast<double>(std::max(1U, intake.throttleCount));
-            intake.throttleDiameterMm *= std::sqrt(before / static_cast<double>(bores));
+            intake.throttleDiameterMm = individual && intake.runnerDiameterMm > 0.0
+                ? individualThrottleBoreMm(intake)
+                : intake.throttleDiameterMm * std::sqrt(before / static_cast<double>(bores));
             intake.throttleCount = bores;
             intake.individualThrottles = individual;
             if (intake.carburettor.enabled) {
@@ -1103,9 +1123,14 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
                 throw std::invalid_argument("A rotor's generating radius is more than 4 times its eccentricity, "
                                             "or the apexes cut the housing (Mazda's are near 7)");
         }
+        // With both given, the row shows theirs: it read the use's 1.00 beside
+        // a given 84 x 72 mm (screen tour 2026-12-11). Nothing below reads it
+        // then, so the engine is the same.
+        const auto sizeGiven = spec.boreMm > 0.0 && spec.strokeMm > 0.0;
         const auto ratio = rotary ? 1.0 : derive("bore_stroke_ratio", "Bore / stroke", "",
-            diesel ? 0.85 : twoStroke ? 1.18 : profile.boreStrokeRatio,
-            "the use's (cars ~1.0, sport bikes 1.4, cruisers 0.9, diesels 0.85)");
+            sizeGiven ? spec.boreMm / spec.strokeMm : diesel ? 0.85 : twoStroke ? 1.18 : profile.boreStrokeRatio,
+            sizeGiven ? "the bore and stroke given"
+                      : "the use's (cars ~1.0, sport bikes 1.4, cruisers 0.9, diesels 0.85)");
         auto boreFromVolume = 0.0;
         if (spec.displacementLitres > 0.0)
             boreFromVolume = std::cbrt(spec.displacementLitres / countD * 1.0e6 * 4.0 * ratio / std::numbers::pi);
@@ -1515,10 +1540,13 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
         const auto smallShare = std::min(1.0, litres / 0.05);
         const auto throttleFloor = minimumThrottleDiameterMm * std::sqrt(smallShare);
         const auto plenumFloor = minimumPlenumVolumeLitres * smallShare;
-        intake.throttleDiameterMm = derive("throttle_diameter_mm", "Throttle diameter", "mm",
-            std::max(throttleFloor, throttleDiameter), throttleDiameter < throttleFloor
-                ? throttleRule + " gives " + format(throttleDiameter) + ", raised to the simulator's floor"
-                : throttleRule);
+        intake.throttleDiameterMm = intake.individualThrottles
+            ? derive("throttle_diameter_mm", "Throttle diameter", "mm", individualThrottleBoreMm(intake),
+                  "the runner's bore at the plate: wide open the plate is the runner")
+            : derive("throttle_diameter_mm", "Throttle diameter", "mm",
+                  std::max(throttleFloor, throttleDiameter), throttleDiameter < throttleFloor
+                      ? throttleRule + " gives " + format(throttleDiameter) + ", raised to the simulator's floor"
+                      : throttleRule);
         const auto plenum = (spec.use == EngineUse::aircraft ? 0.7 : twoStroke ? 1.44 : 1.3) * litres;
         intake.plenumVolumeLitres = derive("plenum_volume_l", "Plenum", "L",
             std::max(plenumFloor, plenum), plenum < plenumFloor
@@ -1674,10 +1702,9 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
                     0.35 * exhaust.midpipeLengthMm, "a third of the mid pipe, then two pipes of 0.85 x its bore, "
                     "joined a third of the way along them");
             } else if (system == ExhaustSystem::dualHPipe || system == ExhaustSystem::dualXPipe) {
-                if (spec.induction == Induction::turbocharged)
-                    throw std::invalid_argument("An H- or an X-pipe would join the banks ahead of the turbines, "
-                                                "which the simulator places on each collector: choose single or "
-                                                "dual on a turbocharged engine");
+                // Turbocharged, a turbine sits on each bank's collector and
+                // the H or X after them, in the downpipes (Watson and Janota
+                // 8.6: a turbine a bank keeps each bank's pulses apart).
                 plan.crossoverPositionMm = derive("exhaust_crossover_position_mm",
                     system == ExhaustSystem::dualHPipe ? "Balance pipe from the collectors" : "X from the collectors",
                     "mm", 0.35 * exhaust.midpipeLengthMm,
@@ -2043,6 +2070,12 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
             turbo.shaftInertiaKgM2 = 4.75e-13 * std::pow(turbo.compressorInducerDiameterMm, 5.0);
             turbo.designShaftSpeedRpm = turbochargerDesignShaftSpeedRpm(boost, turbo.compressorInducerDiameterMm);
             config = withTurbochargerCount(std::move(config), spec.turbochargerCount);
+            if (spec.sequentialTurbochargers && spec.turbochargerCount == 2U) {
+                // A designer's first guess, not a maker's figure: the second
+                // turbo comes in at half the redline.
+                config.forcedInduction.sequential = true;
+                config.forcedInduction.sequentialSwitchRpm = std::round(0.5 * config.redlineRpm / 50.0) * 50.0;
+            }
         } else if (spec.induction == Induction::supercharged
                    || spec.induction == Induction::centrifugalSupercharged) {
             auto& charger = config.forcedInduction;

@@ -59,6 +59,17 @@ trims what is left. The engine designer measures it for every spark-ignition
 design when it is built; `EngineLabKnockLimitCalibration --filter <engine>
 [--verify]` measures a catalogue engine and prints the curve.
 
+Nothing moves the spark with the mixture: a cell leaned out keeps its
+advance, and a lean flame needs more of it (best torque moves 5-15 deg
+earlier from lambda 1.0 to 1.4 here; Quader, SAE 760760, figs. 15-16). The
+knock-limit curve was measured at the map's own AFR and at the boost the
+design had then, and above that pressure it holds the whole map. A boosted
+engine run lean on such a map burns late: a saved 2.0 turbo at lambda 1.4
+and 3.5 bar, 10 deg BTDC, read 215-312 g/kWh, and 196-215 at 2,000-6,000
+rpm with the spark it could take (journal 2026-12-05). The curve is measured
+only when the designer builds the engine, so a boost or an AFR changed
+afterwards is not in it; the lean cells need their advance raised by hand.
+
 Launch control (`limits.launch_rpm`, off by default) moves the limiter's cut
 down to that speed while the vehicle stands in gear (under 5 km/h) with the
 throttle past half, so a launch takes up the clutch from there; it lets go
@@ -110,7 +121,7 @@ back this frame: the rev limiter, knock retard (at least 0.5°), coolant
 protection (above 108 °C), a diesel's smoke or quantity ceiling, an open
 wastegate (boost held at its target), a saturated injector (open for at
 least 99 % of its window), launch control, the overboost cut, and a
-turbocharger past its top speed line (or burst). It is telemetry: nothing
+turbocharger past its top speed line. It is telemetry: nothing
 reads it back.
 
 Two things follow the active rev limit rather than the authored one. The
@@ -228,10 +239,53 @@ a probe at the turbine inlet (0.5 s), where the cut charges burn; the
 cylinders' mean read 420-570 C and never let go. 1,050 C is Garrett's
 G-Series rating (stainless housing, Mar-M wheel); the 2JZ reads ~1,020 C
 after a full-boost pull, and with 0-50 % kept reaches 1,050 C within ~1 s of
-a lift, so it lets go and comes back about every 0.5 s. When rally anti-lag
+a lift, so it lets go and comes back about every 0.5 s. The probe is the
+limit's, not a shortcut: the gas in that cell
+(`EngineState::turbineInletGasTemperatureC`) swings 230-1,700 C pulse to
+pulse, and the probe's mean over a lift is within 2-4 % of it. The turbine's
+work is taken from the same cells (the gas network's turbine faces), never
+from a lumped temperature. The Equipment window's status line, the
+readouts' *Exhaust gas* second line on a turbocharged engine ("turbine"),
+the turbo's inspector and the drive log (`turbine_inlet_c`) show the probe;
+*Exhaust gas* itself is the cylinders' mean, ~500 C under anti-lag. When rally anti-lag
 lets go with the pedal shut, the overrun fuel cut starts at once: the plate
 it held closes over ~0.3 s, and the boosted manifold fired normal charges
 (2JZ: +530-850 rpm on a lift).
+
+### Pops and bangs limits
+
+The overrun's "pops and bangs" map is the late-spark strategy the Audio
+workshop switches on (`docs/physical-afterfire.md`): on a shut throttle above
+`exhaust_afterfire.overrun_minimum_rpm` it keeps the fuel the clean fuel cut
+would remove, fires at `overrun_spark_advance_deg` and cuts the spark of
+`overrun_spark_cut_fraction` of the firings, fuel kept. Those settings, the
+map itself, live in the engine's `exhaust_afterfire` section and the Audio
+workshop's physics group. A petrol four-stroke's or rotary's ECU tables add
+four limits on it, all 0 (off), shown as one page, *Pops and bangs
+settings (afterfire.*)*:
+
+- `afterfire.max_time_s` (s, 0-60): how long the map runs on one lift,
+  counted from its first overrun firing; past it the overrun is a clean
+  fuel cut until the throttle opens past `overrun_maximum_throttle` again;
+- `afterfire.decay_s` (s, 0-60): past that time, the share of overrun
+  firings that keep their fuel falls linearly from all to none over this
+  time, through the same injection cut a dual clutch's upshift uses
+  (`EcuCommand::cylinderCutFraction`, spread over the firings in order);
+  alone, it starts at the map's first firing;
+- `afterfire.max_rpm` (rpm, 0-25,000): above it the map gives way to the
+  clean fuel cut, and takes over below it (its time starts then);
+- `afterfire.min_coolant_c` (C, 0-130): under this coolant temperature the
+  map gives way to the clean fuel cut.
+
+Each is an envelope on the ECU's fuel and spark decisions, not on the
+exhaust: what the map sends still burns, or not, by the exhaust's chemistry,
+and the lift's own last charges react once the fuel cut latches whatever the
+map does (Lab Twin: 0.87 kJ in the first 0.5 s). Each one holding the map off
+is a bit of `EngineState::exhaustAfterfireBlockers` (`aboveMaximumRpm`,
+`coolantTooCold`, `timeUp`). Zero or absent (tables saved before them) is the
+map as before, command for command (`EngineLab.AfterfireStrategy`); a
+two-stroke (it keeps its fuel on the overrun) and a diesel have no such
+page. The ECU reads them only while the late-spark strategy is on.
 
 ### Idle and fuel-cut strategies (not tunable)
 
@@ -255,9 +309,13 @@ it held closes over ~0.3 s, and the boosted manifold fired normal charges
   resume's transient mixture would otherwise be learnt as a steady error and
   lean the idle out.
 
-The framework defines reserved keys for future volumetric-efficiency, VVT/VVL,
-boost or wastegate maps. They are not instantiated in the default calibration
-and are not consumed by the current ECU.
+The ECU reads only the keys in `EcuCalibrationKeys.hpp`. A saved calibration
+entry under any other key still loads, checked only for its metadata, axes and
+dimensions; the ECU window still lists it as a page, but the ECU never reads
+it. The three reserved keys the framework once
+declared (`fuel.volumetric_efficiency`, `valvetrain.vvt_deg`,
+`valvetrain.vvl_mm`) were never read and are gone, so a file holding one keeps
+loading.
 
 ## Editing blocks of cells
 
@@ -271,7 +329,11 @@ on the whole selection at once:
 - `Smooth`: each cell becomes the mean of itself and its four neighbours
   (selected or not), read before the pass so the order does not matter;
 - `Interpolate`: fills the selection's rectangle bilinearly from its four
-  corner cells (a curve: linearly between its two ends).
+  corner cells (a curve: linearly between its two ends);
+- a number in the field beside them, then `Set` (or Enter), `Add` or `%`:
+  the selection is set to it, raised by it, or scaled by it in percent. It
+  is typed as the cells read (a methanol AFR map in methanol AFR); a decimal
+  comma reads as a point.
 
 Results are clamped to the entry's hard limits. Every published change, typed
 or from a tool, goes on an undo stack (200 steps); `UNDO` and `REDO` publish
@@ -286,6 +348,108 @@ instead, *Anti-lag settings (antilag.*)*: one row each, its name and unit,
 its value, its description as the tooltip, the switch (`.enabled`) first. A
 row typed is published at once, and the tools act on the selected rows
 (`EcuTunerComponent::pagesOf`).
+
+### Keyboard and clipboard
+
+With a cell focused (or the tuner itself), the keys work as in a
+spreadsheet:
+
+| Key | Does |
+|---|---|
+| arrows | move the selected cell; with Shift, extend the block from the anchor |
+| Tab, Shift+Tab | the next or previous cell along the row, on to the next row |
+| Enter | takes the typed value (the cell stays selected) |
+| Escape | restores a cell being typed |
+| Page Up, Page Down | one step up or down on the selection (as `+` / `-`) |
+| Ctrl+C | copies the selection's block |
+| Ctrl+V | pastes a block at the selection's top-left cell |
+| Ctrl+A | selects every cell |
+| Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) | undo, redo |
+
+A typed cell is taken before any move. A copied block is the selection's
+bounding rectangle as a spreadsheet holds it: cells separated by tabs, rows
+by newlines, the values as shown. A paste reads tabs, semicolons or commas
+(with tabs or semicolons a decimal comma reads as a point, a French
+spreadsheet's `13,2`); it lands at the selection's top-left cell, clipped at
+the grid's edges, and becomes the selection. One value pasted on a larger
+selection fills it. On a page of single values a block's first column goes
+down the rows. Each paste is one live edit and one undo step
+(`calibration::copyCells`, `cellBlockToText`, `cellBlockFromText`,
+`pasteCells`). A locked tuner (a dyno run) pastes nothing.
+
+### CSV
+
+**CSV** beside *Reload* exports the shown table or curve, or reads a CSV into
+it. A table is a first row of its id then the X (speed) breakpoints, then
+one row a Y (load) breakpoint, that breakpoint first and then its values; a
+curve is its axis id and breakpoints, then its id and values. Numbers are
+written in their shortest exact form with a decimal point; the values as
+shown (a methanol AFR map in methanol AFR), the breakpoints as stored.
+Reading accepts commas, or a spreadsheet's semicolons or tabs with decimal
+commas; trailing empty cells are ignored. The CSV must be the map's size;
+its first cell (an id) is not checked, so one map's CSV can go into another
+of the same size. The breakpoints and the values are both read, as one live
+edit. A wrong size, a word, an axis that does not rise strictly, or a value
+outside the map's limits is refused, the row and cell named, and nothing
+changes (`calibration::entryToCsv`, `entryFromCsv`).
+
+### Axes
+
+A double-click on a speed or load breakpoint above or beside the grid moves
+it: it must stay strictly between its neighbours, and the ECU's own bounds
+(0 to 25,000 rpm, 0 to 4 load) are checked when it is published. *Axes:*
+beside the corner says what the cells do:
+
+- **interpolate** (the default): every cell becomes the old map read at its
+  new breakpoints, bilinearly and clamped at the ends as the ECU reads it.
+  A cell whose breakpoints did not move keeps its exact value; a moved
+  breakpoint's cells take what the engine was already running there. The
+  engine therefore runs exactly as before at every breakpoint; only between
+  them does the finer or coarser grid change anything. This is the default
+  because moving resolution to where it is needed should not retune the
+  engine by itself.
+- **keep values**: the cells keep their numbers and now stand at the new
+  speed or load (the moved row or column is retuned by the move).
+
+One live edit and one undo step (`calibration::setBreakpoint`).
+
+### Operating point trace
+
+The engine's speed and load are drawn on the map where the ECU reads it: a
+dot between the cells (the bilinear position, clamped at the map's ends) and
+a fading line of its last 90 moves. The nearest cell keeps its outline. It
+shows on a table on speed and load, and on a curve on either; not on a
+curve over another axis. *Trace on / Trace off* hides it
+(`calibration::operatingCell`).
+
+### Comparison
+
+**Compare** compares the map with **the original** (the tables as the tuner
+first opened them this session, or as last loaded from a file) or with
+**another calibration file** (`.ecu.json`). Each cell is tinted by its
+difference, warm above the reference and cool below, grey where equal, and
+shows the difference in its corner; the line above the grid counts the
+cells that differ and their range. A reference on other breakpoints is read
+at the map's own breakpoints, as the ECU reads it, so a re-interpolated axis
+compares equal where the engine runs (`calibration::differenceFrom`). A
+page of single values compares row by row. The comparison publishes nothing.
+
+### Views
+
+**View** shows the map as its cells (to edit), its **curves** or its
+**surface**. The curves are one line a load row against engine speed on a
+true speed scale (cool at low load, warm at high, each labelled at its right
+end), the value axis ticked, the selected cells marked, the comparison's
+reference dashed and the operating point on its line. The surface is the
+map as a shaded 3-D grid (one quad between four cells, drawn far to near),
+dragged to turn and double-clicked to reset, with the selection and the
+operating point on it. Both views draw the values the cells hold and edit
+nothing; the tool row and the keyboard still act on the selection. A page
+of single values keeps its rows.
+
+The editor is tested by `EngineLab.EcuTuner` (real components, no window
+shown, each edit through the live store); with `ENGINELAB_SNAPSHOT_DIR` set
+it writes a PNG of each screen it checks.
 
 ## Transactional publishing
 
@@ -412,9 +576,8 @@ interpolation, limits, revision conflicts and concurrent reads.
 
 ## Limitations and next extensions
 
-- no axis editing or visual comparison of two revisions yet;
-- the datalogger writes a CSV file but the tuner shows no history trace of
-  the active point, and there is no table auto-tune;
+- the operating point's trace is the last 90 moves, not a datalog played
+  back, and there is no table auto-tune;
 - no wastegate duty table: the boost target drives the controller, whose
   gains are fixed;
 - the per-cylinder lambda correction compensates for fuel transport, but there

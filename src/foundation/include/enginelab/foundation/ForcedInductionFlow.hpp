@@ -339,11 +339,15 @@ struct RootsOperatingPoint final {
  * the one at which those flows add up to the flow drawn, found by bisection
  * (the total falls with the ratio). A compressor that cannot reach the ratio
  * at its speed passes nothing (it would surge). One compressor needs no
- * search: the map gives the ratio from the flow directly.
+ * search: the map gives the ratio from the flow directly. Each compressor
+ * reads its own map (`units`, scaled by its own design flow `designFlows`);
+ * identical units give the ratio and shares of the one-map overload below
+ * bit for bit.
  */
 template <std::size_t N>
 [[nodiscard]] inline double parallelCompressorPressureRatio(
-    const ForcedInductionConfig& config, double designMassFlowKgPerSecond,
+    const std::array<const ForcedInductionConfig*, N>& units,
+    const std::array<double, N>& designMassFlowKgPerSecond,
     const std::array<double, N>& angularSpeedRadPerSecond, std::size_t count,
     double totalMassFlowKgPerSecond, double inletTemperatureK, double inletPressureKpa,
     std::array<double, N>& massFlowKgPerSecond) noexcept {
@@ -352,31 +356,36 @@ template <std::size_t N>
     const auto total = std::max(0.0, totalMassFlowKgPerSecond);
     if (count == 1) {
         massFlowKgPerSecond[0] = total;
-        return compressorOperatingPoint(config, designMassFlowKgPerSecond, angularSpeedRadPerSecond[0],
+        return compressorOperatingPoint(*units[0], designMassFlowKgPerSecond[0], angularSpeedRadPerSecond[0],
             total, inletTemperatureK, inletPressureKpa).pressureRatio;
     }
-    const auto designOmega = std::max(1.0, config.designShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
     const auto temperatureK = std::max(150.0, inletTemperatureK);
-    const auto flowScale = designMassFlowKgPerSecond * (std::max(1.0, inletPressureKpa)
-        / compressorReferencePressureKpa) / std::sqrt(temperatureK / compressorReferenceTemperatureK);
-    const auto designHead = std::pow(std::max(1.0, config.pressureRatio), turboIsentropicExponent) - 1.0;
+    std::array<double, N> designOmega {};
+    std::array<double, N> flowScale {};
+    std::array<double, N> designHead {};
+    for (std::size_t index = 0; index < count; ++index) {
+        designOmega[index] = std::max(1.0, units[index]->designShaftSpeedRpm * 2.0 * std::numbers::pi / 60.0);
+        flowScale[index] = designMassFlowKgPerSecond[index] * (std::max(1.0, inletPressureKpa)
+            / compressorReferencePressureKpa) / std::sqrt(temperatureK / compressorReferenceTemperatureK);
+        designHead[index] = std::pow(std::max(1.0, units[index]->pressureRatio), turboIsentropicExponent) - 1.0;
+    }
     constexpr auto chokeFourth = compressorChokeFlowCoefficientRatio * compressorChokeFlowCoefficientRatio
         * compressorChokeFlowCoefficientRatio * compressorChokeFlowCoefficientRatio;
     const auto psi0 = 1.0 / (1.0 - 1.0 / chokeFourth);
     // Each compressor's flow at a ratio: the map read backwards.
     const auto flowAt = [&](std::size_t index, double ratio) {
-        const auto speed = std::max(0.0, angularSpeedRadPerSecond[index]) / designOmega
+        const auto speed = std::max(0.0, angularSpeedRadPerSecond[index]) / designOmega[index]
             * std::sqrt(compressorReferenceTemperatureK / temperatureK);
         if (speed < 1.0e-6) return ratio <= 1.0 ? total / static_cast<double>(count) : 0.0;
         const auto psi = (std::pow(std::max(1.0, ratio), turboIsentropicExponent) - 1.0)
-            / (designHead * speed * speed);
+            / (designHead[index] * speed * speed);
         if (psi >= psi0) return 0.0;
         const auto phi = compressorChokeFlowCoefficientRatio * std::pow(1.0 - psi / psi0, 0.25);
-        return phi * speed * flowScale;
+        return phi * speed * flowScale[index];
     };
     auto highest = 1.0;
     for (std::size_t index = 0; index < count; ++index)
-        highest = std::max(highest, compressorOperatingPoint(config, designMassFlowKgPerSecond,
+        highest = std::max(highest, compressorOperatingPoint(*units[index], designMassFlowKgPerSecond[index],
             angularSpeedRadPerSecond[index], 0.0, inletTemperatureK, inletPressureKpa).pressureRatio);
     auto low = 1.0;
     auto high = highest;
@@ -407,6 +416,21 @@ template <std::size_t N>
     return ratio;
 }
 
+/** Identical compressors: one map, one design flow. */
+template <std::size_t N>
+[[nodiscard]] inline double parallelCompressorPressureRatio(
+    const ForcedInductionConfig& config, double designMassFlowKgPerSecond,
+    const std::array<double, N>& angularSpeedRadPerSecond, std::size_t count,
+    double totalMassFlowKgPerSecond, double inletTemperatureK, double inletPressureKpa,
+    std::array<double, N>& massFlowKgPerSecond) noexcept {
+    std::array<const ForcedInductionConfig*, N> units {};
+    units.fill(&config);
+    std::array<double, N> designFlows {};
+    designFlows.fill(designMassFlowKgPerSecond);
+    return parallelCompressorPressureRatio(units, designFlows, angularSpeedRadPerSecond, count,
+        totalMassFlowKgPerSecond, inletTemperatureK, inletPressureKpa, massFlowKgPerSecond);
+}
+
 /** Isentropic compressor work at the measured through-flow and pressure. */
 [[nodiscard]] inline double compressorPowerForPressureRatioWatts(
     const ForcedInductionConfig& config,
@@ -431,9 +455,6 @@ template <std::size_t N>
  *  times its design speed and ten bar (journal 2026-11-11). Exactly 1 up to
  *  the line. */
 inline constexpr double turboOverspeedEfficiencyExponent = 8.0;
-/** Wheel damage per second past the line: 2 x (overspeed share)^2, so 10 %
- *  over bursts the wheel in about 50 s, 20 % in 13 s, 30 % in 6 s. */
-inline constexpr double turboOverspeedDamagePerSecond = 2.0;
 
 [[nodiscard]] inline double compressorOverspeedEfficiencyScale(
     const ForcedInductionConfig& config, double angularSpeedRadPerSecond) noexcept {

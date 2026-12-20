@@ -5,6 +5,8 @@
 # `#!/bin/sh` followed by a CR is not an interpreter, and scripts/run-gui-test.sh
 # is run by ctest on Linux.
 *.sh text eol=lf
+# Engine files written by older builds, compared with what this one writes.
+tests/engine-files/** text eol=lf
 
 *.wav binary
 *.png binary

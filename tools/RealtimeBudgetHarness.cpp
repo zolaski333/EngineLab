@@ -27,6 +27,7 @@
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
+#include <enginelab/audio/ListeningRoom.hpp>
 #include <enginelab/audio/RealtimeConvolutionBank.hpp>
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/diagnostics/EngineDiagnostics.hpp>
@@ -215,6 +216,10 @@ struct AudioProbeDelta final {
 
 /** --native-rate-audio: synthesise at the probe's rate, as before 2026-10-23. */
 bool nativeRateAudio = false;
+/** --room-ir <file>: the listening room on, with this impulse response
+    (ListeningRoom), at --room-mix (default 1, the room only). */
+std::filesystem::path roomImpulseFile;
+float roomWetMix = 1.0F;
 
 /**
  * Real-wall-clock consumer for the same renderer and SPSC queues used by the
@@ -223,6 +228,10 @@ bool nativeRateAudio = false;
  * selected. The fixed-period thread gives every machine the same reproducible
  * consumer while still competing with EngineRuntime for real CPU time.
  */
+// --turbo-jet-media: each turbocharger jet in its own gas (off by default, as
+// in the application), for the audio thread's cost of that switch.
+bool turboJetOwnMediaEnabled = false;
+
 class RealtimeAudioProbe final {
 public:
     RealtimeAudioProbe(enginelab::EngineRuntime& runtime,
@@ -247,9 +256,6 @@ public:
             const auto& configured =
                 runtime.engineConfig().exhaustPaths[pathIndex].impulseResponsePath;
             if (configured.empty()) continue;
-            if (pathIndex >= enginelab::RealtimeConvolutionBank::maximumPaths)
-                throw std::runtime_error(
-                    "audio probe exceeds the eight-path convolution limit");
             auto resolved = std::filesystem::path(configured);
             if (!resolved.is_absolute()) resolved = catalogRoot / resolved;
             const auto pathText = resolved.string();
@@ -262,12 +268,24 @@ public:
                 std::move(impulse.samples), impulse.sampleRateHz, pathIndex);
         }
         renderer_.setOutletJetNoiseEnabled(outletJetNoiseEnabled);
+        renderer_.setTurboJetOwnMediaEnabled(turboJetOwnMediaEnabled);
         renderer_.setForcedInductionBroadbandPowerNormalisationEnabled(
             forcedInductionPowerNormalisationEnabled);
         // As the application does (MainComponent), unless --native-rate-audio.
         if (!nativeRateAudio)
             renderer_.setReferenceSynthesisRate(
                 enginelab::RealtimeEngineAudio::voicedSampleRateHz);
+        if (!roomImpulseFile.empty()) {
+            const auto roomText = roomImpulseFile.string();
+            const auto room = enginelab::ListeningRoom::decode(
+                juce::File(juce::String::fromUTF8(roomText.c_str())));
+            if (!room.ok())
+                throw std::runtime_error("audio probe could not load the room: " + roomText
+                    + " (" + enginelab::describe(room.error).toStdString() + ")");
+            (void)renderer_.listeningRoom().setImpulseResponse(room);
+            renderer_.listeningRoom().setWetMix(roomWetMix);
+            renderer_.listeningRoom().setEnabled(true);
+        }
         renderer_.prepare(sampleRate_, blockSize_);
     }
 
@@ -1084,9 +1102,13 @@ int main(int argc, char** argv) {
             outletJetNoiseEnabled = false;
         else if (argument == "--disable-fi-power-normalisation")
             forcedInductionPowerNormalisationEnabled = false;
+        else if (argument == "--turbo-jet-media")
+            turboJetOwnMediaEnabled = true;
         else if (argument == "--audio-rate" && index + 1 < argc)
             audioSampleRate = std::stod(argv[++index]);
         else if (argument == "--native-rate-audio") nativeRateAudio = true;
+        else if (argument == "--room-ir" && index + 1 < argc) roomImpulseFile = argv[++index];
+        else if (argument == "--room-mix" && index + 1 < argc) roomWetMix = std::stof(argv[++index]);
         else if (argument == "--audio-block" && index + 1 < argc)
             audioBlockSize = std::stoi(argv[++index]);
         else if (argument == "--well-mixed-junctions")
@@ -1112,7 +1134,7 @@ int main(int argc, char** argv) {
                          "[--disable-muffler-packing] "
                          "[--enforce FACTOR] [--free-run] [--smt-siblings] [--designer-probe] "
                          "[--with-audio] [--gas-view] [--disable-exhaust-jet-noise] "
-                         "[--disable-fi-power-normalisation] "
+                         "[--disable-fi-power-normalisation] [--turbo-jet-media] "
                          "[--audio-rate HZ] [--audio-block N] [--native-rate-audio]\n"
                          "  --native-rate-audio  synthesise at --audio-rate instead of the 48 kHz\n"
                          "                       voicing rate upsampled, as the application does.\n"
@@ -1132,6 +1154,8 @@ int main(int argc, char** argv) {
                          "                               outlet-noise CPU measurements.\n"
                          "  --disable-fi-power-normalisation  same-binary null for\n"
                          "                                    broadband FI power cost.\n"
+                         "  --turbo-jet-media  each turbocharger jet in its own gas\n"
+                         "                     (the audio switch, off by default).\n"
                          "  --relative-rpm  hold each engine at this fraction of redline,\n"
                          "                  capped at 95% to stay below the limiter.\n"
                          "  --intake-workers  override background intake workers; zero is\n"
@@ -1176,6 +1200,8 @@ int main(int argc, char** argv) {
             std::cerr << "FAIL: saved engine: " << saved.error << '\n';
             return 1;
         }
+        if (!saved.unknownKeys.empty())
+            std::cerr << "saved engine: " << enginelab::unreadKeysLine(savedEngineFile, saved) << '\n';
         savedEntry.config = std::move(saved.engine->config);
         if (addTurbo && !savedEntry.config.forcedInduction.enabled)
             savedEntry.config = enginelab::withTurbocharger(savedEntry.config);
@@ -1239,6 +1265,10 @@ int main(int argc, char** argv) {
                   << (forcedInductionPowerNormalisationEnabled
                       ? ", FI band power ON"
                       : ", FI band power OFF")
+                  << (roomImpulseFile.empty() ? std::string {}
+                      : ", listening room ON (" + roomImpulseFile.filename().string()
+                          + ", wet " + std::to_string(roomWetMix) + ")")
+                  << (turboJetOwnMediaEnabled ? ", turbo jet own gas ON" : "")
                   << (freeRun
                       ? ", paced by accelerated simulated time.\n"
                       : ", paced by wall-clock deadlines.\n")

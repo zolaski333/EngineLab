@@ -1,6 +1,10 @@
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
+#include "EngineKeyTracking.hpp"
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/serialization/EngineFileVersion.hpp>
 #include <yaml-cpp/yaml.h>
+#include <algorithm>
+#include <set>
 #include <stdexcept>
 
 namespace enginelab {
@@ -272,6 +276,7 @@ void emitValveControl(YAML::Emitter& out, const ValveControlConfig& control) {
 void decodeExtendedCamshaft(CamshaftConfig& cam, const YAML::Node& node) {
     if (const auto fraction = node["exhaust_port_head_area_fraction"])
         cam.exhaustPortHeadAreaFraction = fraction.as<double>();
+    if (const auto port = node["exhaust_port_diameter_mm"]) cam.exhaustPortDiameterMm = port.as<double>();
     if (const auto curve = node["intake_flow_curve"])
         for (const auto& sample : curve) cam.intakeFlowCurve.push_back({ sample["lift_mm"].as<double>(),
             sample["discharge_coefficient"].as<double>() });
@@ -298,9 +303,35 @@ void decodeExtendedCamshaft(CamshaftConfig& cam, const YAML::Node& node) {
 }
 }
 
+namespace {
+/** The keys under `node` outside `vocabulary`, as paths. A block the
+    vocabulary holds nothing of is one this engine's JSON leaves out (a kit
+    not fitted, a four-stroke's two-stroke ports): its keys are not judged,
+    since nothing says which of them this version reads. The walk follows
+    only the vocabulary's paths, so an alias that loops ends with them. */
+void collectUnreadKeys(const YAML::Node& node, const std::string& path, const detail::KeyVocabulary& vocabulary,
+                       std::set<std::string>& unread) {
+    if (node.IsMap()) {
+        const auto known = vocabulary.find(path);
+        if (known == vocabulary.end()) return;
+        for (const auto& item : node) {
+            const auto& key = item.first.Scalar();
+            auto childPath = detail::keyPath(path, key);
+            if (!known->second.contains(key)) unread.insert(std::move(childPath));
+            else collectUnreadKeys(item.second, childPath, vocabulary, unread);
+        }
+    } else if (node.IsSequence()) {
+        const auto elementPath = path + "[]";
+        if (!vocabulary.contains(elementPath)) return;
+        for (const auto& item : node) collectUnreadKeys(item, elementPath, vocabulary, unread);
+    }
+}
+} // namespace
+
 std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     YAML::Emitter out;
     out << YAML::BeginMap << YAML::Key << "schema_version" << YAML::Value << currentEngineSchemaVersion
+        << YAML::Key << "enginelab_version" << YAML::Value << std::string(engineLabVersion())
         << YAML::Key << "engine" << YAML::Value << YAML::BeginMap
         << YAML::Key << "name" << YAML::Value << config.name
         << YAML::Key << "cycle" << YAML::Value << (config.cycle == EngineCycle::fourStroke ? "four_stroke"
@@ -362,9 +393,37 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "turbulent_jet_noise_coefficient" << YAML::Value << config.forcedInduction.turbulentJetNoiseCoefficient
         << YAML::Key << "turbocharger_count" << YAML::Value << config.forcedInduction.turbochargerCount
         << YAML::Key << "compressor_design_mass_flow_kg_s" << YAML::Value << config.forcedInduction.compressorDesignMassFlowKgPerSecond
-        << YAML::Key << "intercooler_effectiveness" << YAML::Value << config.forcedInduction.intercoolerEffectiveness
-        << YAML::Key << "maximum_shaft_speed_rpm" << YAML::Value << config.forcedInduction.maximumShaftSpeedRpm
-        << YAML::EndMap
+        << YAML::Key << "intercooler_effectiveness" << YAML::Value << config.forcedInduction.intercoolerEffectiveness;
+    // Written only when set, so a file without them writes back as it was.
+    if (config.forcedInduction.turbineNozzleAndRotor)
+        out << YAML::Key << "turbine_nozzle_and_rotor" << YAML::Value << true;
+    if (std::any_of(config.forcedInduction.unitSizes.begin(), config.forcedInduction.unitSizes.end(),
+            [](double size) { return size != 1.0; })) {
+        out << YAML::Key << "unit_sizes" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+        for (const auto size : config.forcedInduction.unitSizes) out << size;
+        out << YAML::EndSeq;
+    }
+    {
+        // A sequential pair's keys, written once any of them is set.
+        const auto& turbo = config.forcedInduction;
+        const ForcedInductionConfig plain {};
+        if (turbo.sequential || turbo.sequentialSwitchRpm != plain.sequentialSwitchRpm
+            || turbo.sequentialSwitchBoostShare != plain.sequentialSwitchBoostShare
+            || turbo.sequentialHysteresisRpm != plain.sequentialHysteresisRpm
+            || turbo.sequentialReturnBoostShare != plain.sequentialReturnBoostShare
+            || turbo.sequentialPreSpoolRpm != plain.sequentialPreSpoolRpm
+            || turbo.sequentialPreSpoolAreaShare != plain.sequentialPreSpoolAreaShare
+            || turbo.sequentialValveSeconds != plain.sequentialValveSeconds)
+            out << YAML::Key << "sequential" << YAML::Value << turbo.sequential
+                << YAML::Key << "sequential_switch_rpm" << YAML::Value << turbo.sequentialSwitchRpm
+                << YAML::Key << "sequential_switch_boost_share" << YAML::Value << turbo.sequentialSwitchBoostShare
+                << YAML::Key << "sequential_hysteresis_rpm" << YAML::Value << turbo.sequentialHysteresisRpm
+                << YAML::Key << "sequential_return_boost_share" << YAML::Value << turbo.sequentialReturnBoostShare
+                << YAML::Key << "sequential_pre_spool_rpm" << YAML::Value << turbo.sequentialPreSpoolRpm
+                << YAML::Key << "sequential_pre_spool_area_share" << YAML::Value << turbo.sequentialPreSpoolAreaShare
+                << YAML::Key << "sequential_valve_s" << YAML::Value << turbo.sequentialValveSeconds;
+    }
+    out << YAML::EndMap
         << YAML::Key << "thermal" << YAML::Value << YAML::BeginMap
         << YAML::Key << "regulated" << YAML::Value << config.thermal.regulated
         << YAML::Key << "regulated_coolant_c" << YAML::Value << config.thermal.regulatedCoolantTemperatureC
@@ -445,6 +504,8 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     emitFlowCurve(out, "exhaust_flow_curve", config.camshafts.exhaustFlowCurve);
     if (config.camshafts.exhaustPortHeadAreaFraction > 0.0)
         out << YAML::Key << "exhaust_port_head_area_fraction" << YAML::Value << config.camshafts.exhaustPortHeadAreaFraction;
+    if (config.camshafts.exhaustPortDiameterMm > 0.0)
+        out << YAML::Key << "exhaust_port_diameter_mm" << YAML::Value << config.camshafts.exhaustPortDiameterMm;
     emitValveControl(out, config.camshafts.continuousControl);
     out << YAML::EndMap
         << YAML::Key << "crankshafts" << YAML::Value << YAML::BeginSeq;
@@ -645,7 +706,11 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "mechanical_frequency_hz" << YAML::Value << config.solver.mechanicalFrequencyHz
         << YAML::Key << "maximum_frequency_hz" << YAML::Value << config.solver.maximumMechanicalFrequencyHz
         << YAML::Key << "maximum_crank_deg_per_step" << YAML::Value << config.solver.maximumCrankDegreesPerStep
-        << YAML::Key << "gas_substeps" << YAML::Value << config.solver.gasSubsteps << YAML::EndMap
+        << YAML::Key << "gas_substeps" << YAML::Value << config.solver.gasSubsteps;
+    // Written only when set, so an engine without it saves as it always did.
+    if (config.solver.exhaustOutletRefinementMm > 0.0)
+        out << YAML::Key << "exhaust_outlet_refinement_mm" << YAML::Value << config.solver.exhaustOutletRefinementMm;
+    out << YAML::EndMap
         << YAML::Key << "banks" << YAML::Value << YAML::BeginSeq;
     for (const auto& bank : config.banks) {
         out << YAML::BeginMap << YAML::Key << "id" << YAML::Value << bank.id
@@ -677,6 +742,8 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         emitFlowCurve(out, "exhaust_flow_curve", bank.camshafts.exhaustFlowCurve);
         if (bank.camshafts.exhaustPortHeadAreaFraction > 0.0)
             out << YAML::Key << "exhaust_port_head_area_fraction" << YAML::Value << bank.camshafts.exhaustPortHeadAreaFraction;
+        if (bank.camshafts.exhaustPortDiameterMm > 0.0)
+            out << YAML::Key << "exhaust_port_diameter_mm" << YAML::Value << bank.camshafts.exhaustPortDiameterMm;
         emitValveControl(out, bank.camshafts.continuousControl);
         out << YAML::EndMap << YAML::EndMap;
     }
@@ -918,6 +985,13 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
                 << YAML::Key << "diameter_mm" << YAML::Value << config.twoStroke.inletTractDiameterMm
                 << YAML::Key << "slide_from_reed_mm" << YAML::Value << config.twoStroke.inletTractSlideFromReedMm
                 << YAML::EndMap;
+        // Only a measured scavenging curve: a front-race file is unchanged.
+        if (config.twoStroke.scavengeCurve.enabled)
+            out << YAML::Key << "scavenge_curve" << YAML::Value << YAML::BeginMap
+                << YAML::Key << "k0" << YAML::Value << config.twoStroke.scavengeCurve.k0
+                << YAML::Key << "k1" << YAML::Value << config.twoStroke.scavengeCurve.k1
+                << YAML::Key << "k2" << YAML::Value << config.twoStroke.scavengeCurve.k2
+                << YAML::EndMap;
         // Only authored windows: a file with one rectangle per port is unchanged.
         const auto emitWindows = [&out](const char* key, const std::vector<TwoStrokePortWindow>& windows) {
             if (windows.empty()) return;
@@ -972,9 +1046,16 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         const auto document = YAML::Load(std::string(text));
         EngineConfig config;
         config.schemaVersion = document["schema_version"].as<std::uint32_t>();
+        // Informational: a version that is not a plain scalar is ignored.
+        std::string writtenBy;
+        if (const auto version = document["enginelab_version"]; version && version.IsScalar())
+            writtenBy = version.Scalar();
         if (config.schemaVersion < minimumSupportedEngineSchemaVersion
-                || config.schemaVersion > currentEngineSchemaVersion)
-            return { std::nullopt, "Unsupported schema version" };
+                || config.schemaVersion > currentEngineSchemaVersion) {
+            EngineDecodeResult refused(std::nullopt, unsupportedEngineSchemaError(config.schemaVersion, writtenBy));
+            refused.writtenBy = std::move(writtenBy);
+            return refused;
+        }
         const auto engine = document["engine"];
         config.name = engine["name"].as<std::string>();
         const auto cycle = engine["cycle"].as<std::string>();
@@ -1053,7 +1134,19 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.forcedInduction.turbochargerCount = forced["turbocharger_count"].as<std::uint32_t>(config.forcedInduction.turbochargerCount);
             config.forcedInduction.compressorDesignMassFlowKgPerSecond = forced["compressor_design_mass_flow_kg_s"].as<double>(config.forcedInduction.compressorDesignMassFlowKgPerSecond);
             config.forcedInduction.intercoolerEffectiveness = forced["intercooler_effectiveness"].as<double>(config.forcedInduction.intercoolerEffectiveness);
-            config.forcedInduction.maximumShaftSpeedRpm = forced["maximum_shaft_speed_rpm"].as<double>(config.forcedInduction.maximumShaftSpeedRpm);
+            config.forcedInduction.turbineNozzleAndRotor = forced["turbine_nozzle_and_rotor"].as<bool>(config.forcedInduction.turbineNozzleAndRotor);
+            if (const auto sizes = forced["unit_sizes"]; sizes && sizes.IsSequence())
+                for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), config.forcedInduction.unitSizes.size()); ++unit)
+                    config.forcedInduction.unitSizes[unit] = sizes[unit].as<double>();
+            auto& turbo = config.forcedInduction;
+            turbo.sequential = forced["sequential"].as<bool>(turbo.sequential);
+            turbo.sequentialSwitchRpm = forced["sequential_switch_rpm"].as<double>(turbo.sequentialSwitchRpm);
+            turbo.sequentialSwitchBoostShare = forced["sequential_switch_boost_share"].as<double>(turbo.sequentialSwitchBoostShare);
+            turbo.sequentialHysteresisRpm = forced["sequential_hysteresis_rpm"].as<double>(turbo.sequentialHysteresisRpm);
+            turbo.sequentialReturnBoostShare = forced["sequential_return_boost_share"].as<double>(turbo.sequentialReturnBoostShare);
+            turbo.sequentialPreSpoolRpm = forced["sequential_pre_spool_rpm"].as<double>(turbo.sequentialPreSpoolRpm);
+            turbo.sequentialPreSpoolAreaShare = forced["sequential_pre_spool_area_share"].as<double>(turbo.sequentialPreSpoolAreaShare);
+            turbo.sequentialValveSeconds = forced["sequential_valve_s"].as<double>(turbo.sequentialValveSeconds);
         }
         if (const auto thermal = engine["thermal"]) {
             config.thermal.regulated = thermal["regulated"].as<bool>(config.thermal.regulated);
@@ -1114,6 +1207,13 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
                 config.twoStroke.inletTractLengthMm = node["length_mm"].as<double>(config.twoStroke.inletTractLengthMm);
                 config.twoStroke.inletTractDiameterMm = node["diameter_mm"].as<double>(config.twoStroke.inletTractDiameterMm);
                 config.twoStroke.inletTractSlideFromReedMm = node["slide_from_reed_mm"].as<double>(config.twoStroke.inletTractSlideFromReedMm);
+            }
+            if (const auto node = ports["scavenge_curve"]) {
+                auto& curve = config.twoStroke.scavengeCurve;
+                curve.enabled = true;
+                curve.k0 = node["k0"].as<double>(curve.k0);
+                curve.k1 = node["k1"].as<double>(curve.k1);
+                curve.k2 = node["k2"].as<double>(curve.k2);
             }
             const auto readWindows = [&ports](const char* key, std::vector<TwoStrokePortWindow>& windows) {
                 const auto list = ports[key];
@@ -1455,6 +1555,7 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.solver.maximumMechanicalFrequencyHz = solver["maximum_frequency_hz"].as<double>(config.solver.maximumMechanicalFrequencyHz);
             config.solver.maximumCrankDegreesPerStep = solver["maximum_crank_deg_per_step"].as<double>(config.solver.maximumCrankDegreesPerStep);
             config.solver.gasSubsteps = solver["gas_substeps"].as<std::uint32_t>(config.solver.gasSubsteps);
+            config.solver.exhaustOutletRefinementMm = solver["exhaust_outlet_refinement_mm"].as<double>(config.solver.exhaustOutletRefinementMm);
         }
         if (const auto banks = engine["banks"]) {
             for (const auto& item : banks) {
@@ -1660,7 +1761,14 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         normaliseEngineConfig(config);
         if (repairs != nullptr) *repairs = repairEngineConfigRanges(config);
         if (const auto error = validateEngineConfig(config)) return { std::nullopt, *error };
-        return { std::move(config), {} };
+        // The keys neither decoder reads: what the JSON decoder asks of the
+        // same engine (both read one vocabulary in one shape).
+        std::set<std::string> unread;
+        collectUnreadKeys(document, {}, detail::engineKeyVocabulary(config), unread);
+        EngineDecodeResult decoded(std::move(config));
+        decoded.writtenBy = std::move(writtenBy);
+        decoded.unknownKeys.assign(unread.begin(), unread.end());
+        return decoded;
     } catch (const std::exception& error) { return { std::nullopt, error.what() }; }
 }
 } // namespace enginelab

@@ -117,9 +117,13 @@ void drawSectionLabel(juce::Graphics&, juce::Rectangle<float> area, const juce::
 
 /** WCAG 2.1 contrast ratio of two opaque colours (1 to 21). */
 [[nodiscard]] double contrastRatio(juce::Colour, juce::Colour);
-/** The typeface names the text fonts fall back to for characters they lack. */
-inline constexpr const char* symbolsSans = "EngineLab Symbols Sans";
-inline constexpr const char* symbolsMono = "EngineLab Symbols Mono";
+/** The typeface names the text fonts fall back to for characters they lack
+    (the look-and-feel maps them to Inter and JetBrains Mono). Short on
+    purpose: JUCE's text cache compares every field of two equal fonts,
+    these names character by character, at each lookup of every drawText
+    (journal 2026-12-04). */
+inline constexpr const char* symbolsSans = "ELs";
+inline constexpr const char* symbolsMono = "ELm";
 
 /** The window `component` is drawn in (its top-level component), or null
     while it is in no window on screen. Alert boxes and dialogs are drawn
@@ -180,7 +184,9 @@ public:
     /** Maps JUCE's default sans-serif and monospaced fonts to the embedded
         Barlow Semi Condensed and IBM Plex Mono, so windows that build plain
         FontOptions share the theme's typefaces; maps the fallback names
-        (symbolsSans, symbolsMono) to the embedded Inter and JetBrains Mono. */
+        (symbolsSans, symbolsMono) to the embedded Inter and JetBrains Mono,
+        and the mono fonts' last fallback to the system typeface resolved
+        once for the thin space (Theme.cpp). */
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override;
     juce::Rectangle<int> getTooltipBounds(const juce::String& tipText, juce::Point<int> screenPos,
                                           juce::Rectangle<int> parentArea) override;

@@ -90,12 +90,6 @@ void RenderChain::loadAuthoredImpulseResponses(
             config.exhaustPaths[pathIndex].impulseResponsePath;
         if (configured.empty()) continue;
         ++authored;
-        if (pathIndex >= RealtimeConvolutionBank::maximumPaths) {
-            warnings.push_back(
-                "Impulse response path " + std::to_string(pathIndex + 1)
-                + " exceeds the eight-path renderer limit.");
-            continue;
-        }
         auto fullPath = std::filesystem::path(configured);
         if (fullPath.is_relative())
             fullPath = assetRoot / fullPath;

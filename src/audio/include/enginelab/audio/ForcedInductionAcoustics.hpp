@@ -21,6 +21,23 @@ public:
      * this power (sound ~U^5.5, aerodynamic power ~U^3; Raitor and Neise,
      * J. Sound Vib. 314, 2008). */
     static constexpr double compressorToneEfficiencyTipSpeedExponent = 2.5;
+    /** The gas a jet forms in. */
+    struct Medium final {
+        float densityKgPerM3 { 1.2F };
+        float soundSpeedMps { 343.0F };
+    };
+    /** Each jet's own gas (owner's note N13): the inducer's at the
+     * compressor inlet, the blow-off valve's at the compressor outlet, the
+     * turbine's at the turbine outlet, the wastegate's where its gas leaves
+     * the gate. Read only with `setOwnJetMediaEnabled(true)`; off (the
+     * default), every jet takes `Input::densityKgPerM3` and `soundSpeedMps`,
+     * the intake runners' mean. */
+    struct JetMedia final {
+        Medium compressorInlet {};
+        Medium compressorOutlet {};
+        Medium turbineOutlet {};
+        Medium wastegateOutlet {};
+    };
     struct Input final {
         float shaftSpeedRpm {};
         float correctedAirFlowKgPerSecond {};
@@ -34,7 +51,35 @@ public:
         float soundSpeedMps { 343.0F };
         /** Scales the complete spectrum for slow-motion auditioning. */
         float acousticTimeScale { 1.0F };
+        JetMedia jetMedia {};
     };
+
+    /** Each jet's gas from what the simulation publishes, the media the
+     * switch below hands the jets:
+     *  - compressor inlet: ambient air;
+     *  - compressor outlet: the boost pressure, the charge heated by the
+     *    compression at the configured efficiency, less what the
+     *    intercooler removes (as the simulator's charge model);
+     *  - turbine outlet: `turbineOutletPressureKpa`, the turbine inlet
+     *    temperature less the turbine's work on its share of the flow
+     *    (cp 1,120 J/kg/K, the simulator's);
+     *  - wastegate outlet: the same pressure at the turbine inlet
+     *    temperature (a throttling, isenthalpic).
+     * The exhaust gas follows `exhaustSpeedOfSoundMps`. */
+    [[nodiscard]] static JetMedia jetMediaFor(const ForcedInductionConfig& config,
+        double ambientPressureKpa, double ambientTemperatureC, double pressureRatio,
+        double turbineInletTemperatureC, double turbineOutletPressureKpa,
+        double turbinePowerWatts, double exhaustMassFlowKgPerSecond,
+        double wastegateOpening) noexcept;
+    /** The same for this instance's machine. */
+    [[nodiscard]] JetMedia jetMediaFor(double ambientPressureKpa, double ambientTemperatureC,
+        double pressureRatio, double turbineInletTemperatureC, double turbineOutletPressureKpa,
+        double turbinePowerWatts, double exhaustMassFlowKgPerSecond,
+        double wastegateOpening) const noexcept {
+        return jetMediaFor(config_, ambientPressureKpa, ambientTemperatureC, pressureRatio,
+            turbineInletTemperatureC, turbineOutletPressureKpa, turbinePowerWatts,
+            exhaustMassFlowKgPerSecond, wastegateOpening);
+    }
 
     struct ExhaustFlowSplit final {
         double turbineKgPerSecond {};
@@ -59,6 +104,11 @@ public:
     [[nodiscard]] bool broadbandPowerNormalisationEnabled() const noexcept {
         return broadbandPowerNormalisationEnabled_;
     }
+    /** Each jet in its own gas (`Input::jetMedia`) instead of the intake
+     * runners' mean. Off by default: a sound change that waits on the
+     * owner's A/B (journal 2026-12-05). The tones keep the mean. */
+    void setOwnJetMediaEnabled(bool enabled) noexcept { ownJetMediaEnabled_ = enabled; }
+    [[nodiscard]] bool ownJetMediaEnabled() const noexcept { return ownJetMediaEnabled_; }
     [[nodiscard]] float process(const Input& input) noexcept;
 
     /** Partitions the measured total exhaust flow through parallel effective
@@ -115,6 +165,7 @@ private:
     float transientReleaseCoefficient_ { 1.0F };
     bool telemetryInitialised_ { false };
     bool broadbandPowerNormalisationEnabled_ { true };
+    bool ownJetMediaEnabled_ { false };
     bool valid_ { false };
 };
 

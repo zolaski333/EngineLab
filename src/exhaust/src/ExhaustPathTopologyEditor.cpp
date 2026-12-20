@@ -14,7 +14,6 @@
 
 namespace enginelab {
 namespace {
-constexpr std::size_t maximumPaths = 8;
 constexpr std::size_t maximumComponents = 256;
 constexpr std::size_t maximumConnections = 1'024;
 
@@ -725,8 +724,6 @@ void bypassJunction(ExhaustNetworkConfig& network, std::uint32_t id) {
 ExhaustPathEditResult ExhaustPathTopologyEditor::createPathFromCylinder(
     EngineConfig& config, std::uint32_t sourcePathId, std::uint32_t cylinderId) {
     if (const auto error = validateStartingPoint(config)) return reject(*error);
-    if (config.exhaustPaths.size() >= maximumPaths)
-        return reject("Audio supports at most eight exhaust paths");
 
     auto candidate = config;
     const auto source = findPath(candidate, sourcePathId);
@@ -843,12 +840,24 @@ ExhaustPathEditResult ExhaustPathTopologyEditor::addCrossover(
         partnerPathId = candidate.exhaustPaths.front().id == pathId ? candidate.exhaustPaths.back().id
                                                                      : candidate.exhaustPaths.front().id;
     }
-    const auto& induction = candidate.forcedInduction;
-    if (induction.enabled && induction.type == ForcedInductionType::turbocharger)
-        return reject(what + " between two paths would join them ahead of their turbines: the simulator bolts "
-                      "a turbine to each path's collector, and one graph with two collectors has none");
     const auto partner = findPath(candidate, *partnerPathId);
     if (partner == candidate.exhaustPaths.end()) return reject("The other path does not exist");
+    // Turbocharged paths keep a turbine each, on their collectors, and the H
+    // or X goes after them, in the downpipes: the simulator gives a path's
+    // faces after its first the next units, in the order of their cylinders,
+    // so the joined path's turbine must be the selected one's next unit.
+    const auto& induction = candidate.forcedInduction;
+    if (induction.enabled && induction.type == ForcedInductionType::turbocharger
+        && induction.turbochargerCount >= 2U) {
+        pinDefaultTurbochargers(candidate);
+        const auto count = static_cast<std::int32_t>(induction.turbochargerCount);
+        const auto own = std::min(path->turbocharger, count - 1);
+        const auto other = std::min(partner->turbocharger, count - 1);
+        if (other != (own + 1) % count)
+            return reject(what + " would move path " + std::to_string(*partnerPathId) + "'s turbine from unit "
+                          + std::to_string(other + 1) + " to unit " + std::to_string((own + 1) % count + 1)
+                          + ": join it from a path on the unit before it");
+    }
     auto other = *partner;
     if (!other.network || other.network->components.empty())
         other.network = makeEditableExhaustNetwork(other, candidate.cylinders);
@@ -1439,15 +1448,21 @@ ExhaustPathEditResult ExhaustPathTopologyEditor::removeCrossover(
     for (const auto& component : network.components) everyPieceFed = everyPieceFed && cylindersOf.contains(root(component.id));
     const auto& induction = candidate.forcedInduction;
     const auto turbo = induction.enabled && induction.type == ForcedInductionType::turbocharger;
-    if (pieces.size() < 2U || !everyPieceFed || turbo
-        || candidate.exhaustPaths.size() + pieces.size() - 1U > maximumPaths)
+    if (pieces.size() < 2U || !everyPieceFed)
         return commitIfValid(config, std::move(candidate), pathId);
+    // Each piece keeps the turbine it drove: the path's own for the first,
+    // the next units for the next (as the simulator gave them, in the order
+    // of their cylinders).
+    if (turbo) pinDefaultTurbochargers(candidate);
+    const auto units = static_cast<std::int32_t>(induction.turbochargerCount);
+    const auto firstUnit = turbo && units >= 2 ? std::min(path->turbocharger, units - 1) : -1;
 
     std::vector<ExhaustPathConfig> split;
     for (std::size_t index = 1; index < pieces.size(); ++index) {
         const auto piece = pieces[index];
         ExhaustPathConfig own = *path;
         own.id = 0;
+        if (firstUnit >= 0) own.turbocharger = (firstUnit + static_cast<std::int32_t>(index)) % units;
         own.cylinderIds = cylindersOf[piece];
         own.inheritsGlobalGeometry = false;
         ExhaustNetworkConfig part;

@@ -89,7 +89,7 @@ void require(bool condition, std::string_view message) {
 
 [[nodiscard]] enginelab::EngineConfig ninePaths() {
     auto config = oneLitre();
-    config.name = "Nine physical intake paths with eight published audio paths";
+    config.name = "Nine physical intake paths, published in two telemetry chunks";
     const auto originalCylinder = config.cylinders.front();
     config.cylinders.clear();
     config.firingOrder.clear();
@@ -209,17 +209,34 @@ void measure(enginelab::EngineConfig config, bool legacyControl = false, bool li
         previousTorque = controls.externalTorqueNm;
         enginelab::CylinderPressureSample sample;
         while (simulator->tryPopCylinderPressureSample(sample)) {
-            ++pressureSamples;
-            require(sample.intakePathCount == std::min(pathCount, sample.intakeThrottleConductanceAreaM2.size()),
-                "physical topology must not overflow the bounded published intake conductance array");
-            for (std::size_t path = 0; path < sample.intakePathCount; ++path)
+            // A substep's frame is chunked (CylinderPressureSample::chunksFor):
+            // eight intake paths a chunk, so nine take two.
+            require(sample.chunkCount == enginelab::CylinderPressureSample::chunksFor(
+                        config.cylinders.size(), pathCount, 0U)
+                    || sample.chunkCount == enginelab::CylinderPressureSample::chunksFor(
+                        config.cylinders.size(), pathCount,
+                        sample.exhaustOutletCount),
+                "every intake path must be published, in as many chunks as it takes");
+            if (sample.chunkIndex == 0) ++pressureSamples;
+            require(sample.intakePathCount == pathCount,
+                "the sample must carry the engine's intake path count");
+            const auto firstPath = std::size_t { sample.chunkIndex }
+                * enginelab::CylinderPressureSample::intakePathLanes;
+            const auto chunkPaths = std::min(pathCount - std::min(pathCount, firstPath),
+                sample.intakeThrottleConductanceAreaM2.size());
+            for (std::size_t path = 0; path < chunkPaths; ++path)
                 require(std::isfinite(sample.intakeThrottleConductanceAreaM2[path])
                     && sample.intakeThrottleConductanceAreaM2[path] > 0.0F,
                     "every published throttle must retain its positive authored conductance");
-            for (std::size_t index = 0; index < config.cylinders.size(); ++index) {
-                require(sample.intakePathIndex[index] == cylinderPath(config, config.cylinders[index].id),
-                    "pressure sampling must preserve physical cylinder-to-path mapping beyond the audio cap");
-                absoluteTransferredMassKg[index] += std::abs(static_cast<double>(sample.intakeMassFlowKgPerSecond[index]))
+            const auto firstCylinder = std::size_t { sample.chunkIndex }
+                * enginelab::CylinderPressureSample::cylinderLanes;
+            const auto chunkEnd = std::min(config.cylinders.size(),
+                firstCylinder + enginelab::CylinderPressureSample::cylinderLanes);
+            for (std::size_t index = firstCylinder; index < chunkEnd; ++index) {
+                const auto lane = index - firstCylinder;
+                require(sample.intakePathIndex[lane] == cylinderPath(config, config.cylinders[index].id),
+                    "pressure sampling must preserve physical cylinder-to-path mapping on every path");
+                absoluteTransferredMassKg[index] += std::abs(static_cast<double>(sample.intakeMassFlowKgPerSecond[lane]))
                     / static_cast<double>(sample.mechanicalSamplingFrequencyHz);
             }
         }

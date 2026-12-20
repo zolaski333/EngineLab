@@ -6,6 +6,11 @@ target_link_libraries(EngineLabCoreTests PRIVATE EngineLab::Audio)
 target_compile_definitions(EngineLabCoreTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
 enginelab_set_warnings(EngineLabCoreTests)
 add_test(NAME EngineLab.Core COMMAND EngineLabCoreTests)
+# Core drives a live EngineRuntime against wall-clock waits nothing scales by
+# load (a gear asked for must be in 600 ms later): inside a -j 4 suite it
+# failed there and passed alone in 54 s (journal 2026-12-03). Run alone, as
+# the user-dyno tests are.
+set_tests_properties(EngineLab.Core PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(EngineLabAudioVoicingTests AudioVoicingTests.cpp)
 target_link_libraries(EngineLabAudioVoicingTests PRIVATE
@@ -29,6 +34,11 @@ add_executable(EngineLabValveTurbulenceNoiseTests ValveTurbulenceNoiseTests.cpp)
 target_link_libraries(EngineLabValveTurbulenceNoiseTests PRIVATE EngineLab::Audio)
 enginelab_set_warnings(EngineLabValveTurbulenceNoiseTests)
 add_test(NAME EngineLab.ValveTurbulenceNoise COMMAND EngineLabValveTurbulenceNoiseTests)
+
+add_executable(EngineLabBurnedGasDissociationTests BurnedGasDissociationTests.cpp)
+target_link_libraries(EngineLabBurnedGasDissociationTests PRIVATE EngineLab::Physics)
+enginelab_set_warnings(EngineLabBurnedGasDissociationTests)
+add_test(NAME EngineLab.BurnedGasDissociation COMMAND EngineLabBurnedGasDissociationTests)
 
 add_executable(EngineLabCombustionCycleVariationTests
     CombustionCycleVariationTests.cpp)
@@ -399,6 +409,20 @@ if(MSVC)
     target_link_options(EngineLabOfflineAudioExportTests PRIVATE /STACK:8388608)
 endif()
 
+# More exhaust and intake paths than the eight audio held until 2026-12: a
+# designed V16 two-stroke and the V12 split into one path a cylinder.
+add_executable(EngineLabLargeEngineTests LargeEngineTests.cpp)
+target_link_libraries(EngineLabLargeEngineTests PRIVATE
+    EngineLab::Audio EngineLab::Catalog EngineLab::Exhaust)
+target_compile_definitions(EngineLabLargeEngineTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabLargeEngineTests)
+add_test(NAME EngineLab.LargeEngines COMMAND EngineLabLargeEngineTests)
+set_tests_properties(EngineLab.LargeEngines PROPERTIES TIMEOUT 900)
+if(MSVC)
+    target_link_options(EngineLabLargeEngineTests PRIVATE /STACK:8388608)
+endif()
+
 add_executable(EngineLabLoopPackExportTests LoopPackExportTests.cpp)
 target_link_libraries(EngineLabLoopPackExportTests PRIVATE
     EngineLab::Audio EngineLab::Catalog nlohmann_json::nlohmann_json)
@@ -427,6 +451,21 @@ if(MSVC)
     target_link_options(EngineLabExhaustValveTests PRIVATE /STACK:8388608)
 endif()
 
+add_executable(EngineLabOutletRefinementTests OutletRefinementTests.cpp)
+target_link_libraries(EngineLabOutletRefinementTests PRIVATE
+    EngineLab::Catalog EngineLab::Serialization EngineLab::Simulation
+    EngineLab::Ecu EngineLab::Events EngineLab::Physics
+    EngineLab::Exhaust EngineLab::GasDynamics)
+target_compile_definitions(EngineLabOutletRefinementTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabOutletRefinementTests)
+add_test(NAME EngineLab.OutletRefinement
+    COMMAND EngineLabOutletRefinementTests)
+set_tests_properties(EngineLab.OutletRefinement PROPERTIES TIMEOUT 300)
+if(MSVC)
+    target_link_options(EngineLabOutletRefinementTests PRIVATE /STACK:8388608)
+endif()
+
 add_executable(EngineLabOutletLowBandTests OutletLowBandTests.cpp)
 target_link_libraries(EngineLabOutletLowBandTests PRIVATE
     EngineLab::Audio EngineLab::Catalog EngineLab::Exhaust EngineLab::GasDynamics)
@@ -450,6 +489,21 @@ if(MSVC)
     target_link_options(EngineLabAntiLagTests PRIVATE /STACK:8388608)
 endif()
 
+add_executable(EngineLabAfterfireStrategyTests AfterfireStrategyTests.cpp)
+target_link_libraries(EngineLabAfterfireStrategyTests PRIVATE
+    EngineLab::Calibration EngineLab::Ecu)
+enginelab_set_warnings(EngineLabAfterfireStrategyTests)
+add_test(NAME EngineLab.AfterfireStrategy COMMAND EngineLabAfterfireStrategyTests)
+set_tests_properties(EngineLab.AfterfireStrategy PROPERTIES TIMEOUT 120)
+# The same limits on a running engine (the Lab Twin's overrun, four runs of
+# EngineLabAfterfireHarness): the exhaust's reaction stops with the map.
+if(TARGET EngineLabAfterfireHarness)
+    add_test(NAME EngineLab.AfterfirePopsLimits
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabAfterfireHarness>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/AfterfirePopsLimitsCheck.cmake)
+    set_tests_properties(EngineLab.AfterfirePopsLimits PROPERTIES TIMEOUT 900)
+endif()
+
 add_executable(EngineLabNitrousTests NitrousTests.cpp)
 target_link_libraries(EngineLabNitrousTests PRIVATE
     EngineLab::Catalog EngineLab::Serialization EngineLab::Simulation EngineLab::Ecu
@@ -469,6 +523,13 @@ enginelab_set_warnings(EngineLabPassByMicrophoneTests)
 add_test(NAME EngineLab.PassByMicrophone
     COMMAND EngineLabPassByMicrophoneTests)
 set_tests_properties(EngineLab.PassByMicrophone PROPERTIES TIMEOUT 120)
+
+add_executable(EngineLabListeningRoomTests ListeningRoomTests.cpp)
+target_link_libraries(EngineLabListeningRoomTests PRIVATE EngineLab::Audio)
+enginelab_set_warnings(EngineLabListeningRoomTests)
+add_test(NAME EngineLab.ListeningRoom
+    COMMAND EngineLabListeningRoomTests)
+set_tests_properties(EngineLab.ListeningRoom PROPERTIES TIMEOUT 120)
 
 add_executable(EngineLabAudioWorkshopTests
     AudioWorkshopTests.cpp
@@ -523,15 +584,19 @@ endif()
 # components are real JUCE ones, so Linux runs it through the display wrapper.
 add_executable(EngineLabAppLayoutTests
     AppLayoutTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/AccuracySheetWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/TopBar.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/TopMenus.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/UnitFormat.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/WhySoundWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Widgets.cpp")
 target_include_directories(EngineLabAppLayoutTests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/app/include")
@@ -556,6 +621,51 @@ if(MSVC)
     target_link_options(EngineLabAppLayoutTests PRIVATE /STACK:8388608)
 endif()
 
+# The engine view's scenes are built off the thread that asks (S12 2026-12-06:
+# a loaded engine froze the window up to 12.6 s); no JUCE needed.
+add_executable(EngineLabSceneBuildQueueTests
+    SceneBuildQueueTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/SceneBuildQueue.cpp")
+target_include_directories(EngineLabSceneBuildQueueTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/app/include")
+target_link_libraries(EngineLabSceneBuildQueueTests PRIVATE EngineLab::Render EngineLab::Catalog)
+target_compile_definitions(EngineLabSceneBuildQueueTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabSceneBuildQueueTests)
+add_test(NAME EngineLab.SceneBuildQueue COMMAND EngineLabSceneBuildQueueTests)
+set_tests_properties(EngineLab.SceneBuildQueue PROPERTIES TIMEOUT 120)
+
+# The ECU tuner's map editor on a catalogue engine's tables: keyboard,
+# clipboard, tools, CSV, axes, trace, comparison and views. Real JUCE
+# components, no window shown.
+add_executable(EngineLabEcuTunerTests
+    EcuTunerTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/EcuTunerWindow.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/Widgets.cpp")
+target_include_directories(EngineLabEcuTunerTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/app/include")
+target_link_libraries(EngineLabEcuTunerTests PRIVATE
+    EngineLab::Audio EngineLab::Catalog
+    EngineLabJuce EngineLabFonts
+    juce::juce_recommended_config_flags)
+target_compile_definitions(EngineLabEcuTunerTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}"
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+enginelab_set_warnings(EngineLabEcuTunerTests)
+set(enginelab_ecu_tuner_command EngineLabEcuTunerTests)
+if(UNIX AND NOT APPLE)
+    set(enginelab_ecu_tuner_command
+        "${CMAKE_SOURCE_DIR}/scripts/run-gui-test.sh"
+        "$<TARGET_FILE:EngineLabEcuTunerTests>")
+endif()
+add_test(NAME EngineLab.EcuTuner COMMAND ${enginelab_ecu_tuner_command})
+set_tests_properties(EngineLab.EcuTuner PROPERTIES TIMEOUT 120)
+if(MSVC)
+    target_link_options(EngineLabEcuTunerTests PRIVATE /STACK:8388608)
+endif()
+
 if(TARGET EngineLabComparisonHarness)
     add_test(NAME EngineLab.CatalogPhysics COMMAND EngineLabComparisonHarness
         --output "${CMAKE_BINARY_DIR}/catalog-physics-test"
@@ -571,6 +681,13 @@ if(TARGET EngineLabDynoSweepHarness)
     set_tests_properties(EngineLab.TurboDownstreamAuthority
         PROPERTIES TIMEOUT 900)
     add_test(NAME EngineLab.DynoSchema COMMAND EngineLabDynoSweepHarness --schema-only)
+    # The cylinders' energy ledger closes: brake, friction, pumping, wall
+    # heat, exhaust and unburnt fuel add up to the fuel (EnergyBalanceCheck).
+    add_test(NAME EngineLab.EnergyBalance
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabDynoSweepHarness>
+            -DROOT=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/energy-balance-test.csv
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/EnergyBalanceCheck.cmake)
+    set_tests_properties(EngineLab.EnergyBalance PROPERTIES TIMEOUT 300)
     # Manufacturer-anchored rated points. Unlike CatalogPhysics, this is an
     # absolute torque/power gate: every point must be held within 2% rpm and
     # land within the committed 15% real-engine envelope.
@@ -586,10 +703,13 @@ if(TARGET EngineLabDynoSweepHarness)
     # Every catalogue turbo holds its boost at wide-open throttle across the
     # range. The 2JZ's 520 mm2 default gate was fully open from 5,500 rpm and
     # let the pressure ratio reach 2.47 at 6,000 rpm (journal 2026-10-06).
+    # Margin 0.05 -> 0.09 (2026-12-04): with the burned gas in equilibrium the
+    # hotter exhaust drives the I5's turbine to 2.586 against 2.56 (2.552
+    # before); the owner listened and accepted it. Limit now 2.60 for the I5.
     add_test(NAME EngineLab.CatalogBoostHold
         COMMAND EngineLabDynoSweepHarness
             --catalog-root "${CMAKE_SOURCE_DIR}"
-            --step 1000 --boost-hold-margin 0.05)
+            --step 1000 --boost-hold-margin 0.09)
     set_tests_properties(EngineLab.CatalogBoostHold PROPERTIES TIMEOUT 600)
     # Engines the designer builds from their makers' data sheets alone, with
     # none of the catalogue's per-engine values, against the makers' rated
@@ -683,9 +803,12 @@ if(TARGET EngineLabPhysicsPerfHarness)
     # The trace marks the rows on which the intake network was flushed: the
     # runner columns between two flushes are held values (audit 2026-11-24,
     # O-4), and a 2 deg-resolved runner wave read off them was a staircase.
+    # 1.5 s to settle: on the sourced dilution law (issue #9) the twin climbs
+    # from its idle to 7,000 rpm about 0.5 s later (6,273 rpm after 1 s), its
+    # full-load sweep within 1 %.
     add_test(NAME EngineLab.ToolArguments.TraceIntakeFlushes
         COMMAND EngineLabPhysicsPerfHarness --catalog-root "${CMAKE_SOURCE_DIR}"
-            --filter RD350LC --trace 7000 --settle 1)
+            --filter RD350LC --trace 7000 --settle 1.5)
     set_tests_properties(EngineLab.ToolArguments.TraceIntakeFlushes PROPERTIES
         PASS_REGULAR_EXPRESSION "injector_capacity,intake_flushes,scavenging_efficiency")
     # A trace without --filter traced the built-in default twin, whatever the
@@ -727,11 +850,17 @@ if(TARGET EngineLabAudioRenderHarness)
             PROPERTIES TIMEOUT 600)
         set_tests_properties(EngineLab.AudioTransients PROPERTIES TIMEOUT 600)
     else()
+        # AudioRender's work is fixed (four engines through the paced runtime,
+        # then ~124 s of offline audio, 72 of them the whole catalogue) and it
+        # grew with the catalogue: 133-151 s alone, 195 s and more under a
+        # -j 4 suite, where 180 s timed it out on nearly every full run the
+        # journal records (2026-12-03). 360 s is 2.4 x its slowest run
+        # alone, 1.8 x its slowest under -j 4; a hang still ends there.
+        set_tests_properties(EngineLab.AudioRender PROPERTIES TIMEOUT 360)
         set_tests_properties(
-            EngineLab.AudioRender
             EngineLab.AudioRuntimeDiscontinuity
+            EngineLab.AudioTransients
             PROPERTIES TIMEOUT 180)
-        set_tests_properties(EngineLab.AudioTransients PROPERTIES TIMEOUT 180)
     endif()
 endif()
 if(TARGET EngineLabShiftTransientHarness)
@@ -762,7 +891,10 @@ if(TARGET EngineLabLoadedAccelerationHarness)
     # idle; the same ratchet had been refilling the runner after a fuel cut.
     # The resume runs rich for ~0.2 s (the resume trim starts at the fourth
     # root of the learned high-load cell, ~0.92 against ~0.73 settled): peak
-    # rich error 16-30 %, held at 0.35. The lean side is the first post-cut
+    # rich error 16-30 %, held at 0.35; 0.40 since the sourced dilution law
+    # (issue #9): the I5's resume is the same curve to the digit (AFR 10.40 at
+    # 0.100 s on both), but its first valid reading comes 4 ms sooner, higher
+    # on the film's fall (33.5 -> 38.4 %). The lean side is the first post-cut
     # cycle, starved while the dry runner refills (EJ25: 219 mg metered, 120 mg
     # in the chambers over its first four charges): 5-35 %, held at 0.40 since
     # the EJ25's exhausts merged into one turbo (2026-10-06, 31.6 -> 35.1 %).
@@ -772,7 +904,7 @@ if(TARGET EngineLabLoadedAccelerationHarness)
     # a 4.8 mg film; CP4 lean, 17.4): the resume is still open, see CLAUDE.md.
     add_test(NAME EngineLab.LoadedAccelerationCatalogDfcoResume
         COMMAND EngineLabLoadedAccelerationHarness
-            --dfco-tip-in --resume-afr-envelope 0.35 --resume-lean-afr-envelope 0.40
+            --dfco-tip-in --resume-afr-envelope 0.40 --resume-lean-afr-envelope 0.40
             --known-resume-misfire EJ25 --known-resume-misfire CP3
             --known-resume-misfire CP4)
     # Standing start from idle, 1st gear, WOT, clutch over 0.9 s, 4 s after
@@ -798,10 +930,14 @@ if(TARGET EngineLabLoadedAccelerationHarness)
         EngineLab.LoadedAccelerationAudi
         PROPERTIES TIMEOUT 120)
     set_tests_properties(
-        EngineLab.LoadedAccelerationCatalogDfcoResume
         EngineLab.StandingStartCatalogue
         EngineLab.StandingStartSettledIdle
         PROPERTIES TIMEOUT 240)
+    # A fixed catalogue loop, 148-162 s alone, 204-237 s and more under a
+    # -j 4 suite, where 240 s timed it out on most full runs (journal
+    # 2026-12-03). 360 s: 2.2 x its slowest run alone, 1.5 x 240 s.
+    set_tests_properties(EngineLab.LoadedAccelerationCatalogDfcoResume
+        PROPERTIES TIMEOUT 360)
 endif()
 if(TARGET EngineLabUserDynoHarness)
     # A free-running engine against a 90 s wall-clock deadline: run alone, so a
@@ -819,6 +955,23 @@ if(TARGET EngineLabUserDynoHarness)
         EngineLab.UserDynoRampCP2Complete
         EngineLab.UserDynoRampLS3Complete
         PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    # Deterministic starts: the physics thread presses D at a simulated time.
+    # A CP2 held under its idle, where the brake cannot settle it, must end in
+    # the controller-failure fault, not retry for ever (160 recoveries in 20 s
+    # before); a ramp pressed at 0.515 s, pulled down from ~4,600 rpm, must
+    # not be handed back to the sweep while it recovers (5 recoveries in
+    # 0.8 s before; journal 2026-12-03).
+    add_test(NAME EngineLab.UserDynoHoldUnderIdleFault
+        COMMAND EngineLabUserDynoHarness
+            --filter "11_yamaha_cp2_mt07_like" --dyno-at 0.45
+            --starter-release-at 0.2 --hold 1200 --max-recoveries 5)
+    add_test(NAME EngineLab.UserDynoPullDownStart
+        COMMAND EngineLabUserDynoHarness
+            --filter "11_yamaha_cp2_mt07_like" --dyno-at 0.515
+            --starter-release-at 0.2 --max-recoveries 0)
+    set_tests_properties(EngineLab.UserDynoHoldUnderIdleFault
+        EngineLab.UserDynoPullDownStart
+        PROPERTIES TIMEOUT 120)
 endif()
 if(TARGET EngineLabDieselControlHarness)
     add_test(NAME EngineLab.DieselControl
@@ -945,7 +1098,7 @@ add_test(NAME EngineLab.PeakPressure COMMAND EngineLabPeakPressureTests)
 add_executable(EngineLabTurbochargerTests TurbochargerTests.cpp)
 target_link_libraries(EngineLabTurbochargerTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
-    EngineLab::Exhaust EngineLab::Simulation EngineLab::Catalog)
+    EngineLab::Exhaust EngineLab::Simulation EngineLab::Serialization EngineLab::Catalog)
 target_compile_definitions(EngineLabTurbochargerTests PRIVATE
     ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
 if(MSVC)
@@ -1042,6 +1195,31 @@ target_compile_definitions(EngineLabCatalogRoundTripTests PRIVATE ENGINELAB_CATA
 enginelab_set_warnings(EngineLabCatalogRoundTripTests)
 add_test(NAME EngineLab.CatalogRoundTrip COMMAND EngineLabCatalogRoundTripTests)
 
+# Engine files between versions: schema 10, the writer's version, keys not
+# read named, a newer schema refused with both versions.
+add_executable(EngineLabEngineFileVersionTests EngineFileVersionTests.cpp)
+target_link_libraries(EngineLabEngineFileVersionTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog
+    nlohmann_json::nlohmann_json yaml-cpp::yaml-cpp)
+target_compile_definitions(EngineLabEngineFileVersionTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}"
+    ENGINELAB_ENGINE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/engine-files")
+enginelab_set_warnings(EngineLabEngineFileVersionTests)
+add_test(NAME EngineLab.EngineFileVersion COMMAND EngineLabEngineFileVersionTests)
+
+# Every off-by-default switch of an engine file is in the list the app's
+# "Features off by default" window shows (OffByDefaultFeatures.hpp).
+add_executable(EngineLabOffByDefaultFeaturesTests OffByDefaultFeaturesTests.cpp)
+target_include_directories(EngineLabOffByDefaultFeaturesTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/serialization/src")
+target_link_libraries(EngineLabOffByDefaultFeaturesTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog EngineLab::Calibration
+    nlohmann_json::nlohmann_json)
+target_compile_definitions(EngineLabOffByDefaultFeaturesTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabOffByDefaultFeaturesTests)
+add_test(NAME EngineLab.OffByDefaultFeatures COMMAND EngineLabOffByDefaultFeaturesTests)
+
 add_executable(EngineLabEngineDesignTests EngineDesignTests.cpp)
 target_link_libraries(EngineLabEngineDesignTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
@@ -1103,3 +1281,16 @@ if(NOT WIN32)
         endif()
     endforeach()
 endif()
+
+# "Why this sound" (Listen > Why this sound): the panel's numbers from the
+# geometry, on catalogue engines whose crank and pipes are known.
+add_executable(EngineLabSoundExplanationTests SoundExplanationTests.cpp)
+target_link_libraries(EngineLabSoundExplanationTests PRIVATE
+    EngineLab::Diagnostics EngineLab::Catalog EngineLab::Foundation)
+target_compile_definitions(EngineLabSoundExplanationTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+if(MSVC)
+    target_link_options(EngineLabSoundExplanationTests PRIVATE /STACK:8388608)
+endif()
+enginelab_set_warnings(EngineLabSoundExplanationTests)
+add_test(NAME EngineLab.SoundExplanation COMMAND EngineLabSoundExplanationTests)
+set_tests_properties(EngineLab.SoundExplanation PROPERTIES TIMEOUT 120)

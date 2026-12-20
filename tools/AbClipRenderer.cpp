@@ -22,6 +22,7 @@
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
 #include <enginelab/audio/RealtimeConvolutionBank.hpp>
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
@@ -642,19 +643,44 @@ void applySymmetricFade(Clip& clip, double seconds) {
  *  defaults are what the application plays. */
 struct RenderOptions final {
     bool valveTurbulenceNoise { false };
+    /** Each turbocharger jet in its own gas (owner's note N13). */
+    bool turboJetOwnMedia { false };
     /** Loaded on every exhaust path. Empty = free field: no catalogue engine
      *  authors an impulse response. */
     std::filesystem::path impulseResponse;
+    /** The Audio workshop's backfire switch: the late-spark overrun map on
+     *  the engine's own afterfire calibration (the wet limiter stays off). */
+    bool backfires { false };
+    /** ECU calibration scalars set in the engine's generated tables. */
+    std::vector<std::pair<std::string, double>> calibrationSettings;
 };
 
 Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
                       const TrajectoryTiming& timing, const RenderOptions& options = {}) {
     auto config = baseConfig;
     normaliseEngineConfig(config);
+    if (options.backfires) {
+        config.exhaustAfterfire.strategy = ExhaustAfterfireStrategy::lateSparkOverrun;
+        config.exhaustAfterfire.enabled = true;
+    }
     SimpleEcuModel ecu; SimplifiedGasolinePhysics physics; FourStrokeEventGenerator events;
     auto exhaust = ExhaustGraph::makeForEngine(config);
     auto simulatorPtr = std::make_unique<EngineSimulator>(config, ecu, physics, events, exhaust);
     auto& simulator = *simulatorPtr;
+    if (!options.calibrationSettings.empty()) {
+        auto draft = calibration::makeDraft(*ecu.calibrationStore()->snapshot());
+        for (const auto& [id, value] : options.calibrationSettings) {
+            const auto* found = draft.find(id);
+            if (found == nullptr || !std::holds_alternative<calibration::ScalarCalibration>(*found))
+                throw std::runtime_error("the engine's tables carry no setting " + id);
+            auto entry = *found;
+            std::get<calibration::ScalarCalibration>(entry).value = value;
+            draft.set(std::move(entry));
+        }
+        if (!ecu.calibrationStore()->publish(draft).published)
+            throw std::runtime_error("a calibration setting outside its range was refused");
+        ecu.beginFrame();
+    }
     simulator.setPressureSamplingEnabled(true);
 
     auto eventQueuePtr = std::make_unique<FiringEventQueue>();
@@ -672,10 +698,9 @@ Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
         &audioConfiguration->exhaustAcousticSamples());
     auto& renderer = *rendererPtr;
     renderer.setValveTurbulenceNoiseEnabled(options.valveTurbulenceNoise);
+    renderer.setTurboJetOwnMediaEnabled(options.turboJetOwnMedia);
     if (!options.impulseResponse.empty()) {
-        const auto paths = std::min<std::size_t>(
-            std::max<std::size_t>(config.exhaustPaths.size(), 1U),
-            RealtimeConvolutionBank::maximumPaths);
+        const auto paths = std::max<std::size_t>(config.exhaustPaths.size(), 1U);
         for (std::size_t path = 0; path < paths; ++path) {
             auto decoded = loadImpulseResponseFile(
                 juce::File(juce::String(options.impulseResponse.string())));
@@ -700,8 +725,17 @@ Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
     // listening pass reported the idle as unrecognisable; it was never an idle.
     // See `makeDefaultOfflineAudioScenario` for the measured settle figures.
     const auto idleRpm = std::max(300.0, config.idleRpm);
-
-    // Phase timing comes from the caller so the segment table and the render
+    // The rev-up and limiter target, redline x 1.03, is meant to sit above
+    // the ECU's limiter so the brake lets go there: it is the designer's own
+    // limiter (`rev_limit_rpm`, 3 % over the redline) and the export's
+    // showcase target (`makeDefaultOfflineAudioScenario`). Measured on the
+    // export (journal 2026-12-20): every catalogue engine's target is above
+    // its soft limiter's start (cut - 220 rpm), and in the limiter stage the
+    // K20A, LS3, CP3 and Big Twin hold in that band (max 8,508 / 6,499 /
+    // 11,311 / 5,701 rpm against cuts at 8,700 / 6,700 / 11,500 / 5,900) with
+    // the brake off. The CP2 family and RD350 targets sit only 5-20 rpm into
+    // the band. Following the ECU's limit instead waits on the owner's call
+    // for the export (S03's D04), which this tool would follow. so the segment table and the render
     // cannot drift apart; see `TrajectoryTiming`.
     const auto crank = timing.crankSeconds;
     const auto idleHold = timing.idleHoldSeconds;
@@ -817,8 +851,13 @@ int main(int argc, char** argv) {
     // so the output stage is the only factor.
     std::string stageEngine;
     std::string valveNoiseEngine;
+    std::string turboJetMediaEngine;
     std::string irEngine;
     std::filesystem::path irFile;
+    // Pops mode: one engine with its backfires on, as played (the control)
+    // and with ECU settings (`afterfire.*`, id=value) set on the subject.
+    std::string popsEngine;
+    std::vector<std::pair<std::string, double>> popsSettings;
     const auto splitList = [](const std::string& list) {
         std::vector<std::string> tokens;
         for (std::size_t pos = 0; pos <= list.size();) {
@@ -850,6 +889,18 @@ int main(int argc, char** argv) {
         }
         else if (a == "--output-stage" && i + 1 < argc) stageEngine = argv[++i];
         else if (a == "--valve-noise" && i + 1 < argc) valveNoiseEngine = argv[++i];
+        else if (a == "--pops" && i + 2 < argc) {
+            popsEngine = argv[++i];
+            for (const auto& setting : splitList(argv[++i])) {
+                const auto eq = setting.find('=');
+                if (eq == std::string::npos) {
+                    std::cerr << "--pops wants id=value settings, not " << setting << '\n';
+                    return 1;
+                }
+                popsSettings.emplace_back(setting.substr(0, eq), std::stod(setting.substr(eq + 1)));
+            }
+        }
+        else if (a == "--turbo-jet-media" && i + 1 < argc) turboJetMediaEngine = argv[++i];
         else if (a == "--impulse-response" && i + 2 < argc) {
             irEngine = argv[++i];
             irFile = argv[++i];
@@ -872,9 +923,15 @@ int main(int argc, char** argv) {
                 << "  --valve-noise <substring>\n"
                 << "      blind A/B between one engine as played and the same engine\n"
                 << "      with the valve turbulence noise (two renders)\n"
+                << "  --turbo-jet-media <substring>\n"
+                << "      blind A/B between one turbo engine as played and the same\n"
+                << "      engine with each turbocharger jet in its own gas (two renders)\n"
                 << "  --impulse-response <substring> <file>\n"
                 << "      blind A/B between one engine in free field (as played) and\n"
                 << "      the same engine with <file> on every exhaust path\n"
+                << "  --pops <substring> <id=value,...>\n"
+                << "      blind A/B between one engine with its backfires on as played\n"
+                << "      and the same engine with these ECU settings (afterfire.*)\n"
                 << "  --reference-manifest <manifest.json>\n"
                 << "  --require-references\n"
                 << "  --validate-manifest\n"
@@ -902,16 +959,19 @@ int main(int argc, char** argv) {
     const auto variantMode = !comparedEngines.empty();
     const auto stageMode = !stageEngine.empty();
     const auto valveNoiseMode = !valveNoiseEngine.empty();
+    const auto turboJetMediaMode = !turboJetMediaEngine.empty();
     const auto irMode = !irEngine.empty();
+    const auto popsMode = !popsEngine.empty();
     // One engine against itself with one factor switched.
-    const auto selfMode = stageMode || valveNoiseMode || irMode;
+    const auto selfMode = stageMode || valveNoiseMode || turboJetMediaMode || irMode || popsMode;
     // Both sides come out of the simulator: no recording to pair.
     const auto pairedMode = variantMode || selfMode;
     if (selfMode && (static_cast<int>(stageMode) + static_cast<int>(valveNoiseMode)
-                         + static_cast<int>(irMode) > 1
+                         + static_cast<int>(turboJetMediaMode) + static_cast<int>(irMode)
+                         + static_cast<int>(popsMode) > 1
                      || variantMode || !requestedEngines.empty() || !manifestPath.empty()
                      || !refs.empty() || requireReferences)) {
-        std::cerr << "--output-stage, --valve-noise and --impulse-response pair one"
+        std::cerr << "--output-stage, --valve-noise, --turbo-jet-media, --pops and --impulse-response pair one"
                      " engine with itself; they take no other engine or reference"
                      " option, and only one of them at a time.\n";
         return 1;
@@ -997,7 +1057,9 @@ int main(int argc, char** argv) {
     std::vector<std::string> wanted { "2JZ", "LS3", "Hayabusa" };
     if (variantMode) wanted = comparedEngines;
     else if (selfMode)
-        wanted = { stageMode ? stageEngine : valveNoiseMode ? valveNoiseEngine : irEngine };
+        wanted = { stageMode ? stageEngine : valveNoiseMode ? valveNoiseEngine
+                   : turboJetMediaMode ? turboJetMediaEngine
+                   : popsMode ? popsEngine : irEngine };
     else if (!requestedEngines.empty()) wanted = requestedEngines;
     struct Selected { std::string label; const EngineConfig* config; };
     std::vector<Selected> selected;
@@ -1189,7 +1251,9 @@ int main(int argc, char** argv) {
         { "mode", variantMode ? "variant"
                   : stageMode ? "output-stage"
                   : valveNoiseMode ? "valve-noise"
-                  : irMode ? "impulse-response" : "reference" },
+                  : turboJetMediaMode ? "turbo-jet-media"
+                  : irMode ? "impulse-response"
+                  : popsMode ? "pops" : "reference" },
         { "target_lufs", targetLufs },
         { "peak_ceiling", peakCeiling },
         { "seed", seed },
@@ -1218,12 +1282,30 @@ int main(int argc, char** argv) {
             { "applies_to", "subject side only; the control is a second render as played" },
         };
     }
+    if (turboJetMediaMode) {
+        key["engine"] = selected[0].config->name;
+        key["turbo_jet_media"] = {
+            { "switch", "RealtimeEngineAudio::setTurboJetOwnMediaEnabled" },
+            { "applies_to", "subject side only: each turbocharger jet in its own gas; the control"
+                            " is a second render as played (the intake runners' mean gas)" },
+        };
+    }
     if (irMode) {
         key["engine"] = selected[0].config->name;
         key["impulse_response"] = {
             { "file", std::filesystem::absolute(irFile).string() },
             { "applies_to", "subject side only, every exhaust path; the control is"
                             " a second render in free field" },
+        };
+    }
+    if (popsMode) {
+        key["engine"] = selected[0].config->name;
+        Json settings = Json::object();
+        for (const auto& [id, value] : popsSettings) settings[id] = value;
+        key["pops"] = {
+            { "backfires", "on for both sides (late-spark overrun, the engine's own calibration)" },
+            { "settings", settings },
+            { "applies_to", "subject side only; the control is a second render with the tables as generated" },
         };
     }
     for (const auto& segment : segments) {
@@ -1264,7 +1346,10 @@ int main(int argc, char** argv) {
         // run, or an idle and a rev clip could disagree about the engine's state.
         RenderOptions subjectOptions;
         subjectOptions.valveTurbulenceNoise = valveNoiseMode;
+        subjectOptions.turboJetOwnMedia = turboJetMediaMode;
         if (irMode) subjectOptions.impulseResponse = irFile;
+        subjectOptions.backfires = popsMode;
+        if (popsMode) subjectOptions.calibrationSettings = popsSettings;
         auto fullClip = renderTrajectory(*renderCase.subject, sampleRate, timing,
                                          subjectOptions);
         // In variant mode the control is a second full render of the baseline
@@ -1275,7 +1360,11 @@ int main(int argc, char** argv) {
         if (stageMode) {
             controlFullClip = fullClip;
             applyOutputStage(fullClip, outputStageDriveDb);
-        } else if (valveNoiseMode || irMode) {
+        } else if (popsMode) {
+            RenderOptions controlOptions;
+            controlOptions.backfires = true;
+            controlFullClip = renderTrajectory(*renderCase.subject, sampleRate, timing, controlOptions);
+        } else if (valveNoiseMode || turboJetMediaMode || irMode) {
             // A second render of the same engine as the application plays it.
             controlFullClip = renderTrajectory(*renderCase.subject, sampleRate, timing);
         } else if (renderCase.controlEngine != nullptr) {

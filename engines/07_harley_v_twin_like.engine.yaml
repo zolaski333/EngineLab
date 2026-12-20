@@ -43,9 +43,10 @@ engine:
   # +3.77% against the same two committed anchors without relaxing their gate.
   # The thermally perfect gas took the over-efficiency this fit hid: 0.42 then
   # measured -8.6 % and -25.5 %; 0.58 measures +6.9 % and -5.7 % (journal
-  # 2026-11-05).
+  # 2026-11-05). 0.55 since the flame's residual dilution follows Poulos and
+  # Heywood (2026-11-15): the same burn rate at the anchor (residual 3.5 %).
   combustion_calibration:
-    chamber_turbulence_intensity_ratio: 0.58
+    chamber_turbulence_intensity_ratio: 0.55
   uses:
     fuel: pump_gasoline_95
     injection: sequential_port

@@ -9,10 +9,17 @@
 #include <array>
 
 #include <enginelab/foundation/ReedValve.hpp>
+#include <enginelab/foundation/TwoStrokeScavenging.hpp>
 
 namespace enginelab {
 inline constexpr std::uint32_t minimumSupportedEngineSchemaVersion { 1 };
-inline constexpr std::uint32_t currentEngineSchemaVersion { 9 };
+/** The engine file schema this build writes. Raise it when an older reader
+    would misread a file: a key whose meaning changes, or a migration. Since
+    schema 10 a reader names every key it does not read (EngineDecodeResult::
+    unknownKeys), so a new key whose absence keeps the old behaviour needs no
+    new schema; schema 9 readers (0.15.1 and earlier) dropped such keys in
+    silence, hence schema 10. */
+inline constexpr std::uint32_t currentEngineSchemaVersion { 10 };
 
 
 enum class EngineCycle : std::uint8_t { fourStroke, twoStroke, rotary };
@@ -187,6 +194,14 @@ struct CamshaftConfig final {
      *  saturates at, read off a flow bench; 0 keeps the literature's
      *  production figure (0.51). */
     double exhaustPortHeadAreaFraction { 0.0 };
+    /** The exhaust port's effective diameter, mm, all of a cylinder's exhaust
+     *  valves together: the one round hole that flows what the port flows at
+     *  full lift, the size its pipe is compared with (owner 2026-11-30: a
+     *  per-valve figure read 25 mm against a 36 mm primary). When set it wins
+     *  over exhaustPortHeadAreaFraction, and a new valve diameter or count
+     *  leaves the port as it is (owner 2026-11-27: a port is a hole in the
+     *  head, not a share of the valve). 0: the fraction. */
+    double exhaustPortDiameterMm { 0.0 };
 };
 
 /** Length of the common trunk the scalar exhaust geometry gives its
@@ -782,6 +797,13 @@ enum class AfterfireBlocker : std::uint32_t {
     /** The overboost cut holds the fuel: the overrun map must not refuel it
      *  (audit PG-06). */
     overboostCut = 1U << 9,
+    /** Above the pops' maximum speed (calibration `afterfire.max_rpm`). */
+    aboveMaximumRpm = 1U << 10,
+    /** Coolant under the pops' minimum (`afterfire.min_coolant_c`). */
+    coolantTooCold = 1U << 11,
+    /** The pops' time on this lift has run out (`afterfire.max_time_s`
+     *  and `afterfire.decay_s`), until the throttle opens again. */
+    timeUp = 1U << 12,
 };
 
 [[nodiscard]] constexpr bool afterfireBlocked(std::uint32_t mask,
@@ -849,8 +871,13 @@ enum class ActiveLimit : std::uint32_t {
     /** The boost ran past its target by the overboost margin: the ECU cuts
      *  the fuel until it falls back. */
     overboostCut = 1U << 8,
-    /** A turbocharger runs past its top speed line (or its wheel burst). */
-    turboOverspeed = 1U << 9
+    /** A turbocharger runs past its top speed line. */
+    turboOverspeed = 1U << 9,
+    /** The wastegate is wide open and the boost is still past its target:
+     *  the gate is too small for the exhaust flow (boost creep), and more
+     *  boost brings more exhaust (2JZ EXTREME, owner 2026-11-27: a 900 mm2
+     *  gate held 4.5 for 3.0; 2,500 mm2 held 3.00). */
+    boostCreep = 1U << 10
 };
 [[nodiscard]] constexpr bool hasActiveLimit(std::uint32_t mask, ActiveLimit bit) noexcept {
     return (mask & static_cast<std::uint32_t>(bit)) != 0U;
@@ -987,7 +1014,19 @@ struct SolverConfig final {
     double maximumMechanicalFrequencyHz { 60'000.0 };
     double maximumCrankDegreesPerStep { 2.0 };
     std::uint32_t gasSubsteps { 1 };
+    /** Opt-in, mm: the exhaust ducts within this reach upstream of each
+     *  outlet are cut to the network's own CFL length (its shortest cell),
+     *  so the time step is unchanged and only the cell count grows. A coarse
+     *  cell there lets the outside air's oxygen reach the valve at idle (a
+     *  designed sport 125 traps 1.8 x the charge it delivers; journals
+     *  2026-11-02 and 2026-12-19).
+     *  Zero, the default, leaves the mesh as it was. */
+    double exhaustOutletRefinementMm { 0.0 };
 };
+
+/** The reach the app's "Fine outlet mesh" switch sets, mm: the one measured
+ *  (journal 2026-11-02). */
+inline constexpr double defaultExhaustOutletRefinementMm = 300.0;
 
 struct TransmissionConfig final {
     std::vector<double> gearRatios { 2.97, 2.07, 1.43, 1.00, 0.84, 0.56 };
@@ -1154,11 +1193,72 @@ struct ForcedInductionConfig final {
      * The catalogue engines have none authored: with a real one their
      * torque rises 19-29 % above their makers' figures (journal 2026-10-15). */
     double intercoolerEffectiveness { 0.0 };
-    /** A turbocharger's top speed line, one unit, rpm: past it the wheel
-     * loses its efficiency fast and is damaged, until it bursts. 0: 1.3 x
-     * the design speed (turboMaximumShaftSpeedRpm). */
-    double maximumShaftSpeedRpm { 0.0 };
+    /** The turbine's flow as its nozzle ring and rotor in series (Watson and
+     * Janota 1982, 15.10.1; gasdynamics::turbineNozzleRotorFlowRatio): the
+     * same choked flow as `turbineFlowAreaMm2`'s nozzle, reached near an
+     * overall ratio of 3.5 instead of 1.85, and up to 12 % less flow below
+     * it. Off (the default): one isentropic nozzle of that area. Read by the
+     * exhaust network's turbine faces (not by an engine whose paths have
+     * none, which keeps the lumped outlet turbine). */
+    bool turbineNozzleAndRotor { false };
+    /** Each turbocharger's size against the unit above (index = unit): its
+     * flow (compressor design flow, turbine and wastegate areas) times the
+     * size, its wheels times its root at the same tip speed (design speed
+     * over the root, inertia times size^2.5, bearing loss times the root),
+     * as `withTurbochargerCount` sizes a unit. All 1 (the default):
+     * identical units. 0.1 to 10; units past `turbochargerCount` unused. */
+    std::array<double, maximumTurbochargers> unitSizes { 1.0, 1.0, 1.0, 1.0 };
+    /** Sequential twin turbochargers (two units only): unit 1 (the primary)
+     *  runs alone at low speed; the ECU then opens unit 2's exhaust cut-off
+     *  valve, and its charge-control valve once its compressor holds the
+     *  charge's pressure, so both run at high speed. Every exhaust path feeds
+     *  both turbines (one manifold, the cut-off valve at the secondary's
+     *  inlet). A fixed turbine's effective area is what makes boost rise with
+     *  speed (Watson and Janota 1982, 10.4, fig. 10.23): switching a second
+     *  turbine in is that area in two steps. Off (the default): parallel
+     *  units, always both. */
+    bool sequential { false };
+    /** The engine speed and the boost, as a share of the target's gauge
+     *  boost, at and above which the ECU opens the secondary. */
+    double sequentialSwitchRpm { 4'000.0 };
+    double sequentialSwitchBoostShare { 0.8 };
+    /** It closes again below the switch speed less this, or below this share
+     *  of the target's gauge boost (and never within
+     *  `sequentialMinimumDwellSeconds` of the last switch). */
+    double sequentialHysteresisRpm { 300.0 };
+    double sequentialReturnBoostShare { 0.4 };
+    /** Pre-spool: from this speed (with the switch's boost) a bypass valve
+     *  passes `sequentialPreSpoolAreaShare` of the secondary turbine's area
+     *  while its cut-off valve is still shut, so its shaft is turning when
+     *  the valve opens. 0: none. */
+    double sequentialPreSpoolRpm { 0.0 };
+    double sequentialPreSpoolAreaShare { 0.15 };
+    /** The valves' actuators: seconds from shut to open (linear in area). */
+    double sequentialValveSeconds { 0.1 };
 };
+static_assert(maximumTurbochargers == 4, "unitSizes' initialiser and its validation list four units");
+
+/** The shortest time between two switches of a sequential pair's stage:
+ *  the boost dips as the secondary takes its share of the gas, and without a
+ *  dwell that dip alone could close it again. A modelling choice (no source
+ *  in hand gives the makers' logic). */
+inline constexpr double sequentialMinimumDwellSeconds = 0.5;
+
+/** True for a sequential pair: a turbocharged engine with exactly two units
+ *  and `sequential` set. */
+[[nodiscard]] inline bool sequentialTurbochargers(const ForcedInductionConfig& turbo) noexcept {
+    return turbo.enabled && turbo.type == ForcedInductionType::turbocharger && turbo.sequential
+        && turbo.turbochargerCount == 2U;
+}
+
+/** One turbocharger of `turbo` (`unitSizes[unit]`): the shared unit itself
+ *  when its size is 1, else that unit scaled. Its compressor design flow is
+ *  scaled only when authored; an engine-derived one is scaled by the
+ *  caller (compressorDesignMassFlowKgPerSecond). */
+[[nodiscard]] ForcedInductionConfig turbochargerUnit(const ForcedInductionConfig& turbo, std::size_t unit) noexcept;
+
+/** True when the first `turbochargerCount` units are all of size 1. */
+[[nodiscard]] bool turbochargerUnitsIdentical(const ForcedInductionConfig& turbo) noexcept;
 
 /** A compressor map's top speed line over the centre of its map: a map's
  *  peak-efficiency island sits at 75-80 % of its highest speed line. The
@@ -1166,11 +1266,12 @@ struct ForcedInductionConfig final {
  *  load (journal 2026-11-11). */
 inline constexpr double turboDefaultMaximumSpeedOverDesign = 1.3;
 
-/** One turbocharger's top speed line, rpm: the authored one, else 1.3 x its
- *  design speed. */
+/** One turbocharger's top speed line, rpm: 1.3 x its design speed, where
+ *  its map ends and its efficiency falls (compressorOverspeedEfficiencyScale).
+ *  The wheel is not damaged past it: the owner took the burst wheel out
+ *  (2026-11-27), as it only stopped the boost of a line set by mistake. */
 [[nodiscard]] inline double turboMaximumShaftSpeedRpm(const ForcedInductionConfig& turbo) noexcept {
-    return turbo.maximumShaftSpeedRpm > 0.0 ? turbo.maximumShaftSpeedRpm
-        : turboDefaultMaximumSpeedOverDesign * turbo.designShaftSpeedRpm;
+    return turboDefaultMaximumSpeedOverDesign * turbo.designShaftSpeedRpm;
 }
 
 /** Engine temperatures; the realistic (unregulated) model is
@@ -1473,6 +1574,12 @@ struct TwoStrokeConfig final {
      *  cylinder the simulator had before the model existed. See
      *  `TwoStrokeScavenging.hpp` for what the length buys. */
     double scavengeLoopLengthRatio { 1.8 };
+    /** A measured scavenging curve in place of the loop race above (Blair
+     *  1996, Eq. 3.3.3 and Fig. 3.16; `TwoStrokeScavenging.hpp`): the exhaust
+     *  port's purity follows the cylinder's own SE-SR curve from the
+     *  single-cycle rig. Off unless authored; the loop length then no longer
+     *  reaches the physics. */
+    ScavengeCurve scavengeCurve {};
     /** An exhaust power valve (Yamaha's YPVS and its kind): a blade or drum
      *  in the port's roof that lowers it at low speed, so the port opens later
      *  and the exhaust keeps more of the stroke, and lifts out of the way as
@@ -1891,6 +1998,13 @@ struct CylinderState final {
     std::uint32_t completedIgnitionEventsLastCycle { 0 };
     double commandedSparkPhaseLastCycle { -1.0 };
     double completedIgnitionPhaseLastCycle { -1.0 };
+    /** Where the flame's burned fraction crossed 10, 50 and 90 % in the
+     *  last completed cycle (cycle phase; -1 when it did not). With the
+     *  commanded spark phase above they give the flame-development angle
+     *  (spark to 10 %, Heywood 9.2.3) and the rapid-burning angle. */
+    double burn10PhaseLastCycle { -1.0 };
+    double burn50PhaseLastCycle { -1.0 };
+    double burn90PhaseLastCycle { -1.0 };
     /** True only after this cylinder has produced a fuelled charge observation
      * in the current observation epoch. Fuel cut and spark cut invalidate the
      * epoch; the numeric AFR is then retained only as last-known telemetry. */
@@ -2014,6 +2128,10 @@ struct EngineState final {
      *  the cylinders send cool unlit charges that burn in the manifold. The
      *  cylinders' mean without a turbine face in the gas network. */
     double turbineInletTemperatureC { 22.0 };
+    /** The same gas without the probe's lag: the element before each turbine
+     *  face at the end of the last exhaust advance. The cylinders' mean
+     *  without a turbine face in the gas network. */
+    double turbineInletGasTemperatureC { 22.0 };
     double knockLevel { 0.0 };
     double misfireRate { 0.0 };
     /** Monotonic physical event counters. `misfireRate` is deliberately
@@ -2212,6 +2330,20 @@ struct EngineState final {
     double fuelFlowGramsPerSecond { 0.0 };
     double fuelConsumedGrams { 0.0 };
     double fuelConsumedLitres { 0.0 };
+    /** The cylinders' energy ledger since the engine was built, joules,
+     *  telemetry only (nothing reads it back): the heat their combustion
+     *  released (end-gas autoignition and nitrous included), the heat their
+     *  gas gave the walls (negative if the walls heated it), the part of it
+     *  given while both valves (a two-stroke's ports) were shut, and the
+     *  p-dV work of the whole cycle and of its gas-exchange strokes alone
+     *  (gauge pressure, as `pumpingMeanEffectivePressureBar`; gross work is
+     *  the first minus the second). Differences over a window are what
+     *  `EngineLabDynoSweepHarness --energy-balance` splits the fuel into. */
+    double cylinderHeatReleaseJoules { 0.0 };
+    double cylinderWallHeatJoules { 0.0 };
+    double cylinderSealedWallHeatJoules { 0.0 };
+    double cylinderIndicatedWorkJoules { 0.0 };
+    double cylinderPumpingWorkJoules { 0.0 };
     /** Average since the engine was built (fuel burnt standing still included). */
     double fuelEconomyLitresPer100Km { 0.0 };
     /** Fuel flow now, by volume; what a standing car shows instead of L/100 km. */
@@ -2280,13 +2412,18 @@ struct EngineState final {
          * from 1.5 it chokes. */
         double compressorFlowCoefficientRatio { 0.0 };
         double compressorEfficiency { 0.0 };
-        /** Damage from running past the top speed line, 0-1; at 1 the
-         * wheel has burst: the shaft stops and the compressor makes no
-         * boost until the engine is reset. */
-        double wheelDamage { 0.0 };
     };
     std::uint32_t turbochargerCount { 0 };
     std::array<Turbocharger, maximumTurbochargers> turbochargers {};
+    /** A sequential pair (ForcedInductionConfig::sequential): the stage the
+     *  ECU commands (0 the primary alone, 1 pre-spooling the secondary, 2
+     *  both), the secondary's exhaust cut-off and pre-spool valves' strokes
+     *  (0 shut, 1 open), its charge-control valve, and the switches made. */
+    std::uint32_t sequentialStage { 0 };
+    double sequentialExhaustValve { 0.0 };
+    double sequentialPreSpoolValve { 0.0 };
+    bool sequentialChargeValveOpen { false };
+    std::uint32_t sequentialSwitchCount { 0 };
     /** Last resolved ECU command. These are diagnostic telemetry, not a
      * second control path: EngineSimulator publishes the exact command that
      * already drove injection and combustion in the current sub-step. */

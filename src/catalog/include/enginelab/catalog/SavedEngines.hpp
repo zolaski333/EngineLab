@@ -32,6 +32,12 @@ struct SavedEngineRead final {
     std::string error;
     /** Values clamped into their range to load the file, one line each. */
     std::vector<std::string> warnings;
+    /** Keys of the file this version does not read (EngineDecodeResult::
+        unknownKeys; `ecu_calibration` is read here, so never one of them):
+        the engine loads without their values. */
+    std::vector<std::string> unknownKeys;
+    /** The EngineLab version the file says wrote it, or empty. */
+    std::string writtenBy;
 };
 
 struct SavedEngineLoad final {
@@ -41,7 +47,14 @@ struct SavedEngineLoad final {
     std::vector<std::string> errors;
     /** One line per value clamped into its range ("file: what"). */
     std::vector<std::string> warnings;
+    /** One line per loaded file holding keys this version does not read
+        ("file: saved by EngineLab x, not read: key, key"). */
+    std::vector<std::string> unreadKeys;
 };
+
+/** "file: saved by EngineLab x, not read: key, key" -- a load report's line
+    for a file whose `read.unknownKeys` is not empty. */
+[[nodiscard]] std::string unreadKeysLine(const std::filesystem::path& file, const SavedEngineRead& read);
 
 /** `<folder>/<name>.json`, the name made safe for a file system. */
 [[nodiscard]] std::filesystem::path savedEngineFile(const std::filesystem::path& folder, std::string_view name);

@@ -7,6 +7,255 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+### Added
+
+- **A fine outlet mesh, per engine, off by default.** The exhaust designer's
+  *Fine outlet mesh* switch (`solver.exhaust_outlet_refinement_mm` in the
+  engine file and in scripts) cuts the last 0.3 m before each outlet into
+  the exhaust's finest cells, so outside air no longer leaks back to the
+  valves through one coarse cell at idle. The time step is unchanged; the
+  work grows with the cells (a 125 cc single keeps 1.5x real time instead of
+  2.2x on the reference PC) and the sound moves a little. Engines without it
+  run and sound exactly as before.
+
+
+- **The turbine inlet's temperature is shown.** Anti-lag's exhaust limit
+  reads a probe at the turbine inlet, but the app showed only the
+  cylinders' mean (*Exhaust gas*), about 500 C while the turbine inlet is
+  past 1,000 C. A turbocharged engine's *Exhaust gas* readout now has the
+  turbine inlet as its second line (amber while anti-lag is held off by
+  it), the turbo's inspector lists it, the drive log gains a
+  `turbine_inlet_c` column before `limits`, and the Equipment window's
+  anti-lag line gives it with its limit, working or let go. The engine runs
+  as before.
+- **Sequential twin turbochargers, as an option.** Two turbochargers can
+  run one after the other (`sequential` in the engine file, "Sequential" in
+  the turbo inspector, "2, sequential" in New engine): turbo 1 alone at low
+  speed, where all the exhaust drives it and the boost comes sooner; above
+  the switch speed, on boost, the ECU opens turbo 2's exhaust valve, then
+  its charge valve once its compressor holds the charge's pressure, and
+  both run. The switch dips the boost and torque for a moment, as on the
+  real systems; an optional pre-spool valve lets a little gas through turbo
+  2 before it opens and makes the dip smaller. It switches back a set speed
+  lower (hysteresis), so it does not hunt. Off by default; every existing
+  engine runs exactly as before.
+- **The ECU tuner edits a map as a calibration tool does.** The keyboard
+  moves through the cells (arrows, Shift to select a block, Tab, Page Up /
+  Page Down to step, Ctrl+Z / Ctrl+Y); Ctrl+C / Ctrl+V copy and paste a
+  block to and from a spreadsheet (a French one's semicolons and decimal
+  commas included). A number beside the tool row sets the selection to it,
+  adds it or scales by it in percent. A map exports to CSV and reads a CSV
+  of the same size back, breakpoints and values. A double-click on a speed
+  or load breakpoint moves it, the cells re-interpolated so the engine runs
+  as before at every breakpoint (or kept, with *Axes: keep values*). The
+  operating point is traced on the map where the ECU reads it, with its
+  last moves; *Compare* tints each cell by its difference from the original
+  or from another calibration file; *View* shows the map as curves (one
+  line a load against speed) or as a 3-D surface. Every edit goes live
+  through the same store as a typed cell, one undo step each; nothing
+  changes until a map is edited.
+- **An accuracy sheet: how close each catalogue engine is to its maker.**
+  *Test > Accuracy sheet…* lists every catalogue engine's simulated peak
+  power and peak torque, with their speeds, beside its maker's rated
+  figures, the gap in %, the figure held at the maker's own speed, and the
+  source. Accepted exceptions (the 13B's power, a road two-stroke at the
+  production mesh) are marked as such; an engine with no sourced figure says
+  "no maker figure". The running engine is highlighted. The figures come
+  from a deterministic dyno run done once (`scripts/accuracy-sheet.ps1`,
+  `assets/accuracy-sheet.csv`): opening the sheet runs nothing.
+- **Why this sound (Listen menu).** A read-only window says, for the
+  running engine, what shapes its sound: the firing order and intervals
+  (even or not, and how often the pattern repeats), which cylinders meet in
+  each exhaust collector and how far apart their pulses arrive, the lengths
+  from port to collector and to the outlet, the mufflers, X- and H-pipes,
+  turbos and intake, and the live speed, load, limiter, fuel cut and
+  afterfire. Everything comes from the engine's geometry and the published
+  telemetry; pipe resonances and muffler losses are textbook estimates and
+  say so. Metric units only. Physics and sound unchanged.
+- **A listening room of your own, off by default.** More (⋯) > *Listening
+  room* > *Load impulse response…* convolves the sound with your own room's
+  impulse response (a WAV, AIFF or FLAC file; EngineLab ships none), as the
+  last stage before the output limiter, with a 25-100 % wet mix. The
+  response is normalised to unit energy so the level holds, and cut at 3 s
+  (you are told) so the sound stays in real time; changing the
+  file while the engine plays crossfades without a click. A file that is not
+  a usable response is refused with its reason. The choice is saved and
+  restored at start-up. Off, the sound is unchanged bit for bit. A pass-by
+  recording keeps what you hear, room included; the offline audio export and
+  the loop packs are rendered without it.
+- **Turbochargers of different sizes on one engine.** With two or more
+  turbochargers, the turbo inspector sets each unit's size against the
+  others (`unit_sizes` in the engine file): a smaller unit has less flow
+  and smaller wheels, spins faster and spools sooner. All sizes 1 (the
+  default) run as before.
+- **A radial turbine's flow, as an option.** `turbine_nozzle_and_rotor`
+  (the turbo inspector's "Radial turbine flow") passes the turbine's gas
+  through a nozzle ring and a rotor in series (Watson & Janota): the same
+  flow once choked, up to 12 % less at low pressure ratios. Off by default.
+- **A two-stroke's port corners, in the app and in scripts.** The exhaust
+  and transfer ports' inspector has a "Corner radius" (and lists it when
+  set), and engine scripts take `two_stroke.exhaust_port_corner_radius_mm`
+  and `two_stroke.transfer_port_corner_radius_mm`. A rounded corner opens
+  the port more slowly than a square one; it was only in engine files and
+  in New engine. A plain port becomes one window to take it; left at 0,
+  nothing changes.
+- **Boost creep is named.** A wastegate too small for its exhaust flow lets
+  the boost run past its target while wide open (a 900 mm2 gate held 4.5
+  for a 3.0 target on a heavily boosted six). The engine panel's limits
+  read "boost creep" and the status bar says to give the wastegate more flow
+  area.
+- **A twin-turbo V can have an H- or an X-pipe.** New engine's "H-pipe" and
+  "X-pipe" exhausts, and the exhaust designer's + H-PIPE / + X-PIPE, now
+  take a turbocharged V: each bank keeps its own turbine on its collector,
+  and the balance pipe or X goes after the turbines, in the downpipes. Both
+  used to refuse it. Engines without one run exactly as before.
+- **Features off by default, in one window.** *⋯ > Features off by default…*
+  lists, read-only, the 28 features a new engine has off (individual
+  throttles, VTEC, the cam phaser, compressor surge, radial turbine flow,
+  the intercooler, nitrous, the active exhaust valve, the engine brake,
+  afterfire, the wet limiter, cycle variation, tyre grip, the automatic
+  gearbox, six two-stroke options, launch control, the overboost cut,
+  anti-lag, and five settings of the app), each with what it does, where it
+  is turned on and its measured cost, dated from the journal. A test fails
+  when an engine file gains an off-by-default switch the list does not
+  name.
+
+### Changed
+
+- **A rotary is counted in rotors.** The engine plate read the 13B as
+  "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders; it
+  now reads "Rotary, 2 rotors · 1 309 cm³", the displacement the New engine
+  window gives. The cycle strip under the 3-D view names a rotary's rows
+  R1 F1 to R2 F3, rotor and face, as the exhaust designer does, instead of
+  C1 to C6. A user guide (`docs/user-guide.md`) covers the application end
+  to end.
+
+- **Choosing another engine no longer freezes the window while its 3-D
+  view is drawn.** The view is built in the background, as an edit's
+  already was: the window answers at once, the view reads "building the 3-D
+  view…" and the engine appears when it is ready. Building it is also faster
+  (a designed X16 2.4 → 1.1 s, a V8 0.43 → 0.29 s), with the same drawing.
+- **An engine file from another version loads as written, says what it did
+  not read, or says why it cannot load.** Engine files are now schema 10
+  and name the EngineLab version that wrote them. A file holding settings
+  this version does not read (a newer version's, or a misspelt key) still
+  loads, and a notice lists them: their values are not in the engine, and a
+  save drops them. The same notice follows an *Apply* in the JSON engine
+  editor, and the startup report lists a saved engine's unread settings. A
+  file from a newer schema is refused with a message naming both versions.
+  Every older file (schemas 1 to 9) loads exactly as before. 0.15.1 and
+  earlier refuse a schema 10 file ("Unsupported schema version") instead of
+  loading it without the settings added since schema 9 began, about 120 of
+  them (two-stroke ports and reeds, carburettors, nitrous, engine brake,
+  exhaust valve, rotary, gearbox styles...). Values clamped into range on an
+  import are now shown too; they were only listed for saved engines.
+
+- **The exhaust port is drawn at its size, and keeps it.** The 3-D view drew
+  every four-stroke's exhaust port at a third of the bore, whatever was set,
+  so a new port diameter moved nothing on screen; it now draws the port the
+  engine flows (a production port looks as before). The diameter set in the
+  app is kept in millimetres (`exhaust_port_diameter_mm` on the camshaft): a
+  new exhaust valve diameter no longer drags the port with it.
+
+- **The exhaust port's diameter is the whole port, the size of its pipe.**
+  The editor showed it per valve while the 3-D view drew all the valves in
+  one hole, so a 36 mm primary sat on a port that read 25 mm. It now reads
+  and sets the whole port (both valves of a four-valve head together), with
+  the per-valve figure beside it; the engine flows the same. A rotary's
+  exhaust port is set the same way, and drawn at its size instead of a
+  third of the face. A two-stroke's exhaust port opens its window's editor
+  (width, timing, power valve) and is drawn as the round hole of its
+  window's full area. A primary now flares from its port's bore to its own
+  instead of meeting it in a step.
+
+- **Individual throttles are as wide as their runners.** The designer and
+  the throttle layout choice shared the single body's area out between the
+  runners, so a sport four's plates were narrower than their runners (a
+  K20A's 31.9 mm in 40.4 mm runners): a restriction at full throttle, and a
+  step drawn in each runner. A plate in a runner now takes the runner's bore
+  where it sits, and the 3-D view lines each body up on its runner. Bodies
+  ahead of the plenum keep the total area, as before. Only new designs and a
+  new throttle layout choice change: saved engines keep their plates. A
+  designed K20A gains up to 9 % at the top; a designed LS3 with individual
+  throttles loses up to 16 %, the share its narrow plates had been adding by
+  amplifying the runner's ram wave (135 kPa in the port, without boost).
+
+- **The status bar shows only what lasts, the worst first.** It lit on most
+  engines that ran well: an engine at its rev limiter read as over-revving
+  (twelve of the eighteen catalogue engines cut above their redline), and a
+  tip-in's lean cycle or one rich frame showed as a fault. Over-revving is
+  now measured against the limiter, 2 % past it as the engine's damage is; a
+  reading shows once it has held a second and goes a second after it ends,
+  except one that damages the engine now, which shows at once; grip at its
+  limit is information, not a fault. The firing-pressure fault gives its
+  numbers, the pressure and the engine's limit.
+
+- **No more freeze on a live edit.** Every edit taken by the running engine
+  rebuilt the 3-D scene on the interface's thread (up to 0.4 s, twice for an
+  edit touching two groups), and the view stood still meanwhile. It is now
+  built beside it, and the view draws the old scene until the new one is
+  ready.
+
+- **The flame feels residual gas as published (issue #9).** A charge
+  diluted by what stayed in the cylinder burns slower by Poulos and
+  Heywood's law, felt by the turbulent front as Hires, Tabaczynski and
+  Novak derive it; a throttle no longer slows the flame on top of that.
+  Every maker's full-load point still passes; idles change (their sound
+  too), and four catalogue engines get more idle air to keep theirs:
+  flat-6, 2JZ, Hayabusa, CP4.
+
+- **Four-stroke petrol engines burn and lose heat as measured.** A
+  four-stroke piston engine now burns 97 % of the fuel its oxygen allows
+  (NACA Report 616), in place of an unsourced 82-93 % that fell at low
+  piston speed, and its walls take Woschni's combustion term, as the
+  diesel's already did. The two were hiding each other: unburnt fuel
+  masked a cylinder that converted what it burnt too well. At lambda 1
+  a K20A's best brake efficiency is now 0.39, under the 0.40 measured on
+  a modern 13:1 engine (EPA's A25A benchmark). Full-load torque moves
+  by a few percent (more at 2,000 rpm), idles within 20 rpm, the sound
+  within a dB but the five-cylinder's (louder). Two-strokes and the
+  rotary keep their previous combustion.
+
+### Added
+
+- **Limits on the pops and bangs, in the ECU tuner.** With backfires on
+  (Audio workshop), the *Pops and bangs* page sets how long the overrun
+  pops last on one lift, how long they take to thin out after that, the
+  speed above which and the coolant temperature under which they do not
+  run (`afterfire.*` in the ECU tables). All 0, the default: the pops run
+  as before. Without backfires they do nothing.
+- **Turbochargers of different sizes on one engine.** With two or more
+  turbochargers, the turbo inspector sets each unit's size against the
+  others (`unit_sizes` in the engine file): a smaller unit has less flow
+  and smaller wheels, spins faster and spools sooner. All sizes 1 (the
+  default) run as before.
+- **A radial turbine's flow, as an option.** `turbine_nozzle_and_rotor`
+  (the turbo inspector's "Radial turbine flow") passes the turbine's gas
+  through a nozzle ring and a rotor in series (Watson & Janota): the same
+  flow once choked, up to 12 % less at low pressure ratios. Off by default.
+- **Boost creep is named.** A wastegate too small for its exhaust flow lets
+  the boost run past its target while wide open (a 900 mm2 gate held 4.5
+  for a 3.0 target on a heavily boosted six). The engine panel's limits
+  read "boost creep" and the status bar says to give the wastegate more flow
+  area.
+
+### Removed
+
+- **The "Over 3 s / Next cycle" button** of the bore, stroke, connecting rod,
+  valve and camshaft edits. The two could not be told apart by ear, and a
+  valve or mass edit restarts the engine anyway; the pause seen with both
+  was the interface rebuilding its 3-D scene (see Changed). Every such edit
+  now reaches the running engine at its next cycle.
+
+- **A turbocharger's wheel no longer bursts.** Past its top speed line a
+  wheel was damaged until it burst, and the engine then ran without boost
+  until it was stopped: a line set by mistake (a design speed of 300 krpm
+  with the line on it) stopped a turbo dead under load, with no clue why.
+  The line stays where a compressor map ends (1.3 times the design shaft
+  speed), and past it the wheel still loses its efficiency, which keeps the
+  shaft from running away. The turbo's "Top speed line" setting is gone; a
+  file's `maximum_shaft_speed_rpm` is ignored.
+
 ### Fixed
 
 - **Three or four valves a side, no diameter written.** Each valve kept a
@@ -19,6 +268,65 @@ file formats, always with an in-memory migration).
   was not drawn, and the view used its own, smaller, default diameters. It
   now draws up to four a side at the simulator's diameters; three or four
   stand on an arc inside the bore, their stems leaning to the camshaft.
+- **Screen fixes from a tour of every window.** VTEC's "Engages at" read
+  5,799 rpm for 5,800 and stepped to 5,849; it now steps on whole 50 rpm.
+  The exhaust designer's flow view no longer stacks a V8's eight primaries
+  on top of each other, and at 1,280 x 720 its property fields no longer
+  run under the packing buttons. A rotary's exhaust paths and telemetry
+  layout row count its rotors (the 13B read "6 cyl."). The Fuel window
+  shows its whole note, the pass-by start marker reads "Start -500 m" in
+  full, the new engine table's bore / stroke row shows the bore and stroke
+  given, and a carburetted engine's telemetry lists no injectors. Figures
+  meant without decimals lose them ("758.333 rpm" in the ECU tuner), the
+  Equipment window writes °C, the "VTEC" heading keeps its capitals, and
+  every tool window is titled "EngineLab - ...".
+- **The 3-D view no longer draws twin exhaust pipes in one place.** A
+  designed inline engine with two pipes or an X-pipe drew both pipes and
+  both silencers on top of each other, a motorcycle V4's X-pipe did the
+  same, and the Hayabusa-like 4-2-1 ran one secondary through the other
+  into its merge. They now stand side by side. Drawing only: the sound and
+  the simulation are unchanged.
+- **Each exhaust tip flames with its own afterfire.** The 3-D view lit
+  every outlet's flame with the whole engine's afterfire, so a pop in one
+  bank of a dual exhaust lit both tips, and each of the Merlin's twelve
+  stacks flamed whenever any cylinder popped. Each flame now shows the
+  afterfire of the gas that leaves by its outlet: a separate bank, or two
+  banks joined by an H-pipe, flames at its own tip; an X-pipe or one muffler
+  with two tips shares its flame between them. A single outlet looks as
+  before; the sound and the engine do not change.
+- **A turbocharged engine file with an H or an X between its banks drives
+  each bank's turbine.** The simulator put one turbine on the H's far side,
+  so the other bank's pipe bypassed it and a second turbocharger never
+  turned (a designed twin-turbo V8 held 1.16 at full load, 1.96 now); with
+  an X it applied the turbine at the tailpipes instead.
+- **An engine script's port timing and width work on a two-stroke with
+  port windows.** Over a base engine whose ports are windows, the script
+  wrote a scalar the windows masked and the engine was refused; the
+  windows now move and scale with the group, as in the app's port editor.
+
+- **A two-stroke with transfer ducts of its own sounds and reads all of
+  them.** The intake sound and the intake runner's pressure took the
+  first duct's port alone; they now weigh every duct by its open area.
+  Engines without ducts (every built-in one) are unchanged.
+- **An engine file that names the `direct_injection` part injects on the
+  intake stroke.** The part injected late in compression, so its
+  injectors could deliver only a sixth of the cycle: a turbocharged
+  five-cylinder ran lean and misfired at full load from 4,500 rpm. It now
+  uses the engine designer's window. Designed engines are unchanged.
+- **An audio export and a loop pack follow the ECU's idle target and rev
+  limiter.** They idled at the engine's configured idle and ran the limiter
+  stage to 3 % over the redline whatever was tuned in the ECU page. A tuned
+  idle target or limiter is now what they run to. An engine left untuned
+  exports exactly as before.
+
+- **The built-in engines idle at their target.** Their idle air was the
+  same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.
+  They now take 12 mm2 a litre, as the engine designer sizes it.
+
+- **Anti-lag stops at its maximum time.** The time limit restarted
+  whenever another exit condition held the system for a frame, so a
+  0.5 s limit could run a full second and let the turbine inlet pass
+  1,050 C. It now counts the whole lift.
 
 ## [0.15.1] — 2026-11-27
 
