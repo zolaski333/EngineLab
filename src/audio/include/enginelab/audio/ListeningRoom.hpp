@@ -31,7 +31,7 @@ struct ListeningRoomImpulse final {
     juce::AudioBuffer<float> samples;
     double sampleRateHz { 0.0 };
     ListeningRoomLoadError error { ListeningRoomLoadError::none };
-    /** Longer than ListeningRoom::maximumImpulseSamples: the tail was cut. */
+    /** Longer than ListeningRoom::maximumImpulseSeconds: the tail was cut. */
     bool truncated { false };
 
     [[nodiscard]] bool ok() const noexcept {
@@ -73,15 +73,29 @@ struct ListeningRoomImpulse final {
  *
  * A mono response is applied to both channels; a stereo one left to left and
  * right to right. The convolution has no latency (non-uniform partitions, a
- * 512-sample head), so the dry and wet parts stay aligned.
+ * 1,024-sample head), so the dry and wet parts stay aligned.
+ *
+ * Cost. A callback must finish every block, so what counts is the worst block,
+ * not the mean (EngineLabListeningRoomBench, journal 2026-12-20): a longer head
+ * lowers the mean but makes one block in every head-length pay the tail's
+ * whole transform (a 4,096 head: 29 % of a 256-sample block at p99 for a 5.4 s
+ * room, against 20 % with 1,024). A response is cut at 3 s (11 % at p99, 2.7 %
+ * mean), with a 20 ms fade: real time is a hard limit, and a listening room
+ * or a car cabin rings well under it.
  */
 class ListeningRoom final {
 public:
-    /** About 5.5 s at 48 kHz; a longer tail is cut (and reported). */
-    static constexpr juce::int64 maximumImpulseSamples = 262'144;
+    /** A longer tail is cut, with a 20 ms fade, and reported. */
+    static constexpr double maximumImpulseSeconds = 3.0;
+    /** What the decoder reads at most: 3 s at 192 kHz. */
+    static constexpr juce::int64 maximumImpulseSamples = 576'000;
     static constexpr float defaultWetMix = 1.0F;
 
-    ListeningRoom();
+    /** The non-uniform convolution's head, in samples (JUCE rounds it up to a
+        power of two, at least 64); the tail runs in partitions of this size. */
+    static constexpr int defaultHeadSamples = 1'024;
+
+    explicit ListeningRoom(int headSamples = defaultHeadSamples);
     ~ListeningRoom();
     ListeningRoom(const ListeningRoom&) = delete;
     ListeningRoom& operator=(const ListeningRoom&) = delete;
@@ -129,7 +143,7 @@ private:
     void installPending() noexcept;
     void collectConsumed();
 
-    juce::dsp::Convolution convolution_ { juce::dsp::Convolution::NonUniform { 512 } };
+    juce::dsp::Convolution convolution_;
     std::atomic<Pending*> incoming_ { nullptr };
     /** Owned by the loading side; freed there once the audio thread is done. */
     std::vector<std::unique_ptr<Pending>> inFlight_;

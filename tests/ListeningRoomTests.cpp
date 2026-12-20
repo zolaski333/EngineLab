@@ -240,6 +240,18 @@ void checkInvalidFilesAreRefused() {
     require(good.ok() && good.samples.getNumSamples() == 101 && !good.truncated, "a delayed-delta WAV decodes");
     require(std::abs(good.samples.getSample(0, 100) - 1.0F) < 1.0e-6F, "a decoded response has unit energy");
 
+    // A response longer than the limit is cut there, faded, and says so.
+    std::vector<float> tail(static_cast<std::size_t>(4.0 * rate), 0.0F);
+    for (std::size_t index = 0; index < tail.size(); ++index)
+        tail[index] = 0.5F * std::exp(-static_cast<float>(index) / 96'000.0F) * (index % 2 == 0 ? 1.0F : -1.0F);
+    const auto cut = ListeningRoom::decode(writeWav(folder.getChildFile("long.wav"), 1, 24, tail));
+    const auto kept = static_cast<int>(ListeningRoom::maximumImpulseSeconds * rate);
+    require(cut.ok() && cut.truncated && cut.samples.getNumSamples() == kept,
+            "a 4 s response is cut at 3 s: " + std::to_string(cut.samples.getNumSamples()));
+    const auto beforeFade = std::abs(cut.samples.getSample(0, kept - 2'000));
+    require(beforeFade > 1.0e-4F && std::abs(cut.samples.getSample(0, kept - 1)) < 0.01F * beforeFade,
+            "the cut is faded over its last 20 ms only");
+
     ListeningRoom room;
     room.prepare(rate, block);
     room.setEnabled(true);

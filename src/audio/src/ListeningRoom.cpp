@@ -13,6 +13,8 @@ constexpr float juceNormalisationInverse = 8.0F;
 constexpr double mixRampSeconds = 0.020;
 /** Below this energy a response is treated as silence (a peak under ~-100 dBFS). */
 constexpr double silentEnergy = 1.0e-10;
+/** The fade where a response longer than the limit is cut. */
+constexpr double cutFadeSeconds = 0.020;
 
 [[nodiscard]] ListeningRoomLoadError fromLoader(ImpulseResponseLoadError error) noexcept {
     switch (error) {
@@ -42,7 +44,8 @@ juce::String describe(ListeningRoomLoadError error) {
     return "unknown error";
 }
 
-ListeningRoom::ListeningRoom() = default;
+ListeningRoom::ListeningRoom(int headSamples)
+    : convolution_(juce::dsp::Convolution::NonUniform { std::max(64, headSamples) }) {}
 ListeningRoom::~ListeningRoom() = default;
 
 ListeningRoomImpulse ListeningRoom::decode(const juce::File& file) {
@@ -53,8 +56,17 @@ ListeningRoomImpulse ListeningRoom::decode(const juce::File& file) {
             ? fromLoader(loaded.error) : ListeningRoomLoadError::empty;
         return refused;
     }
-    auto result = fromSamples(std::move(loaded.samples), loaded.sampleRateHz);
-    result.truncated = loaded.truncated;
+    auto samples = std::move(loaded.samples);
+    auto truncated = loaded.truncated;
+    const auto keep = static_cast<int>(std::ceil(maximumImpulseSeconds * loaded.sampleRateHz));
+    if (samples.getNumSamples() > keep) {
+        samples.setSize(samples.getNumChannels(), keep, true);
+        const auto fade = std::min(keep, static_cast<int>(std::ceil(cutFadeSeconds * loaded.sampleRateHz)));
+        samples.applyGainRamp(keep - fade, fade, 1.0F, 0.0F);
+        truncated = true;
+    }
+    auto result = fromSamples(std::move(samples), loaded.sampleRateHz);
+    result.truncated = truncated;
     return result;
 }
 

@@ -1468,6 +1468,11 @@ void MainComponent::chooseListeningRoomFile() {
             safe->listeningRoom_.enabled = true;
             safe->listeningRoom_.save();
             safe->applyListeningRoom(true);
+            if (safe->listeningRoomImpulse_->truncated)
+                safe->showError(utf8("Impulse response shortened"),
+                    file.getFileName() + utf8(" rings longer than ")
+                        + juce::String(ListeningRoom::maximumImpulseSeconds, 0)
+                        + utf8(" s: its tail was cut there (with a short fade), to keep the sound in real time."));
         });
 }
 
