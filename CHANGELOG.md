@@ -92,6 +92,17 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **A listening room of your own, off by default.** More (⋯) > *Listening
+  room* > *Load impulse response…* convolves the sound with your own room's
+  impulse response (a WAV, AIFF or FLAC file; EngineLab ships none), as the
+  last stage before the output limiter, with a 25-100 % wet mix. The
+  response is normalised to unit energy so the level holds, and cut at 3 s
+  (you are told) so the sound stays in real time; changing the
+  file while the engine plays crossfades without a click. A file that is not
+  a usable response is refused with its reason. The choice is saved and
+  restored at start-up. Off, the sound is unchanged bit for bit. A pass-by
+  recording keeps what you hear, room included; the offline audio export and
+  the loop packs are rendered without it.
 - **Turbochargers of different sizes on one engine.** With two or more
   turbochargers, the turbo inspector sets each unit's size against the
   others (`unit_sizes` in the engine file): a smaller unit has less flow

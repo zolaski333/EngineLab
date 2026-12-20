@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The listening room (S39): cost and identity
+
+- Off: the 24 AudioRenderHarness WAVs are byte-identical to main 2347d73's (24/24 MD5).
+- The stage alone (`ListeningRoomBench`, 256-sample blocks, stereo synthetic rooms, min of 3 interleaved rounds): head 512 / 1,024 / 4,096 cost a 5.4 s room 7.4 / 4.2 / 2.5 % of a block on average but 19 / 19 / 29 % at p99; a 3 s room with 1,024: 2.7 % and 11 %. Kept: head 1,024, responses cut at 3 s.
+- In the runtime (`RealtimeBudgetHarness --with-audio --free-run`, room off / 3 s / 5.4 s cut to 3 s, 5 interleaved rounds after a discarded one): K20A audio mean 24.4 -> 28.0 %, p99 38 -> 46-52 %; LS3 41.3 -> 45.3 %, p99 61 -> 75 %; no block over budget, physics factor unchanged (1.47-1.52). Paced by the wall clock both hold at 1.000.
+- The first try (head 512, no cap, a 5.4 s room) put LS3 over budget in 2 of 5 rounds; the Merlin V12 misses blocks at 256 samples with the room off already (8-26 a run), not measured further.
+- Not measured: the room heard against a real room; block sizes other than 256 in the runtime.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
