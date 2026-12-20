@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — Why this sound (Listen menu), physics and sound untouched
+
+- A read-only window words what shapes the sound from the geometry and `EngineState` (`SoundExplanation.hpp`, `WhySoundWindow`).
+- Checked by hand: the LS3's banks hear 180-270-180-90 deg (pattern at the cycle frequency, 25 Hz at 3,000 rpm), the same block retimed flat-plane 4 x 180; Big Twin 315-405, CP2 270-450, 13B 6 x 180, radial 5 x 144.
+- Cost: 100 us at most per reading (LS3, the slowest of the catalogue), only while the window is shown, once a second for the geometry.
+- Proof: `AudioRenderHarness` (all 28 WAVs) and `DynoSweepHarness` LS3 and 2JZ (step 1,000) byte-identical against main 2347d73, and both harness executables identical; only the stdout's wall-clock runtime timings differ.
+- Not checked: the window seen in the running app; GCC (no Linux build). Units are metric whatever the Units setting.
+- VS build green; full ctest -j 4: 132/132 in 2,260 s.
+
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
 - Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
