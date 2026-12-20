@@ -6,6 +6,7 @@
 
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/calibration/CalibrationEditing.hpp>
+#include <enginelab/calibration/CalibrationJson.hpp>
 #include <enginelab/calibration/CalibrationStore.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
@@ -381,6 +382,52 @@ void checkTrace(const enginelab::EngineConfig& config) {
     require(tuner.tracePosition().has_value(), "and Trace on shows it again");
 }
 
+void checkComparison(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto cells = original.values.size();
+    require(!tuner.comparing() && !tuner.cellDifference(0), "no comparison until asked");
+    // The file as saved before the edits, to compare with later.
+    const auto saved = calibration::CalibrationJson::serialize(*bench.store->snapshot());
+
+    tuner.compareWithOriginal();
+    require(tuner.comparing() && button(tuner, "vs original").isVisible(), "comparing with the original");
+    require(tuner.cellDifference(0) == 0.0 && tuner.comparisonSummary().contains("0 of"),
+            "an unedited map equals its original: " + tuner.comparisonSummary().toStdString());
+    tuner.selectCell(0);
+    tuner.pasteText("13.0");
+    const auto delta = 13.0 - original.values[0];
+    require(tuner.cellDifference(0) && near(*tuner.cellDifference(0), delta, 1.0e-9), "an edited cell shows its difference");
+    require(tuner.cellDifference(1) == 0.0, "an untouched cell shows none");
+    require(tuner.comparisonSummary().contains("1 of " + juce::String(static_cast<int>(cells))),
+            "the line counts the cells that differ: " + tuner.comparisonSummary().toStdString());
+    require(cell(tuner, 0).findColour(juce::TextEditor::backgroundColourId)
+                != cell(tuner, 1).findColour(juce::TextEditor::backgroundColourId),
+            "the edited cell is tinted");
+    snapshot(tuner, "ecu-tuner-compare.png");
+
+    // A moved breakpoint (re-interpolated) still compares equal where the
+    // engine runs.
+    tuner.commitBreakpoint(false, 1, juce::String(std::round((original.xAxis.breakpoints[0]
+                                                               + original.xAxis.breakpoints[1]) / 2.0), 0));
+    // (Row 1: row 0's moved cell reads the edited cell 0 beside it.)
+    const auto rowOne = original.xAxis.breakpoints.size() + 1;
+    require(tuner.cellDifference(rowOne) && std::abs(*tuner.cellDifference(rowOne)) < 1.0e-9,
+            "a re-interpolated column compares at its own breakpoint, equal");
+
+    // With a file: the tables saved before the edit.
+    require(tuner.compareWithJson(saved, "before.ecu.json") && button(tuner, "vs before.ecu.json").isVisible(),
+            "comparing with a calibration file");
+    require(tuner.cellDifference(0) && near(*tuner.cellDifference(0), delta, 1.0e-9), "the file's map is the reference");
+    bench.warning.clear();
+    require(!tuner.compareWithJson("{ not json", "broken.json") && bench.warning.isNotEmpty()
+                && tuner.comparisonSummary().contains("before.ecu.json"),
+            "a file that is not a calibration is refused, the comparison kept");
+    tuner.stopComparing();
+    require(!tuner.comparing() && !tuner.cellDifference(0) && button(tuner, "Compare").isVisible(), "Stop comparing");
+}
+
 } // namespace
 
 int main() {
@@ -394,6 +441,7 @@ int main() {
     checkCsv(ls3->config);
     checkAxes(ls3->config);
     checkTrace(ls3->config);
+    checkComparison(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

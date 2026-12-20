@@ -82,6 +82,10 @@ EcuTunerComponent::EcuTunerComponent(
                             "last moves (the fading line).");
     traceButton_.onClick = [this] { setTraceShown(!traceShown_); };
     setTraceShown(true);
+    compareButton_.setTooltip("Compares the map with its original (as the tuner first opened it, or as last loaded) "
+                              "or with another calibration file: each cell is tinted by its difference, warm above, "
+                              "cool below, and shows it.");
+    compareButton_.onClick = [this] { showCompareMenu(); };
     csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
                           "and values).");
     showWarning = [this](const juce::String& title, const juce::String& message) {
@@ -126,17 +130,18 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 22> components {
+    const std::array<juce::Component*, 23> components {
         &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
         &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
-        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_
+        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_, &compareButton_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
     addChildComponent(vtecButton_);
     addChildComponent(antiLagButton_);
     reloadFromSnapshot(false);
+    original_ = draft_;
     startTimerHz(10);
 }
 
@@ -479,6 +484,7 @@ void EcuTunerComponent::rebuildCells() {
     }
 
     updateActiveCellHighlight();
+    updateDifferences();
     for (auto& editor : valueEditors_)
         editor->setReadOnly(sessionLocked_);
     std::erase_if(selection_, [count](std::size_t index) { return index >= count; });
@@ -532,6 +538,7 @@ void EcuTunerComponent::rebuildGroupPage(const Page& page) {
     yCount_ = valueEditors_.size();
     const auto count = valueEditors_.size();
     std::erase_if(selection_, [count](std::size_t index) { return index >= count; });
+    updateDifferences();
     updateToolState();
     rebuilding_ = false;
     resized();
@@ -808,6 +815,7 @@ void EcuTunerComponent::refreshValues() {
         committedTexts_[index] = text;
     }
     updateActiveCellHighlight();
+    updateDifferences();
     updateToolState();
     repaint();
 }
@@ -1027,6 +1035,19 @@ void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
     for (const auto index : selection_)
         if (index < valueEditors_.size())
             graphics.drawRect(valueEditors_[index]->getBounds().expanded(2), 2);
+    if (!differences_.empty() && differences_.size() == valueEditors_.size()) {
+        // Each cell's difference from the reference, in its corner.
+        graphics.setFont(juce::FontOptions(10.0F));
+        const auto shown = std::pow(10.0, -differencePrecision_) / 2.0;
+        for (std::size_t index = 0; index < differences_.size(); ++index) {
+            const auto delta = differences_[index];
+            if (!std::isfinite(delta) || std::abs(delta) < shown) continue;
+            const auto area = valueEditors_[index]->getBounds().reduced(4, 2);
+            graphics.setColour(juce::Colours::white.withAlpha(0.85F));
+            graphics.drawText((delta > 0.0 ? "+" : "") + number(delta, differencePrecision_), area,
+                              juce::Justification::bottomRight, false);
+        }
+    }
     if (!traceShown_ || trace_.empty()) return;
     // The last seconds of the operating point, fading with age, and where
     // it is now: read where the ECU reads the map, between the cells.
@@ -1082,6 +1103,9 @@ void EcuTunerComponent::chooseCalibrationToLoad() {
             if (result.published) {
                 safe->hotReloader_->watch(watchedPath(file));
                 safe->reloadFromSnapshot();
+                // A loaded file is the new original to compare with.
+                safe->original_ = safe->draft_;
+                if (safe->referenceName_ == "original") safe->compareWithOriginal();
             } else safe->showIssues(result, "ECU load rejected");
         } else if (file != juce::File {}) {
             ui::showMessage(safe.getComponent(), juce::MessageBoxIconType::WarningIcon,
@@ -1111,6 +1135,131 @@ void EcuTunerComponent::chooseCalibrationToSave() {
                 safe->reloadFromSnapshot();
             }
         }
+        safe->fileChooser_.reset();
+    });
+}
+
+void EcuTunerComponent::compareWithOriginal() {
+    reference_ = original_;
+    referenceName_ = "original";
+    compareButton_.setButtonText("vs original");
+    rebuildCells();
+}
+
+bool EcuTunerComponent::compareWithJson(const std::string& json, const juce::String& name) {
+    auto parsed = calibration::CalibrationJson::parse(json);
+    if (!parsed) {
+        juce::String message;
+        for (const auto& issue : parsed.issues()) message << utf8(issue.path) << ": " << utf8(issue.message) << "\n";
+        if (showWarning) showWarning("Not a calibration to compare with", message.trimEnd());
+        return false;
+    }
+    reference_ = parsed.takeValue();
+    referenceName_ = name;
+    compareButton_.setButtonText("vs " + name);
+    rebuildCells();
+    return true;
+}
+
+void EcuTunerComponent::stopComparing() {
+    reference_.reset();
+    referenceName_.clear();
+    compareButton_.setButtonText("Compare");
+    rebuildCells();
+}
+
+std::optional<double> EcuTunerComponent::cellDifference(std::size_t index) const {
+    if (index >= differences_.size() || !std::isfinite(differences_[index])) return std::nullopt;
+    return differences_[index];
+}
+
+void EcuTunerComponent::updateDifferences() {
+    differences_.clear();
+    differencePrecision_ = 2;
+    comparisonSummary_.clear();
+    if (!reference_ || valueEditors_.empty()) return;
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    if (!cellIds_.empty()) {
+        // A group page: each row against the reference's same setting.
+        for (const auto& id : cellIds_) {
+            const auto* current = draft_.find(id);
+            const auto* other = reference_->find(id);
+            const auto difference = current != nullptr && other != nullptr
+                ? calibration::differenceFrom(*current, *other) : std::nullopt;
+            differences_.push_back(difference && difference->size() == 1 ? difference->front() * displayScaleOf(id) : nan);
+            if (current != nullptr)
+                differencePrecision_ = std::max(differencePrecision_, calibration::metadataOf(*current).displayPrecision);
+        }
+    } else {
+        const auto id = selectedCalibrationId().toStdString();
+        const auto* current = draft_.find(id);
+        const auto* other = reference_->find(id);
+        if (current == nullptr) return;
+        differencePrecision_ = calibration::metadataOf(*current).displayPrecision;
+        const auto difference = other != nullptr ? calibration::differenceFrom(*current, *other) : std::nullopt;
+        if (!difference || difference->size() != valueEditors_.size()) {
+            comparisonSummary_ = "Compared with " + referenceName_ + ": it has no such map.";
+            descriptionLabel_.setText(comparisonSummary_, juce::dontSendNotification);
+            return;
+        }
+        for (const auto value : *difference) differences_.push_back(value * displayScaleOf(id));
+    }
+    // Tint: warm above the reference, cool below, grey where equal.
+    const auto shown = std::pow(10.0, -differencePrecision_) / 2.0;
+    auto largest = 0.0;
+    auto low = 0.0;
+    auto high = 0.0;
+    auto differing = 0;
+    for (const auto value : differences_) {
+        if (!std::isfinite(value)) continue;
+        largest = std::max(largest, std::abs(value));
+        low = std::min(low, value);
+        high = std::max(high, value);
+        if (std::abs(value) >= shown) ++differing;
+    }
+    for (std::size_t index = 0; index < differences_.size(); ++index) {
+        const auto value = differences_[index];
+        auto colour = ui::colours::well;
+        if (std::isfinite(value) && std::abs(value) >= shown && largest > 0.0) {
+            const auto amount = static_cast<float>(std::clamp(std::abs(value) / largest, 0.0, 1.0));
+            colour = juce::Colour::fromHSV(value > 0.0 ? 0.03F : 0.60F, 0.35F + 0.4F * amount, 0.30F + 0.25F * amount, 1.0F);
+        }
+        valueEditors_[index]->setColour(juce::TextEditor::backgroundColourId, colour);
+    }
+    comparisonSummary_ = "Compared with " + referenceName_ + ": " + juce::String(differing) + " of "
+        + juce::String(static_cast<int>(differences_.size())) + " cells differ"
+        + (differing > 0 ? utf8(", from ") + number(low, differencePrecision_) + " to +"
+                               + number(high, differencePrecision_) : juce::String {})
+        + ".";
+    descriptionLabel_.setText(comparisonSummary_, juce::dontSendNotification);
+}
+
+void EcuTunerComponent::showCompareMenu() {
+    juce::PopupMenu menu;
+    menu.addItem(1, "With the original (as first opened, or as last loaded)", true, referenceName_ == "original");
+    menu.addItem(2, "With a calibration file...");
+    menu.addItem(3, "Stop comparing", reference_.has_value());
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&compareButton_), [safe](int choice) {
+        if (!safe) return;
+        if (choice == 1) safe->compareWithOriginal();
+        if (choice == 2) safe->chooseReferenceFile();
+        if (choice == 3) safe->stopComparing();
+    });
+}
+
+void EcuTunerComponent::chooseReferenceFile() {
+    fileChooser_ = std::make_unique<juce::FileChooser>("Compare with a calibration file", juce::File {},
+                                                       "*.ecu.json;*.json");
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    fileChooser_->launchAsync(juce::FileBrowserComponent::openMode
+        | juce::FileBrowserComponent::canSelectFiles, [safe](const juce::FileChooser& chooser) {
+        if (!safe) return;
+        const auto file = chooser.getResult();
+        if (file.existsAsFile() && file.getSize() <= 2 * 1024 * 1024)
+            safe->compareWithJson(file.loadFileAsString().toStdString(), file.getFileName());
+        else if (file != juce::File {} && safe->showWarning)
+            safe->showWarning("Comparison failed", "File missing or larger than 2 MiB.");
         safe->fileChooser_.reset();
     });
 }
@@ -1283,10 +1432,12 @@ void EcuTunerComponent::resized() {
     // rpm" before it, the operating point after it).
     auto mapRow = juce::Rectangle<int>(112, 74, std::max(0, getWidth() - 112 - 170), 18);
     axisModeButton_.setVisible(cellIds_.empty() && !xLabels_.empty());
-    axisModeButton_.setBounds(mapRow.removeFromLeft(136));
+    axisModeButton_.setBounds(mapRow.removeFromLeft(128));
     mapRow.removeFromLeft(8);
     traceButton_.setVisible(axisModeButton_.isVisible());
     traceButton_.setBounds(mapRow.removeFromLeft(76));
+    mapRow.removeFromLeft(8);
+    compareButton_.setBounds(mapRow.removeFromLeft(120));
     mapRow.removeFromLeft(8);
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
     // The tool row fits the window's narrowest content (680 px) exactly;

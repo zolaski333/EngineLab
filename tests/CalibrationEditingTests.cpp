@@ -3,6 +3,7 @@
 
 #include <enginelab/calibration/CalibrationEditing.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -183,6 +184,20 @@ int main() {
     require(clamped && near(clamped->column, 2.0) && near(clamped->row, 0.0), "outside the map it clamps to its edge");
     require(!operatingCell(table(), 3000.0, 0.3), "a grid on other axes has no operating point");
     require(!operatingCell(scalarEntry, 3000.0, 0.3), "nor has a single value");
+
+    // Comparison: cell by cell, the reference read at the cell's breakpoints.
+    auto changedTable = table();
+    std::get<CalibrationTable2D>(changedTable).values[4] = 7.0;
+    const auto same = differenceFrom(changedTable, table());
+    require(same && same->size() == 9 && near((*same)[4], 3.0) && near((*same)[0], 0.0),
+            "on the same axes each cell's difference is its own");
+    auto otherAxes = table();
+    require(setBreakpoint(otherAxes, AxisSide::x, 1, 1.5, AxisEdit::reinterpolate, error), "an axis moves");
+    const auto across = differenceFrom(otherAxes, table());
+    require(across && std::all_of(across->begin(), across->end(), [](double value) { return near(value, 0.0); }),
+            "a re-interpolated map compares equal where the engine runs");
+    require(!differenceFrom(table(), curveEntry), "a table and a curve do not compare");
+    require(differenceFrom(scalarEntry, scalarEntry) == std::vector<double> { 0.0 }, "a single value compares");
     std::cout << "calibration editing: ok\n";
     return 0;
 }

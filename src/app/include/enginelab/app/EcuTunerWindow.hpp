@@ -116,6 +116,20 @@ public:
     [[nodiscard]] std::optional<juce::Point<float>> tracePosition() const;
     /** The grid's area on screen (empty on a page of single values). */
     [[nodiscard]] juce::Rectangle<int> gridArea() const noexcept { return gridArea_; }
+    /** The comparison: with the original (the tables as the tuner first
+     *  opened them this session, or as last loaded from a file), with
+     *  another calibration file (its JSON text), or none. While on, each
+     *  cell is tinted by its difference (warm above, cool below) and shows
+     *  it; the description line sums it up. A reference on other axes is
+     *  read at the map's breakpoints (calibration::differenceFrom). */
+    void compareWithOriginal();
+    bool compareWithJson(const std::string& json, const juce::String& name);
+    void stopComparing();
+    [[nodiscard]] bool comparing() const noexcept { return reference_.has_value(); }
+    /** Cell `index`'s difference from the reference, as shown; nothing when
+     *  not comparing or the reference lacks the map. */
+    [[nodiscard]] std::optional<double> cellDifference(std::size_t index) const;
+    [[nodiscard]] juce::String comparisonSummary() const { return comparisonSummary_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -163,6 +177,10 @@ private:
     void chooseCalibrationToSave();
     void showCsvMenu();
     void updateAxisModeButton();
+    /** The cells' differences from the reference, and their tint. */
+    void updateDifferences();
+    void showCompareMenu();
+    void chooseReferenceFile();
     [[nodiscard]] std::optional<juce::Point<float>> traceAt(double rpm, double load) const;
     void chooseCsvToImport();
     void chooseCsvToExport();
@@ -228,6 +246,15 @@ private:
     std::deque<std::pair<double, double>> trace_;
     bool traceShown_ { true };
     juce::Rectangle<int> gridArea_;
+    juce::TextButton compareButton_ { "Compare" };
+    /** The tables as first opened (or last loaded): "the original". */
+    calibration::CalibrationDraft original_;
+    std::optional<calibration::CalibrationDraft> reference_;
+    juce::String referenceName_;
+    /** Each cell's difference from the reference, as shown (NaN: none). */
+    std::vector<double> differences_;
+    int differencePrecision_ { 2 };
+    juce::String comparisonSummary_;
     bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };

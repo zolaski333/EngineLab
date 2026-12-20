@@ -487,4 +487,31 @@ std::optional<GridPoint> operatingCell(const CalibrationEntry& entry, double rpm
     return std::nullopt;
 }
 
+
+std::optional<std::vector<double>> differenceFrom(const CalibrationEntry& current, const CalibrationEntry& reference) {
+    if (current.index() != reference.index()) return std::nullopt;
+    if (const auto* scalar = std::get_if<ScalarCalibration>(&current))
+        return std::vector<double> { scalar->value - std::get<ScalarCalibration>(reference).value };
+    if (const auto* curve = std::get_if<CalibrationCurve1D>(&current)) {
+        const auto& other = std::get<CalibrationCurve1D>(reference);
+        if (other.values.empty()) return std::nullopt;
+        std::vector<double> difference;
+        for (std::size_t index = 0; index < curve->values.size() && index < curve->axis.breakpoints.size(); ++index)
+            difference.push_back(curve->values[index] - other.sampleClamped(curve->axis.breakpoints[index]));
+        return difference;
+    }
+    const auto& table = std::get<CalibrationTable2D>(current);
+    const auto& other = std::get<CalibrationTable2D>(reference);
+    if (other.values.empty()) return std::nullopt;
+    std::vector<double> difference;
+    const auto columns = table.xAxis.breakpoints.size();
+    for (std::size_t index = 0; index < table.values.size() && columns > 0; ++index) {
+        const auto y = index / columns;
+        if (y >= table.yAxis.breakpoints.size()) break;
+        difference.push_back(table.values[index]
+            - other.sampleClamped(table.xAxis.breakpoints[index % columns], table.yAxis.breakpoints[y]));
+    }
+    return difference;
+}
+
 } // namespace enginelab::calibration

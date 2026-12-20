@@ -138,4 +138,11 @@ struct GridPoint final {
  *  coolant temperature, a time) or a single value. */
 [[nodiscard]] std::optional<GridPoint> operatingCell(const CalibrationEntry& entry, double rpm, double normalizedLoad);
 
+/** Each cell of `current` minus `reference` read at the same place: at the
+ *  cell's own breakpoints, bilinearly and clamped at the ends (as the ECU
+ *  reads a map), so two maps on different axes compare where the engine
+ *  runs. Nothing when the two are not the same kind (a table and a curve). */
+[[nodiscard]] std::optional<std::vector<double>> differenceFrom(const CalibrationEntry& current,
+                                                                const CalibrationEntry& reference);
+
 } // namespace enginelab::calibration
