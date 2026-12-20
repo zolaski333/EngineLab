@@ -5,6 +5,10 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — Small leads: build and ctest
+
+- VS build green; full ctest -j 4: 131/131 in 1,808 s, alone under the lock. Catalogue `DynoSweepHarness --step 1000`, same binary, old and new `direct_injection` part: byte-identical (SHA-256 7B1CC788...).
+
 ## 2026-12-20 — The Big Twin's +15.1 %: a level at the maker's point times a VE hump
 
 - The figure compares the sweep's peak (187.3 N.m at 3,500) with H-D's quoted point (162.7 at 2,500, US J1349, 117 Classic; 156 at 2,750 under EC 134/2014). `DynoSweepHarness --step 250`: 177.2 at 2,500 (+8.9 %), and the peak is 5.7 % over it: 1.089 x 1.057 = 1.151.
