@@ -1428,6 +1428,26 @@ int main() {
     }
 
     {
+        // Anti-lag says the temperature its exhaust limit reads: the turbine
+        // inlet's probe, not the cylinders' mean the readouts show (~500 C
+        // under anti-lag while the turbine inlet is past 1,000 C; journal
+        // 2026-12-13). It said only "over its temperature limit".
+        enginelab::EngineState state {};
+        state.antiLagArmed = true;
+        state.exhaustTemperatureC = 480.0;
+        state.turbineInletTemperatureC = 1'062.0;
+        state.antiLagBlockers = static_cast<std::uint32_t>(enginelab::AntiLagBlocker::exhaustTooHot);
+        const auto letGo = enginelab::describeAntiLag(state, 2'000.0, 6'000.0, false, 1'050.0);
+        require(letGo.contains("turbine inlet 1062") && letGo.contains("limit 1050"),
+                "let go by the heat, anti-lag gives the turbine inlet and its limit: " + letGo.toStdString());
+        state.antiLagBlockers = 0U;
+        state.antiLagActive = true;
+        state.turbineInletTemperatureC = 1'010.0;
+        require(enginelab::describeAntiLag(state, 2'000.0, 6'000.0, false, 1'050.0).contains("turbine inlet 1010"),
+                "working, it gives the turbine inlet too");
+    }
+
+    {
         // At its smallest accepted size the Pass-by window still lays out every
         // row: the microphone level had no height at 560 px (audit APP-11).
         // Its choices take Tab focus and answer the arrows (audit UA-07).

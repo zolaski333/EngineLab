@@ -81,7 +81,7 @@ void DataLogger::stop() {
 
 std::string DataLogger::header() {
     return "time_s,rpm,throttle_pct,map_kpa,boost_ratio,lambda,advance_deg,knock,torque_nm,power_kw,"
-           "speed_kmh,gear,clutch,brake,coolant_c,oil_c,egt_c,turbo_krpm,wastegate,peak_cyl_bar,limits";
+           "speed_kmh,gear,clutch,brake,coolant_c,oil_c,egt_c,turbo_krpm,wastegate,peak_cyl_bar,turbine_inlet_c,limits";
 }
 
 std::string DataLogger::row(const EngineState& state, double timeSeconds) {
@@ -109,6 +109,7 @@ std::string DataLogger::row(const EngineState& state, double timeSeconds) {
     append(line, state.forcedInductionShaftSpeedRpm * 0.001, 1);
     append(line, state.wastegateOpening, 2);
     append(line, state.peakCylinderPressureBar, 1);
+    append(line, state.turbineInletTemperatureC, 0);
     line += ',' + limitNames(state.activeLimits);
     return line;
 }

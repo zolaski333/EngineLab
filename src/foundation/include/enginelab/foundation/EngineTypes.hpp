@@ -2069,6 +2069,10 @@ struct EngineState final {
      *  the cylinders send cool unlit charges that burn in the manifold. The
      *  cylinders' mean without a turbine face in the gas network. */
     double turbineInletTemperatureC { 22.0 };
+    /** The same gas without the probe's lag: the element before each turbine
+     *  face at the end of the last exhaust advance. The cylinders' mean
+     *  without a turbine face in the gas network. */
+    double turbineInletGasTemperatureC { 22.0 };
     double knockLevel { 0.0 };
     double misfireRate { 0.0 };
     /** Monotonic physical event counters. `misfireRate` is deliberately

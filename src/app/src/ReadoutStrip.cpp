@@ -220,6 +220,10 @@ void ReadoutStrip::paint(juce::Graphics& g) {
         && std::abs(state.airFuelRatio - state.targetAirFuelRatio) > stoichiometric / 14.7;
     using units::Quantity;
     const auto& unit = model_.units;
+    const auto turbocharged = config.forcedInduction.enabled
+        && config.forcedInduction.type == ForcedInductionType::turbocharger;
+    const auto exhaustLimitHolds = state.antiLagArmed
+        && (state.antiLagBlockers & static_cast<std::uint32_t>(AntiLagBlocker::exhaustTooHot)) != 0U;
     // The second power figure is the other horsepower-or-kilowatt reading.
     auto alternate = unit;
     alternate.preferences.select(Quantity::power, unit.preferences.of(Quantity::power).id == "kw" ? "hp" : "kw");
@@ -246,9 +250,13 @@ void ReadoutStrip::paint(juce::Graphics& g) {
                 return sample.airFuelRatioValid ? sample.airFuelRatio / std::max(1.0, stoichiometricRatio) : noSample;
             },
             0.1 } },
+        // A turbocharged engine's second line is the turbine inlet: under
+        // anti-lag the cylinders' mean reads ~500 C while the gas the
+        // turbine takes, where the cut charges burn, is past 1,000 C.
         { "Exhaust gas", unit.value(Quantity::temperature, state.exhaustTemperatureC), unit.symbol(Quantity::temperature),
-          "runner " + unit.text(Quantity::pressure, state.exhaustRunnerPressureKpa),
-          state.exhaustTemperatureC > 950.0 ? colours::warn : colours::text,
+          turbocharged ? "turbine " + unit.text(Quantity::temperature, state.turbineInletTemperatureC, 0)
+                       : "runner " + unit.text(Quantity::pressure, state.exhaustRunnerPressureKpa),
+          state.exhaustTemperatureC > 950.0 || exhaustLimitHolds ? colours::warn : colours::text,
           { [](const EngineState& sample, double) { return sample.exhaustTemperatureC; }, 50.0 } },
         { "Coolant", unit.value(Quantity::temperature, state.coolantTemperatureC), unit.symbol(Quantity::temperature),
           "oil " + unit.pressureDifference(state.oilPressureKpa, unit.preferences.of(Quantity::pressure).id == "kpa" ? 0 : 1),

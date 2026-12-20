@@ -2743,6 +2743,7 @@ void EngineViewport::updateInspector() {
         add("Pressure ratio", juce::String(state.boostPressureRatio, 2) + " (target " + juce::String(forced.pressureRatio, 2) + ")");
         if (forced.intercoolerEffectiveness > 0.0)
             add("Intercooler", juce::String(juce::roundToInt(100.0 * forced.intercoolerEffectiveness)) + " %");
+        add("Turbine inlet", model_.units.text(units::Quantity::temperature, state.turbineInletTemperatureC, 0));
         add("Turbine outlet", model_.units.text(units::Quantity::pressure, state.turbineOutletPressureKpa));
         add("Wastegate", juce::String(juce::roundToInt(100.0 * state.wastegateOpening)) + " % open");
         add("Turbine / compressor", model_.units.value(units::Quantity::power, state.turbinePowerKw) + " / "
