@@ -70,6 +70,14 @@ EcuTunerComponent::EcuTunerComponent(
     saveButton_.onClick = [this] { chooseCalibrationToSave(); };
     refreshButton_.onClick = [this] { reloadFromSnapshot(); };
     csvButton_.onClick = [this] { showCsvMenu(); };
+    axisModeButton_.onClick = [this] {
+        axisEditKeepsValues_ = !axisEditKeepsValues_;
+        updateAxisModeButton();
+    };
+    axisModeButton_.setTooltip("What a moved breakpoint (double-click one) does to the cells. Interpolate: the map is "
+                               "read at the new breakpoints, so the engine runs as before at every breakpoint. Keep "
+                               "values: the cells keep their numbers and now stand at the new speed or load.");
+    updateAxisModeButton();
     csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
                           "and values).");
     showWarning = [this](const juce::String& title, const juce::String& message) {
@@ -114,11 +122,11 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 20> components {
+    const std::array<juce::Component*, 21> components {
         &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
         &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
-        &redoButton_, &selectionLabel_
+        &redoButton_, &selectionLabel_, &axisModeButton_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
@@ -238,6 +246,8 @@ void EcuTunerComponent::setSessionLocked(bool locked) {
     }
     for (auto& editor : valueEditors_)
         editor->setReadOnly(locked);
+    for (auto* labels : { &xLabels_, &yLabels_ })
+        for (auto& label : *labels) label->setEditable(false, false, false);
     updateToolState();
     statusLabel_.setText(locked
         ? utf8("Dyno session · revision ") + juce::String(baseRevision_)
@@ -414,26 +424,27 @@ void EcuTunerComponent::rebuildCells() {
         yCount_ = table->yAxis.breakpoints.size();
     }
 
-    if (xAxis != nullptr) {
-        for (const auto breakpoint : xAxis->breakpoints) {
-            auto label = std::make_unique<juce::Label>();
-            label->setText(number(breakpoint, 0), juce::dontSendNotification);
-            label->setJustificationType(juce::Justification::centred);
-            label->setColour(juce::Label::textColourId, ui::colours::label);
-            addAndMakeVisible(*label);
-            xLabels_.push_back(std::move(label));
-        }
-    }
-    if (yAxis != nullptr) {
-        for (const auto breakpoint : yAxis->breakpoints) {
-            auto label = std::make_unique<juce::Label>();
-            label->setText(number(breakpoint, 2), juce::dontSendNotification);
-            label->setJustificationType(juce::Justification::centredRight);
-            label->setColour(juce::Label::textColourId, ui::colours::label);
-            addAndMakeVisible(*label);
-            yLabels_.push_back(std::move(label));
-        }
-    }
+    // A breakpoint is moved by a double-click on it (axisEditKeepsValues_
+    // says what the cells do).
+    const auto addAxisLabel = [this](double breakpoint, bool yAxis, std::size_t index) {
+        auto label = std::make_unique<juce::Label>();
+        label->setText(number(breakpoint, yAxis ? 2 : 0), juce::dontSendNotification);
+        label->setJustificationType(yAxis ? juce::Justification::centredRight : juce::Justification::centred);
+        label->setColour(juce::Label::textColourId, ui::colours::label);
+        label->setComponentID(juce::String(yAxis ? "y-breakpoint-" : "x-breakpoint-") + juce::String(static_cast<int>(index)));
+        label->setEditable(false, !sessionLocked_, false);
+        label->setTooltip("Double-click to move this breakpoint; it must stay between its neighbours.");
+        auto* raw = label.get();
+        label->onTextChange = [this, raw, yAxis, index] { commitBreakpoint(yAxis, index, raw->getText()); };
+        addAndMakeVisible(*label);
+        (yAxis ? yLabels_ : xLabels_).push_back(std::move(label));
+    };
+    if (xAxis != nullptr)
+        for (std::size_t index = 0; index < xAxis->breakpoints.size(); ++index)
+            addAxisLabel(xAxis->breakpoints[index], false, index);
+    if (yAxis != nullptr)
+        for (std::size_t index = 0; index < yAxis->breakpoints.size(); ++index)
+            addAxisLabel(yAxis->breakpoints[index], true, index);
 
     const auto count = values != nullptr ? values->size() : 1U;
     const auto minimum = values != nullptr && !values->empty()
@@ -997,7 +1008,7 @@ void EcuTunerComponent::showIssues(const calibration::PublishResult& result,
         message << utf8(issue.path) << ": " << utf8(issue.message);
     }
     if (message.isEmpty()) message = "The transaction was not published.";
-    ui::showMessage(this, juce::MessageBoxIconType::WarningIcon, title, message);
+    if (showWarning) showWarning(title, message);
 }
 
 void EcuTunerComponent::setTableCompletion(calibration::DraftCompletion complete) {
@@ -1054,6 +1065,49 @@ void EcuTunerComponent::chooseCalibrationToSave() {
         }
         safe->fileChooser_.reset();
     });
+}
+
+void EcuTunerComponent::updateAxisModeButton() {
+    axisModeButton_.setButtonText(axisEditKeepsValues_ ? "Axes: keep values" : "Axes: interpolate");
+}
+
+void EcuTunerComponent::setAxisEditKeepsValues(bool keep) {
+    axisEditKeepsValues_ = keep;
+    updateAxisModeButton();
+}
+
+bool EcuTunerComponent::commitBreakpoint(bool yAxis, std::size_t index, const juce::String& text) {
+    if (rebuilding_) return false;
+    const auto id = selectedCalibrationId().toStdString();
+    const auto* current = draft_.find(id);
+    if (current == nullptr || !cellIds_.empty()) return false;
+    const auto restore = [&] { refreshValues(); };
+    if (sessionLocked_) {
+        restore();
+        return false;
+    }
+    double value = 0.0;
+    if (!parseFinite(text.replaceCharacter(',', '.'), value)) {
+        if (showWarning) showWarning("Breakpoint not moved", "Type a number.");
+        restore();
+        return false;
+    }
+    commitPending();
+    current = draft_.find(id);
+    if (current == nullptr) return false;
+    auto edited = *current;
+    std::string error;
+    const auto mode = axisEditKeepsValues_ ? calibration::AxisEdit::keepValues : calibration::AxisEdit::reinterpolate;
+    if (!calibration::setBreakpoint(edited, yAxis ? calibration::AxisSide::y : calibration::AxisSide::x, index,
+                                    value, mode, error)) {
+        if (!error.empty() && showWarning) showWarning("Breakpoint not moved", utf8(error));
+        restore();
+        return false;
+    }
+    const auto previous = *current;
+    if (!publishEdit(std::move(edited), previous)) return false;
+    refreshValues();
+    return true;
 }
 
 juce::String EcuTunerComponent::exportCsv() const {
@@ -1154,8 +1208,8 @@ void EcuTunerComponent::paint(juce::Graphics& graphics) {
     graphics.setColour(ui::colours::label);
     graphics.setFont(11.0F);
     if (cellIds_.empty()) graphics.drawText("Load / rpm", 12, 76, 96, 18, juce::Justification::centredLeft);
-    graphics.drawText("Operating point  " + juce::String(operatingRpm_, 0) + utf8(" rpm  ·  ")
-        + juce::String(operatingLoad_ * 100.0, 1) + " %", getWidth() - 270, 76, 255, 18,
+    graphics.drawText(juce::String(operatingRpm_, 0) + utf8(" rpm  ·  ")
+        + juce::String(operatingLoad_ * 100.0, 1) + " %", getWidth() - 162, 76, 150, 18,
         juce::Justification::centredRight);
 }
 
@@ -1177,6 +1231,12 @@ void EcuTunerComponent::resized() {
     refreshButton_.setBounds(top.removeFromLeft(84)); top.removeFromLeft(6);
     csvButton_.setBounds(top.removeFromLeft(58));
     descriptionLabel_.setBounds(12, 50, getWidth() - 24, 22);
+    // The row above the grid: the axes' edit mode (the corner's "Load /
+    // rpm" before it, the operating point after it).
+    auto mapRow = juce::Rectangle<int>(112, 74, std::max(0, getWidth() - 112 - 170), 18);
+    axisModeButton_.setVisible(cellIds_.empty() && !xLabels_.empty());
+    axisModeButton_.setBounds(mapRow.removeFromLeft(136));
+    mapRow.removeFromLeft(8);
     statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
     // The tool row fits the window's narrowest content (680 px) exactly;
     // the selection's line goes beside the status when it has no room left.

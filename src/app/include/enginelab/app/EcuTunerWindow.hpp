@@ -98,6 +98,12 @@ public:
     /** Reads CSV into the page's table or curve, breakpoints and values,
      *  published live as one edit; a refusal is shown and changes nothing. */
     bool importCsv(const juce::String& csv);
+    /** Moves breakpoint `index` of the page's X (or Y) axis to the number
+     *  typed, as a double-click on the axis does: the cells re-interpolated
+     *  (the default) or kept (axisEditKeepsValues). One live edit. */
+    bool commitBreakpoint(bool yAxis, std::size_t index, const juce::String& text);
+    void setAxisEditKeepsValues(bool keep);
+    [[nodiscard]] bool axisEditKeepsValues() const noexcept { return axisEditKeepsValues_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
     void selectCell(std::size_t index);
@@ -144,6 +150,7 @@ private:
     void chooseCalibrationToLoad();
     void chooseCalibrationToSave();
     void showCsvMenu();
+    void updateAxisModeButton();
     void chooseCsvToImport();
     void chooseCsvToExport();
     void showIssues(const calibration::PublishResult&, const juce::String& title);
@@ -201,6 +208,8 @@ private:
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton refreshButton_ { "Reload" };
     juce::TextButton csvButton_ { "CSV" };
+    juce::TextButton axisModeButton_;
+    bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };
     bool vtecFittable_ { false };

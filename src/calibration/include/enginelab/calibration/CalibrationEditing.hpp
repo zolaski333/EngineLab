@@ -102,4 +102,26 @@ bool pasteCells(CalibrationEntry& entry, std::size_t topLeft, const CellBlock& b
  */
 bool entryFromCsv(CalibrationEntry& entry, std::string_view csv, double valueScale, std::string& error);
 
+/** Which axis of an entry: a curve has only X. */
+enum class AxisSide { x, y };
+
+/** What a moved breakpoint does to the values. */
+enum class AxisEdit {
+    /** The map's surface is kept: every cell becomes the old map read at its
+     *  new breakpoints (bilinearly, clamped at the ends, as the ECU reads
+     *  it). Cells whose breakpoints did not move keep their exact value;
+     *  the engine runs as before at every breakpoint, and only between
+     *  breakpoints does the coarser or finer grid change anything. */
+    reinterpolate,
+    /** The cells keep their numbers and now stand at the new breakpoint
+     *  (the moved row or column means another speed or load). */
+    keepValues
+};
+
+/** Moves breakpoint `index` of `side` to `value`. It must stay strictly
+ *  between its neighbours. Returns whether the entry changed; `error` says
+ *  why when it was refused (empty when the value was already there). */
+bool setBreakpoint(CalibrationEntry& entry, AxisSide side, std::size_t index, double value, AxisEdit mode,
+                   std::string& error);
+
 } // namespace enginelab::calibration

@@ -279,6 +279,65 @@ void checkCsv(const enginelab::EngineConfig& config) {
     require(!tuner.importCsv(calibration::entryToCsv(edited)), "a locked tuner reads no CSV");
 }
 
+[[nodiscard]] juce::Label& axisLabel(juce::Component& tuner, const juce::String& id) {
+    auto* found = child<juce::Label>(tuner, [&](juce::Label& label) { return label.getComponentID() == id; });
+    require(found != nullptr, "the grid has the breakpoint " + id.toStdString());
+    return *found;
+}
+
+void checkAxes(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto& xs = original.xAxis.breakpoints;
+    require(!tuner.axisEditKeepsValues() && button(tuner, "Axes: interpolate").isVisible(),
+            "a moved breakpoint re-interpolates by default");
+
+    // A double-clicked speed typed between its neighbours: the map is read
+    // at the new speed, the other columns exact.
+    auto& speed = axisLabel(tuner, "x-breakpoint-1");
+    require(speed.isEditableOnDoubleClick(), "a breakpoint is edited with a double-click");
+    const auto moved = std::round((xs[0] + xs[1]) / 2.0);
+    speed.setText(juce::String(moved, 0), juce::sendNotificationSync);
+    auto expected = calibration::CalibrationEntry(original);
+    std::string error;
+    require(calibration::setBreakpoint(expected, calibration::AxisSide::x, 1, moved, calibration::AxisEdit::reinterpolate,
+                                       error), "the reference edit applies");
+    auto now = afrTable(*bench.store);
+    require(now.xAxis.breakpoints[1] == moved && now.values == std::get<calibration::CalibrationTable2D>(expected).values,
+            "the store holds the new speed and the re-interpolated cells");
+    require(now.values[0] == original.values[0] && now.values[2] == original.values[2], "the unmoved columns are exact");
+    require(speed.getText() == juce::String(moved, 0), "the axis shows the new speed");
+
+    // Keep values: the cells stay, the load moves.
+    button(tuner, "Axes: interpolate").onClick();
+    require(tuner.axisEditKeepsValues() && button(tuner, "Axes: keep values").isVisible(), "the mode switches");
+    const auto ys = original.yAxis.breakpoints;
+    const auto load = (ys[1] + ys[2]) / 2.0;
+    axisLabel(tuner, "y-breakpoint-1").setText(juce::String(load, 3), juce::sendNotificationSync);
+    const auto kept = afrTable(*bench.store);
+    require(kept.values == now.values && std::abs(kept.yAxis.breakpoints[1] - load) < 1.0e-9,
+            "keeping the values moves only the load");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).yAxis.breakpoints == ys, "an axis edit is one undo step");
+
+    // Refused: past a neighbour, or not a number; the axis reads as before.
+    // (The undo rebuilt the grid: the label is a new one.)
+    auto& again = axisLabel(tuner, "x-breakpoint-1");
+    bench.warning.clear();
+    again.setText(juce::String(xs[2] + 100.0, 0), juce::sendNotificationSync);
+    require(bench.warning.contains("between its neighbours") && afrTable(*bench.store).xAxis.breakpoints[1] == moved
+                && again.getText() == juce::String(moved, 0),
+            "a speed past its neighbour is refused and the label restored: " + bench.warning.toStdString());
+    bench.warning.clear();
+    again.setText("fast", juce::sendNotificationSync);
+    require(bench.warning.isNotEmpty() && afrTable(*bench.store).xAxis.breakpoints[1] == moved, "a word is refused");
+
+    tuner.setSessionLocked(true);
+    require(!again.isEditableOnDoubleClick() && !tuner.commitBreakpoint(false, 1, juce::String(xs[1], 0)),
+            "a locked tuner's axes are read-only");
+    snapshot(tuner, "ecu-tuner-axes.png");
+}
+
 } // namespace
 
 int main() {
@@ -290,6 +349,7 @@ int main() {
     checkKeyboardAndClipboard(ls3->config);
     checkSetTo(ls3->config);
     checkCsv(ls3->config);
+    checkAxes(ls3->config);
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

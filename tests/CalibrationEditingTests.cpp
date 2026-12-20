@@ -144,6 +144,31 @@ int main() {
                 && std::get<CalibrationCurve1D>(curveBack).values == std::get<CalibrationCurve1D>(curveEntry).values,
             "a curve reads back");
     require(entryToCsv(scalarEntry).empty() && !entryFromCsv(scalarEntry, "1", 1.0, error), "a single value has no CSV");
+
+    // Axes: a moved breakpoint either keeps the map's surface or the cells.
+    entry = table(); // values 0..8, x = y = 1, 2, 3
+    require(setBreakpoint(entry, AxisSide::x, 1, 1.5, AxisEdit::reinterpolate, error),
+            "a breakpoint moves between its neighbours");
+    require(std::get<CalibrationTable2D>(entry).xAxis.breakpoints[1] == 1.5, "the axis takes it");
+    require(values(entry) == std::vector<double> { 0, 0.5, 2, 3, 3.5, 5, 6, 6.5, 8 },
+            "re-interpolated: the moved column reads the old map at 1.5, the others are exact");
+    entry = table();
+    require(setBreakpoint(entry, AxisSide::y, 2, 5.0, AxisEdit::reinterpolate, error)
+                && values(entry) == values(table()), "past the end the map is read clamped, as the ECU reads it");
+    entry = table();
+    require(setBreakpoint(entry, AxisSide::y, 1, 2.5, AxisEdit::keepValues, error)
+                && values(entry) == values(table()) && std::get<CalibrationTable2D>(entry).yAxis.breakpoints[1] == 2.5,
+            "keeping the values moves only the breakpoint");
+    require(!setBreakpoint(entry, AxisSide::x, 1, 3.0, AxisEdit::keepValues, error)
+                && error.find("strictly between") != std::string::npos && error.find("below 3") != std::string::npos,
+            "a breakpoint cannot reach its neighbour: " + error);
+    require(!setBreakpoint(entry, AxisSide::x, 1, 2.0, AxisEdit::keepValues, error) && error.empty(),
+            "the same value is no change");
+    require(!setBreakpoint(entry, AxisSide::x, 7, 2.0, AxisEdit::keepValues, error), "no such breakpoint");
+    auto line2 = curveEntry; // 10, 20, 30, 40 at 1..4
+    require(setBreakpoint(line2, AxisSide::x, 3, 3.5, AxisEdit::reinterpolate, error)
+                && near(std::get<CalibrationCurve1D>(line2).values[3], 35.0), "a curve re-interpolates too");
+    require(!setBreakpoint(line2, AxisSide::y, 0, 0.5, AxisEdit::reinterpolate, error), "a curve has no Y axis");
     std::cout << "calibration editing: ok\n";
     return 0;
 }

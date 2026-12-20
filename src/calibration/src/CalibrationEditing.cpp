@@ -411,4 +411,51 @@ bool entryFromCsv(CalibrationEntry& entry, std::string_view csv, double valueSca
     return true;
 }
 
+
+bool setBreakpoint(CalibrationEntry& entry, AxisSide side, std::size_t index, double value, AxisEdit mode,
+                   std::string& error) {
+    error.clear();
+    auto* curve = std::get_if<CalibrationCurve1D>(&entry);
+    auto* table = std::get_if<CalibrationTable2D>(&entry);
+    CalibrationAxis* axis = curve != nullptr ? (side == AxisSide::x ? &curve->axis : nullptr)
+        : table != nullptr ? (side == AxisSide::x ? &table->xAxis : &table->yAxis) : nullptr;
+    if (axis == nullptr || index >= axis->breakpoints.size()) {
+        error = "This map has no such breakpoint.";
+        return false;
+    }
+    if (!std::isfinite(value)) {
+        error = "A breakpoint is a finite number.";
+        return false;
+    }
+    auto breakpoints = axis->breakpoints;
+    if (breakpoints[index] == value) return false;
+    const auto below = index > 0 ? breakpoints[index - 1] : -std::numeric_limits<double>::infinity();
+    const auto above = index + 1 < breakpoints.size() ? breakpoints[index + 1] : std::numeric_limits<double>::infinity();
+    if (!(value > below && value < above)) {
+        error = "A breakpoint must stay strictly between its neighbours";
+        if (index > 0) error += " (above " + shortest(below);
+        if (index + 1 < breakpoints.size()) error += std::string(index > 0 ? ", " : " (") + "below " + shortest(above);
+        error += ").";
+        return false;
+    }
+    breakpoints[index] = value;
+    if (mode == AxisEdit::reinterpolate) {
+        if (curve != nullptr) {
+            const auto old = *curve;
+            for (std::size_t column = 0; column < curve->values.size() && column < breakpoints.size(); ++column)
+                curve->values[column] = old.sampleClamped(breakpoints[column]);
+        } else {
+            const auto old = *table;
+            const auto& xs = side == AxisSide::x ? breakpoints : old.xAxis.breakpoints;
+            const auto& ys = side == AxisSide::y ? breakpoints : old.yAxis.breakpoints;
+            for (std::size_t y = 0; y < ys.size(); ++y)
+                for (std::size_t x = 0; x < xs.size(); ++x)
+                    if (y * xs.size() + x < table->values.size())
+                        table->values[y * xs.size() + x] = old.sampleClamped(xs[x], ys[y]);
+        }
+    }
+    axis->breakpoints = std::move(breakpoints);
+    return true;
+}
+
 } // namespace enginelab::calibration
