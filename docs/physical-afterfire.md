@@ -57,6 +57,12 @@ application drops them.
   only while the overrun map runs, so no other engine's misfire sequence
   changes.
 
+A tuner limits that map in the ECU tables (`docs/ecu-tuning.md`, *Pops and
+bangs limits*): a duration after the lift-off, a decay after it, a maximum
+engine speed and a minimum coolant temperature, all 0 (off). They decide
+only when the ECU keeps the fuel and the late spark; outside them the
+overrun is the clean fuel cut, and nothing in the exhaust changes.
+
 The retained-fuel strategies (`continuous_anti_lag`, `discrete_afterfire`, with
 `overrun_fuel_fraction` and the `overrun_pulse_*` chopper) were removed on
 2026-10-24: the discrete rhythm was the chopper's 2 Hz, not the physics', and

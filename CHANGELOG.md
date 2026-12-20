@@ -216,6 +216,29 @@ file formats, always with an in-memory migration).
   within a dB but the five-cylinder's (louder). Two-strokes and the
   rotary keep their previous combustion.
 
+### Added
+
+- **Limits on the pops and bangs, in the ECU tuner.** With backfires on
+  (Audio workshop), the *Pops and bangs* page sets how long the overrun
+  pops last on one lift, how long they take to thin out after that, the
+  speed above which and the coolant temperature under which they do not
+  run (`afterfire.*` in the ECU tables). All 0, the default: the pops run
+  as before. Without backfires they do nothing.
+- **Turbochargers of different sizes on one engine.** With two or more
+  turbochargers, the turbo inspector sets each unit's size against the
+  others (`unit_sizes` in the engine file): a smaller unit has less flow
+  and smaller wheels, spins faster and spools sooner. All sizes 1 (the
+  default) run as before.
+- **A radial turbine's flow, as an option.** `turbine_nozzle_and_rotor`
+  (the turbo inspector's "Radial turbine flow") passes the turbine's gas
+  through a nozzle ring and a rotor in series (Watson & Janota): the same
+  flow once choked, up to 12 % less at low pressure ratios. Off by default.
+- **Boost creep is named.** A wastegate too small for its exhaust flow lets
+  the boost run past its target while wide open (a 900 mm2 gate held 4.5
+  for a 3.0 target on a heavily boosted six). The engine panel's limits
+  read "boost creep" and the status bar says to give the wastegate more flow
+  area.
+
 ### Removed
 
 - **The "Over 3 s / Next cycle" button** of the bore, stroke, connecting rod,

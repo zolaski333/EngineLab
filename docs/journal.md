@@ -220,6 +220,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Against Quader SAE 760760 fig. 14 (CFR, CR 8.3, MBT): ISFC at phi 0.7 about 0.96 x phi 1.0's, rising a few % only at the lean limit. The model, indicated at the best spark, lambda 1.4 over 1.0: K20A WOT 0.950-0.957, K20A at 60 kPa 0.948-0.972, RC8 at 100 kPa 0.948-0.972. MBT moves +5 to +15 deg from 1.0 to 1.4 (Quader figs. 15-16: about +15-20 on the slower CFR). Heywood 9.4.3: lean, the MBT line needs more advance; partial burns come first from a retarded spark.
 - No term responsible: nothing changed. Automatic spark calibration is refused; the map, the knock-limit curve and the turbine are the owner's. The lean misfire knee (lambda 1.60, no CR term, where Quader 741055 moves the limit phi 0.82 -> 0.69 for CR 6 -> 10) is not reached at 1.4 and stays (EJ25 tip-in untouched).
 - Not measured: the real engine's map, turbo or BSFC point (212 g/kWh is a derived figure); sound, idles, real time, ctest (no code changed). Boosted sweeps with +10 deg or more do not start below 5,000-6,000 rpm (the harness's free-rev start): those rows are not results.
+## 2026-12-06 — Limits on the pops-and-bangs map (S25)
+
+- Built, off by default: four ECU table settings on the existing late-spark overrun map, `afterfire.max_time_s`, `decay_s`, `max_rpm`, `min_coolant_c` (petrol four-strokes and rotaries; none on a two-stroke or a diesel). They decide only when the ECU keeps the fuel and the late spark; the decay uses the upshift's injection cut. No new physics.
+- Lab Twin, backfires on, lift at 3,771 rpm, 3 s overrun (`AfterfireHarness --pops-*`): free, the map runs +0.26..+3.0 s and 3.59 kJ react from 1 s after the lift; 0.5 s: 0.496 s, 0.000 kJ; 0.3 s + 1 s decay: 1.30 s, 0.36 kJ; 3,500 rpm: from 3,499 rpm at +1.87 s, nothing before; 130 C: never, 0.000 kJ; 60 C, and all four at 0: identical to free.
+- The lift's own last charges react 0.87 kJ in the first 0.5 s whatever the limits: the reaction gate is the strategy plus the latched fuel cut, not the map.
+- Off (keys absent) = main 7ddf8b9: `AfterfireHarness --backfires --trace` on 8 engines (wall-clock lines aside), dyno sweeps of K20A, 2JZ, LS3, Lab Twin, CP2 MT-07, 13B, AudioRender's 24 files and its report from line 12 (lines 4-11: the real-time wiring check, wall clock).
+- `EngineLab.AfterfireStrategy` fails (7 checks) with the ECU reading every limit as zero; `EngineLab.AfterfirePopsLimits` fails on main's harness. VS build green; full ctest -j 4: 133/133 in 1,693 s, alone.
+- Clips (`EngineLab-essais/s25-strategie-detonations/clips`, 4 settings against the Lab Twin without them): not listened to.
+- Not measured: real time with backfires on (4 table lookups a step, only then; the timing runs shared the machine), any engine but the Lab Twin with limits, a real tuner's values.
 
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 

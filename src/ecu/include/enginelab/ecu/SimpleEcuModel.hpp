@@ -72,6 +72,8 @@ public:
         previousIdleEvaluationTime_.store(0.0, std::memory_order_relaxed);
         postStartAirOpening_.store(0.0, std::memory_order_relaxed);
         overrunAfterfireArmed_.store(false, std::memory_order_relaxed);
+        afterfireLiftStarted_.store(false, std::memory_order_relaxed);
+        afterfireLiftSeconds_.store(0.0, std::memory_order_relaxed);
         driverRevvedSinceStart_.store(false, std::memory_order_relaxed);
         knockRetardShare_.store(0.0, std::memory_order_relaxed);
         // A run that timed anti-lag out left it out on the next one, and its
@@ -152,6 +154,10 @@ private:
     mutable std::atomic<double> postStartAirOpening_ { 0.0 };
     /** Latched only after a deliberate high-speed driver power request. */
     mutable std::atomic<bool> overrunAfterfireArmed_ { false };
+    /** The pops' clock on this lift (calibration `afterfire.*`): started at
+     *  the overrun map's first firing, reset when the throttle opens. */
+    mutable std::atomic<bool> afterfireLiftStarted_ { false };
+    mutable std::atomic<double> afterfireLiftSeconds_ { 0.0 };
     /** Anti-lag's feedback: the share of its air it opens, its filtered
      *  torque, its time on this lift, how long the driveline has been
      *  decoupled, and its latched exits. */

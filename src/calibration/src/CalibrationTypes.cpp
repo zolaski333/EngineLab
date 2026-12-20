@@ -342,6 +342,22 @@ void validateKnownEcuEntry(std::string_view id, const CalibrationEntry& entry,
         if (!std::holds_alternative<ScalarCalibration>(entry))
             addIssue(issues, CalibrationErrorCode::invalidDimensions, std::string(path),
                      "The anti-lag settings must be scalar calibrations.");
+    } else if (id == keys::afterfireMaximumSeconds || id == keys::afterfireDecaySeconds
+               || id == keys::afterfireMaximumRpm || id == keys::afterfireMinimumCoolant) {
+        const auto& metadata = metadataOf(entry);
+        const auto unit = id == keys::afterfireMaximumRpm ? CalibrationUnit::revolutionsPerMinute
+            : id == keys::afterfireMinimumCoolant ? CalibrationUnit::degreeCelsius : CalibrationUnit::second;
+        if (metadata.unit != unit)
+            addIssue(issues, CalibrationErrorCode::incompatibleUnit, std::string(path) + ".unit",
+                     "A pops limit is in its own unit: seconds, rpm or C.");
+        validateCanonicalLimits(metadata, 0.0,
+            id == keys::afterfireMaximumRpm ? ecuLimits::maximumRevLimitRpm
+            : id == keys::afterfireMinimumCoolant ? ecuLimits::maximumAfterfireCoolantC
+            : ecuLimits::maximumAfterfireSeconds,
+            path, issues);
+        if (!std::holds_alternative<ScalarCalibration>(entry))
+            addIssue(issues, CalibrationErrorCode::invalidDimensions, std::string(path),
+                     "The pops limits must be scalar calibrations.");
     }
 }
 

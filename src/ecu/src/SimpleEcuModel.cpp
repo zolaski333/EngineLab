@@ -730,7 +730,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // closed-throttle overrun, the map keeps fuelling and fires late, and the
     // downstream chemistry must still find oxygen and a hot enough gas before
     // any heat or sound comes of it.
-    const auto overrunAfterfireActive =
+    const auto overrunMapConditions =
         config.fuel == FuelType::gasoline
         && lateSparkOverrun
         && decelerationFuelCut && !limiterActive
@@ -740,6 +740,57 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         && controls.ignitionEnabled && !controls.starterEngaged
         && state.rpm >= config.exhaustAfterfire.overrunMinimumRpm
         && effectiveThrottle <= config.exhaustAfterfire.overrunMaximumThrottle;
+    // The tuner's limits on that map (calibration `afterfire.*`, each off at
+    // zero or absent): a maximum speed and a minimum coolant temperature
+    // under which it gives way to the clean fuel cut, and a time on one lift.
+    // The time counts from the map's first overrun firing until the throttle
+    // opens again; past it the share of firings that keep their fuel falls
+    // to none over the decay (the dual clutch's injection cut spreads it
+    // over the firings), then the overrun is a clean fuel cut. Envelopes on
+    // the ECU's fuel and spark decisions: the exhaust's chemistry decides,
+    // as before, what of it burns.
+    double popsMaximumRpm = 0.0;
+    double popsMinimumCoolantC = 0.0;
+    double popsMaximumSeconds = 0.0;
+    double popsDecaySeconds = 0.0;
+    if (lateSparkOverrun && config.fuel == FuelType::gasoline) {
+        const auto setting = [&](std::string_view key, double high) {
+            const auto value = calibrationSnapshot->scalarOr(key, 0.0);
+            return std::isfinite(value) ? std::clamp(value, 0.0, high) : 0.0;
+        };
+        popsMaximumRpm = setting(calibration::keys::afterfireMaximumRpm,
+            calibration::ecuLimits::maximumRevLimitRpm);
+        popsMinimumCoolantC = setting(calibration::keys::afterfireMinimumCoolant,
+            calibration::ecuLimits::maximumAfterfireCoolantC);
+        popsMaximumSeconds = setting(calibration::keys::afterfireMaximumSeconds,
+            calibration::ecuLimits::maximumAfterfireSeconds);
+        popsDecaySeconds = setting(calibration::keys::afterfireDecaySeconds,
+            calibration::ecuLimits::maximumAfterfireSeconds);
+    }
+    const auto popsAboveMaximumRpm = popsMaximumRpm > 0.0 && state.rpm > popsMaximumRpm;
+    const auto popsCoolantTooCold = popsMinimumCoolantC > 0.0
+        && state.coolantTemperatureC < popsMinimumCoolantC;
+    auto popsLiftStarted = afterfireLiftStarted_.load(std::memory_order_relaxed);
+    auto popsLiftSeconds = afterfireLiftSeconds_.load(std::memory_order_relaxed);
+    if (!controls.ignitionEnabled || controls.starterEngaged
+            || effectiveThrottle > config.exhaustAfterfire.overrunMaximumThrottle) {
+        popsLiftStarted = false;
+        popsLiftSeconds = 0.0;
+    }
+    if (overrunMapConditions && !popsAboveMaximumRpm && !popsCoolantTooCold)
+        popsLiftStarted = true;
+    if (popsLiftStarted) popsLiftSeconds += idleDt;
+    afterfireLiftStarted_.store(popsLiftStarted, std::memory_order_relaxed);
+    afterfireLiftSeconds_.store(popsLiftSeconds, std::memory_order_relaxed);
+    const auto popsFuelledShare =
+        !(popsMaximumSeconds > 0.0 || popsDecaySeconds > 0.0) || popsLiftSeconds <= popsMaximumSeconds
+        ? 1.0
+        : popsDecaySeconds > 0.0
+            ? std::clamp(1.0 - (popsLiftSeconds - popsMaximumSeconds) / popsDecaySeconds, 0.0, 1.0)
+            : 0.0;
+    const auto popsTimeUp = !(popsFuelledShare > 0.0);
+    const auto overrunAfterfireActive = overrunMapConditions
+        && !popsAboveMaximumRpm && !popsCoolantTooCold && !popsTimeUp;
     // Publish WHY, not just whether. Every clause above is an independent
     // precondition and they are indistinguishable from the outside: an
     // afterfire that never fires produces exactly the same silence whether it
@@ -772,7 +823,12 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         // explanation for a `fuelCutInactive` that would otherwise look
         // inexplicable on a warm engine at a shut throttle.
         | (overrunAfterfireArmed || !lateSparkOverrun
-             ? 0U : static_cast<std::uint32_t>(AfterfireBlocker::notArmed)));
+             ? 0U : static_cast<std::uint32_t>(AfterfireBlocker::notArmed))
+        | (popsAboveMaximumRpm
+             ? static_cast<std::uint32_t>(AfterfireBlocker::aboveMaximumRpm) : 0U)
+        | (popsCoolantTooCold
+             ? static_cast<std::uint32_t>(AfterfireBlocker::coolantTooCold) : 0U)
+        | (popsTimeUp ? static_cast<std::uint32_t>(AfterfireBlocker::timeUp) : 0U));
     const auto fuelCorrection = overrunAfterfireActive
         // The late-spark map keeps the normal charge: what it changes is the
         // spark, not the fuel. The resume ramp is zero across the fuel cut
@@ -841,6 +897,11 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // firings. A cut cylinder's air is no lambda observation.
     command.cylinderCutFraction = std::isfinite(controls.shiftCylinderCutFraction)
         ? std::clamp(controls.shiftCylinderCutFraction, 0.0, 1.0) : 0.0;
+    // The pops' decay: the same injection cut, on the share of overrun
+    // firings that no longer keep their fuel.
+    const auto shiftCylinderCutFraction = command.cylinderCutFraction;
+    if (overrunAfterfireActive && popsFuelledShare < 1.0)
+        command.cylinderCutFraction = std::max(command.cylinderCutFraction, 1.0 - popsFuelledShare);
     if (command.cylinderCutFraction > 0.0)
         command.lambdaLearningAllowed = false;
     // VTEC: the ECU's switch over the high cam, read only from tables that
@@ -1010,6 +1071,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
                 command.sparkEnabled = true;
                 command.decelerationFuelCutActive = false;
                 command.overrunAfterfireActive = false;
+                command.cylinderCutFraction = shiftCylinderCutFraction;
                 command.wetSparkCutActive = false;
             }
         } else {

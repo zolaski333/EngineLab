@@ -252,6 +252,41 @@ lets go with the pedal shut, the overrun fuel cut starts at once: the plate
 it held closes over ~0.3 s, and the boosted manifold fired normal charges
 (2JZ: +530-850 rpm on a lift).
 
+### Pops and bangs limits
+
+The overrun's "pops and bangs" map is the late-spark strategy the Audio
+workshop switches on (`docs/physical-afterfire.md`): on a shut throttle above
+`exhaust_afterfire.overrun_minimum_rpm` it keeps the fuel the clean fuel cut
+would remove, fires at `overrun_spark_advance_deg` and cuts the spark of
+`overrun_spark_cut_fraction` of the firings, fuel kept. Those settings, the
+map itself, live in the engine's `exhaust_afterfire` section and the Audio
+workshop's physics group. A petrol four-stroke's or rotary's ECU tables add
+four limits on it, all 0 (off), shown as one page, *Pops and bangs
+settings (afterfire.*)*:
+
+- `afterfire.max_time_s` (s, 0-60): how long the map runs on one lift,
+  counted from its first overrun firing; past it the overrun is a clean
+  fuel cut until the throttle opens past `overrun_maximum_throttle` again;
+- `afterfire.decay_s` (s, 0-60): past that time, the share of overrun
+  firings that keep their fuel falls linearly from all to none over this
+  time, through the same injection cut a dual clutch's upshift uses
+  (`EcuCommand::cylinderCutFraction`, spread over the firings in order);
+  alone, it starts at the map's first firing;
+- `afterfire.max_rpm` (rpm, 0-25,000): above it the map gives way to the
+  clean fuel cut, and takes over below it (its time starts then);
+- `afterfire.min_coolant_c` (C, 0-130): under this coolant temperature the
+  map gives way to the clean fuel cut.
+
+Each is an envelope on the ECU's fuel and spark decisions, not on the
+exhaust: what the map sends still burns, or not, by the exhaust's chemistry,
+and the lift's own last charges react once the fuel cut latches whatever the
+map does (Lab Twin: 0.87 kJ in the first 0.5 s). Each one holding the map off
+is a bit of `EngineState::exhaustAfterfireBlockers` (`aboveMaximumRpm`,
+`coolantTooCold`, `timeUp`). Zero or absent (tables saved before them) is the
+map as before, command for command (`EngineLab.AfterfireStrategy`); a
+two-stroke (it keeps its fuel on the overrun) and a diesel have no such
+page. The ECU reads them only while the late-spark strategy is on.
+
 ### Idle and fuel-cut strategies (not tunable)
 
 - **Fuel cut on overrun**: below 2 % throttle and above 1.65 × the idle

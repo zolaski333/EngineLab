@@ -54,6 +54,8 @@
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/audio/ThermoacousticHeatReleaseSource.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
@@ -242,6 +244,24 @@ struct Metrics final {
     enginelab::ExhaustAfterfireConfig effectiveCalibration {};
     bool calibrationOverridden { false };
     bool reactionAcousticsEnabled { true };
+    // The pops' envelope over the overrun, from lift-off: when the overrun
+    // map first and last ran, and the exhaust's reaction energy until 0.2 s
+    // after it last ran (its pockets finish) and after that.
+    bool popsLimitsSet { false };
+    double popsFirstMapSeconds { -1.0 };
+    double popsLastMapSeconds { -1.0 };
+    double popsHeatWhileMapKj { 0.0 };
+    double popsHeatAfterMapKj { 0.0 };
+    double popsRpmAtFirstMap { 0.0 };
+    // From 1 s after lift-off until the map's first firing (or the tip-in).
+    double popsHeatBeforeMapKj { 0.0 };
+    // From 1 s after lift-off to the tip-in, kJ: past the lift's own last
+    // charges (they react once the fuel cut latches, map or not) and a
+    // 0.5 s pops duration with its pockets, this is zero.
+    double popsHeatLateKj { 0.0 };
+    double popsRpmAtTipIn { 0.0 };
+    // The exhaust's reaction energy in 0.25 s bins from lift-off, kJ.
+    std::vector<double> popsHeatBinsKj;
 };
 
 std::string safeFileStem(std::string name) {
@@ -555,6 +575,12 @@ struct Options final {
     // warm-up it lands on the rev limiter, where engine pumping buries the
     // afterfire and the audio verdict is about the wrong thing entirely.
     double liftOffRpm { 4'000.0 };
+    // The ECU's pops limits (calibration `afterfire.*`), set in the engine's
+    // generated tables; absent: the tables as generated (all off).
+    std::optional<double> popsMaximumSeconds;
+    std::optional<double> popsDecaySeconds;
+    std::optional<double> popsMaximumRpm;
+    std::optional<double> popsMinimumCoolantC;
 };
 
 [[nodiscard]] const char* afterfireStrategyName(
@@ -633,6 +659,30 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     enginelab::EngineSimulator simulator(
         config, ecu, physics, events, exhaust, simulatorOptions);
     enginelab::DrivelineModel driveline(config);
+    // The pops limits go into the tables the ECU generated for this engine,
+    // as a tuner sets them in the ECU editor.
+    const bool popsLimitsSet = options.popsMaximumSeconds || options.popsDecaySeconds
+        || options.popsMaximumRpm || options.popsMinimumCoolantC;
+    if (popsLimitsSet) {
+        ecu.initialiseCalibration(simulator.config());
+        auto draft = enginelab::calibration::makeDraft(*ecu.calibrationStore()->snapshot());
+        const auto set = [&draft](std::string_view key, const std::optional<double>& value) {
+            if (!value) return;
+            const auto* found = draft.find(key);
+            if (found == nullptr)
+                throw std::runtime_error("the engine's tables carry no " + std::string(key));
+            auto entry = *found;
+            std::get<enginelab::calibration::ScalarCalibration>(entry).value = *value;
+            draft.set(std::move(entry));
+        };
+        set(enginelab::calibration::keys::afterfireMaximumSeconds, options.popsMaximumSeconds);
+        set(enginelab::calibration::keys::afterfireDecaySeconds, options.popsDecaySeconds);
+        set(enginelab::calibration::keys::afterfireMaximumRpm, options.popsMaximumRpm);
+        set(enginelab::calibration::keys::afterfireMinimumCoolant, options.popsMinimumCoolantC);
+        if (!ecu.calibrationStore()->publish(draft).published)
+            throw std::runtime_error("a pops limit outside its range was refused");
+        ecu.beginFrame();
+    }
     std::unique_ptr<AudioCapture> audio;
     if (!options.audioDirectory.empty()) {
         simulator.setPressureSamplingEnabled(true);
@@ -933,6 +983,31 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     metrics.reactionWindowSimulationTiming = summariseRealtimeTiming(
         std::move(overrunSimulationDurationsSeconds), stepSeconds);
     metrics.tipInTime = t;
+    metrics.popsLimitsSet = popsLimitsSet;
+    metrics.popsRpmAtTipIn = simulator.state().rpm;
+    for (auto index = liftOffIndex; index < samples.size(); ++index) {
+        if (!samples[index].overrunActive) continue;
+        const auto since = samples[index].t - metrics.liftOffTime;
+        if (metrics.popsFirstMapSeconds < 0.0) {
+            metrics.popsFirstMapSeconds = since;
+            metrics.popsRpmAtFirstMap = samples[index].rpm;
+        }
+        metrics.popsLastMapSeconds = since;
+    }
+    for (auto index = liftOffIndex; index < samples.size(); ++index) {
+        const auto since = samples[index].t - metrics.liftOffTime;
+        const auto kj = samples[index].heatKw * stepSeconds;
+        if (metrics.popsFirstMapSeconds < 0.0 || since < metrics.popsFirstMapSeconds) {
+            if (since >= 1.0) metrics.popsHeatBeforeMapKj += kj;
+        } else if (since > metrics.popsLastMapSeconds + 0.2)
+            metrics.popsHeatAfterMapKj += kj;
+        else
+            metrics.popsHeatWhileMapKj += kj;
+        const auto bin = static_cast<std::size_t>(std::max(0.0, since) / 0.25);
+        if (metrics.popsHeatBinsKj.size() <= bin) metrics.popsHeatBinsKj.resize(bin + 1, 0.0);
+        metrics.popsHeatBinsKj[bin] += kj;
+        if (since >= 1.0) metrics.popsHeatLateKj += kj;
+    }
     {
         const auto atTipIn = simulator.exhaustUnburnedPocketCounters();
         auto& pockets = metrics.overrunPockets;
@@ -1260,11 +1335,18 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     return metrics.reactionWindowSimulationTiming.overBudgetBlockCount > 0;
 }
 
+/** A late-spark map is expected to burn in the exhaust, unless the ECU's
+ *  pops limits held it off for the whole overrun (a speed or a coolant
+ *  temperature): then the overrun is a clean fuel cut, as asked. */
+[[nodiscard]] bool afterfireExpected(const Metrics& metrics) noexcept {
+    return enginelab::afterfireRetainsFuel(metrics.effectiveCalibration.strategy)
+        && !(metrics.popsLimitsSet && metrics.overrunActiveSteps == 0);
+}
+
 [[nodiscard]] bool violatesPhysicalAfterfireContract(
     const Metrics& metrics) noexcept {
     if (!metrics.ran) return true;
-    const auto expectsAfterfire = enginelab::afterfireRetainsFuel(
-        metrics.effectiveCalibration.strategy);
+    const auto expectsAfterfire = afterfireExpected(metrics);
     if (!expectsAfterfire) return false;
     return metrics.overrunActiveSteps == 0
         || !(metrics.meteredFuelMg > 0.0)
@@ -1342,6 +1424,18 @@ void report(const Metrics& metrics) {
     std::printf("%-44s  rpm@lift %6.0f  armed %4d steps\n",
         metrics.name.c_str(), metrics.rpmAtLiftOff,
         metrics.overrunActiveSteps);
+    std::printf("    pops  limits %s  map ran %+.3f..%+.3f s after lift-off (from %.0f rpm)"
+                "  reaction %.3f kJ until +0.2 s, %.3f kJ after\n",
+        metrics.popsLimitsSet ? "SET" : "off",
+        metrics.popsFirstMapSeconds, metrics.popsLastMapSeconds, metrics.popsRpmAtFirstMap,
+        metrics.popsHeatWhileMapKj, metrics.popsHeatAfterMapKj);
+    std::printf("    pops  map ran for %.3f s; reaction %.3f kJ from 1 s after lift-off to the map, %.3f kJ from"
+                " 1 s after lift-off (%.0f rpm at the tip-in)\n",
+        metrics.popsFirstMapSeconds >= 0.0 ? metrics.popsLastMapSeconds - metrics.popsFirstMapSeconds : 0.0,
+        metrics.popsHeatBeforeMapKj, metrics.popsHeatLateKj, metrics.popsRpmAtTipIn);
+    std::printf("    pops  reaction by 0.25 s from lift-off, kJ:");
+    for (const auto kj : metrics.popsHeatBinsKj) std::printf(" %.3f", kj);
+    std::printf("\n");
     std::printf("    wall  %7.1f degC at lift-off, %7.1f min over the overrun"
                 "   wall-ignited peak %5.1f %%  mean %5.1f %%\n",
         metrics.wallTemperatureAtLiftOffC,
@@ -1420,8 +1514,7 @@ void report(const Metrics& metrics) {
         static_cast<unsigned long long>(
             metrics.reactionWindowSimulationTiming.overBudgetBlockCount),
         violatesSimulationBudget(metrics) ? "INVALID" : "valid");
-    const auto expectsAfterfire = enginelab::afterfireRetainsFuel(
-        calibration.strategy);
+    const auto expectsAfterfire = afterfireExpected(metrics);
     std::printf("    physical afterfire expected=%s induction=%s"
                 " heat_events=%d source_events=%llu  %s\n",
         expectsAfterfire ? "yes" : "no",
@@ -1495,6 +1588,10 @@ void printUsage() {
         "  --liftoff-rpm RPM              controlled lift-off speed\n"
         "  --no-reaction-acoustics        suppress only copied reaction events\n"
         "  --no-reaction-crack            keep the physical pop, drop the generic crack band\n"
+        "  --pops-max-time S              ECU afterfire.max_time_s: the pops' time on one lift\n"
+        "  --pops-decay S                 ECU afterfire.decay_s: the fuelled share then falls to none\n"
+        "  --pops-max-rpm RPM             ECU afterfire.max_rpm: no pops above this speed\n"
+        "  --pops-min-coolant C           ECU afterfire.min_coolant_c: no pops under this coolant\n"
         "\nWithout calibration overrides, the selected engine is measured exactly as authored."
     );
 }
@@ -1542,6 +1639,10 @@ int main(int argc, char** argv) {
         else if (argument == "--cycle-cov") options.cycleCov = std::stod(next());
         else if (argument == "--pocket-mix-ms") options.pocketMixMs = std::stod(next());
         else if (argument == "--spark-cut") options.sparkCutFraction = std::stod(next());
+        else if (argument == "--pops-max-time") options.popsMaximumSeconds = std::stod(next());
+        else if (argument == "--pops-decay") options.popsDecaySeconds = std::stod(next());
+        else if (argument == "--pops-max-rpm") options.popsMaximumRpm = std::stod(next());
+        else if (argument == "--pops-min-coolant") options.popsMinimumCoolantC = std::stod(next());
         else if (argument == "--min-phi") options.minimumPhi = std::stod(next());
         else if (argument == "--exhaust-cell-mm") options.exhaustCellMm = std::stod(next());
         else if (argument == "--flat-induction")
