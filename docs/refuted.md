@@ -125,6 +125,9 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   each bank's gas share do not balance a 2 + 6 V8 (the small one overspeeds). The I5's 7,012 rpm
   anti-lag lift as anti-lag's (journal 2026-12-20): held off by its heat
   limit at the lift, it is the plain lift, 7,044 rpm unarmed.
+- **Breathing**: the Big Twin's 3,500 rpm VE hump (+5.7 % of its +15.1 %)
+  as its runner, primaries, intake closing or silencer (journal 2026-12-20:
+  each x1.3 or -10 deg moves the peak at most 250 rpm, not as 1/L).
 - **Pass-by**: the retarded time's constant speed as an error on an
   accelerating run (under 3 cents, 23 ms; journal 2026-11-24).
 - **The other simulator's ingredients, one at a time** (journal 2026-10-13/14):

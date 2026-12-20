@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The Big Twin's +15.1 %: a level at the maker's point times a VE hump
+
+- The figure compares the sweep's peak (187.3 N.m at 3,500) with H-D's quoted point (162.7 at 2,500, US J1349, 117 Classic; 156 at 2,750 under EC 134/2014). `DynoSweepHarness --step 250`: 177.2 at 2,500 (+8.9 %), and the peak is 5.7 % over it: 1.089 x 1.057 = 1.151.
+- Torque per unit of air is flat (gross IMEP / delivered VE 12.9-13.1 from 2,000 to 3,500): the hump is breathing, delivered VE 0.988 at 2,500 -> 1.057 at 3,500.
+- One factor each (`--catalog-root` copies, not committed): runner 390 -> 507 mm, primaries 880 -> 1,144 mm, intake centreline 104 -> 94 deg (IVC 10 deg earlier), silencer restriction 0.18 -> 0.50. Peak stays at 3,250-3,500 (a pipe tune would move as 1/L, to ~2,700); level within -1.1 / +3.0 %.
+- Cycle World's measured M8 117 (`measured-curves/`, rear wheel) peaks at 3,000 and rises 3 % from 2,500: the shape matches within 6.3 % RMS (normalised). The level is the open part, +9-11 % against both makers' figures; it is not the pipes, the cam's closing or the silencer. No value retuned.
+
 ## 2026-12-20 — The I5's 7,012 rpm on an anti-lag lift is the plain lift, not anti-lag
 
 - `EngineLabAntiLagTests --trace <kept> <limit> <aggr> <engine>` (engine argument new; a negative kept leaves it unarmed). I5 at 1,050 C: the turbine inlet reads 1,073 C at the lift, so anti-lag is held off ("exhaust too hot") from the first frame.
