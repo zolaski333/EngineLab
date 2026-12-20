@@ -164,6 +164,29 @@ published, and, with Record WAV, `WavRecorder` writes what
 `getNextAudioBlock` plays (a background thread, 24-bit) until the end's
 sound has reached the microphone.
 
+`WhySoundWindow` (Listen > Why this sound) says in words what shapes the
+running engine's sound. It is read-only and reads nothing the simulation does
+not already publish: `analyseSoundGeometry` (diagnostics,
+`SoundExplanation.hpp`) takes the configuration and the exhaust graph the
+simulation compiles (`ExhaustGraph::makeForEngine`), and `explainSound` adds
+the `EngineState` of the last tick. Exact figures: each cylinder's firing
+top dead centre (`crank_offset_deg` plus its ignition offset), the intervals
+on the crank and at every collector (a merge joining more than one cylinder
+or rotor), how often the pattern repeats in a cycle (an uneven one has
+components under the pulse rate, the cross-plane V8 bank's 180-270-180-90 at
+the cycle frequency), pulse rates and engine orders at the live speed, the
+port-to-collector and port-to-outlet lengths, mufflers, X- and H-pipes,
+catalysts, side branches, valves, turbos, runners, and the live load,
+limiter, fuel cut, misfires and afterfire. Estimates, marked as such in the
+text and in the margin: quarter- and half-wave frequencies of those lengths
+at one gas temperature (the published exhaust temperature, the runners' air
+temperature), a simple expansion chamber's transmission loss
+(10 log10(1 + (m - 1/m)^2 / 4) at its odd quarter-waves), a closed side
+branch's quarter-wave. The window reads on the message thread only while
+shown, the geometry at most once a second and the text four times; the
+audio and physics threads never call it. Units are metric whatever the
+Units setting.
+
 **A box is inside its window when it shows whole there**, so a screen
 recorder's window capture films it. Alert boxes go through `ui::showMessage`
 and `ui::showOkCancel`, the hand-built dialogs (save as, JSON editor, key

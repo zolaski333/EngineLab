@@ -160,6 +160,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Peaks are on the 500 rpm grid and warm-started (K20A's torque peak sits at 3,000, 2JZ's at 2,000): a peak's speed is the grid's, not a refined maximum.
 - `EngineLab.AppLayout` checks the sheet against the catalogue and the sourced points; it fails without the sheet. It does not prove the sheet matches today's physics: `-Check` does, in ~8 min.
 - Without `assets/accuracy-sheet.csv` `AppLayout` fails (exit 1, "is missing"); with it, passes. VS build green; full ctest -j 4: 131/131 in 1,788 s, alone. Not done: `-Check`, the window seen in the running app.
+## 2026-12-20 — Why this sound (Listen menu), physics and sound untouched
+
+- A read-only window words what shapes the sound from the geometry and `EngineState` (`SoundExplanation.hpp`, `WhySoundWindow`).
+- Checked by hand: the LS3's banks hear 180-270-180-90 deg (pattern at the cycle frequency, 25 Hz at 3,000 rpm), the same block retimed flat-plane 4 x 180; Big Twin 315-405, CP2 270-450, 13B 6 x 180, radial 5 x 144.
+- Cost: 100 us at most per reading (LS3, the slowest of the catalogue), only while the window is shown, once a second for the geometry.
+- Proof: `AudioRenderHarness` (all 28 WAVs) and `DynoSweepHarness` LS3 and 2JZ (step 1,000) byte-identical against main 2347d73, and both harness executables identical; only the stdout's wall-clock runtime timings differ.
+- Not checked: the window seen in the running app; GCC (no Linux build). Units are metric whatever the Units setting.
+- VS build green; full ctest -j 4: 132/132 in 2,260 s.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

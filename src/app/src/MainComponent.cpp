@@ -281,6 +281,7 @@ MainComponent::~MainComponent() {
     offByDefaultWindow_.reset();
     passByWindow_.reset();
     accuracySheetWindow_.reset();
+    whySoundWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
     shutdownAudio();
@@ -1393,6 +1394,12 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "window.audio") showAudioWorkshop();
     else if (id == "window.passBy") showPassByWindow();
     else if (id == "window.accuracy") showAccuracySheet();
+    else if (id == "window.whySound") {
+        if (!whySoundWindow_) whySoundWindow_ = std::make_unique<WhySoundWindow>();
+        whySoundWindow_->refreshNow(config_, model_.state);
+        whySoundWindow_->setVisible(true);
+        whySoundWindow_->toFront(true);
+    }
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
     else if (id == "window.offByDefault") showOffByDefaultWindow();
     else if (id == "view.fullScreen") {
@@ -2306,6 +2313,7 @@ void MainComponent::timerCallback() {
         }
         updatePassByRecording();
     }
+    if (whySoundWindow_ && whySoundWindow_->isVisible()) whySoundWindow_->refresh(config_, model_.state);
     updateModified();
 
     // Each panel repaints only its own area; the static chrome does not

@@ -573,6 +573,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/TopBar.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/TopMenus.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/UnitFormat.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/WhySoundWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Widgets.cpp")
 target_include_directories(EngineLabAppLayoutTests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/app/include")
@@ -1244,3 +1245,16 @@ if(NOT WIN32)
         endif()
     endforeach()
 endif()
+
+# "Why this sound" (Listen > Why this sound): the panel's numbers from the
+# geometry, on catalogue engines whose crank and pipes are known.
+add_executable(EngineLabSoundExplanationTests SoundExplanationTests.cpp)
+target_link_libraries(EngineLabSoundExplanationTests PRIVATE
+    EngineLab::Diagnostics EngineLab::Catalog EngineLab::Foundation)
+target_compile_definitions(EngineLabSoundExplanationTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+if(MSVC)
+    target_link_options(EngineLabSoundExplanationTests PRIVATE /STACK:8388608)
+endif()
+enginelab_set_warnings(EngineLabSoundExplanationTests)
+add_test(NAME EngineLab.SoundExplanation COMMAND EngineLabSoundExplanationTests)
+set_tests_properties(EngineLab.SoundExplanation PROPERTIES TIMEOUT 120)
