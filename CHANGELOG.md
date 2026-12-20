@@ -18,103 +18,6 @@ file formats, always with an in-memory migration).
   2.2x on the reference PC) and the sound moves a little. Engines without it
   run and sound exactly as before.
 
-### Changed
-
-- **A rotary is counted in rotors.** The engine plate read the 13B as
-  "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders; it
-  now reads "Rotary, 2 rotors · 1 309 cm³", the displacement the New engine
-  window gives. The cycle strip under the 3-D view names a rotary's rows
-  R1 F1 to R2 F3, rotor and face, as the exhaust designer does, instead of
-  C1 to C6. A user guide (`docs/user-guide.md`) covers the application end
-  to end.
-
-- **Choosing another engine no longer freezes the window while its 3-D
-  view is drawn.** The view is built in the background, as an edit's
-  already was: the window answers at once, the view reads "building the 3-D
-  view…" and the engine appears when it is ready. Building it is also faster
-  (a designed X16 2.4 → 1.1 s, a V8 0.43 → 0.29 s), with the same drawing.
-- **An engine file from another version loads as written, says what it did
-  not read, or says why it cannot load.** Engine files are now schema 10
-  and name the EngineLab version that wrote them. A file holding settings
-  this version does not read (a newer version's, or a misspelt key) still
-  loads, and a notice lists them: their values are not in the engine, and a
-  save drops them. The same notice follows an *Apply* in the JSON engine
-  editor, and the startup report lists a saved engine's unread settings. A
-  file from a newer schema is refused with a message naming both versions.
-  Every older file (schemas 1 to 9) loads exactly as before. 0.15.1 and
-  earlier refuse a schema 10 file ("Unsupported schema version") instead of
-  loading it without the settings added since schema 9 began, about 120 of
-  them (two-stroke ports and reeds, carburettors, nitrous, engine brake,
-  exhaust valve, rotary, gearbox styles...). Values clamped into range on an
-  import are now shown too; they were only listed for saved engines.
-
-- **The exhaust port is drawn at its size, and keeps it.** The 3-D view drew
-  every four-stroke's exhaust port at a third of the bore, whatever was set,
-  so a new port diameter moved nothing on screen; it now draws the port the
-  engine flows (a production port looks as before). The diameter set in the
-  app is kept in millimetres (`exhaust_port_diameter_mm` on the camshaft): a
-  new exhaust valve diameter no longer drags the port with it.
-
-- **The exhaust port's diameter is the whole port, the size of its pipe.**
-  The editor showed it per valve while the 3-D view drew all the valves in
-  one hole, so a 36 mm primary sat on a port that read 25 mm. It now reads
-  and sets the whole port (both valves of a four-valve head together), with
-  the per-valve figure beside it; the engine flows the same. A rotary's
-  exhaust port is set the same way, and drawn at its size instead of a
-  third of the face. A two-stroke's exhaust port opens its window's editor
-  (width, timing, power valve) and is drawn as the round hole of its
-  window's full area. A primary now flares from its port's bore to its own
-  instead of meeting it in a step.
-
-- **Individual throttles are as wide as their runners.** The designer and
-  the throttle layout choice shared the single body's area out between the
-  runners, so a sport four's plates were narrower than their runners (a
-  K20A's 31.9 mm in 40.4 mm runners): a restriction at full throttle, and a
-  step drawn in each runner. A plate in a runner now takes the runner's bore
-  where it sits, and the 3-D view lines each body up on its runner. Bodies
-  ahead of the plenum keep the total area, as before. Only new designs and a
-  new throttle layout choice change: saved engines keep their plates. A
-  designed K20A gains up to 9 % at the top; a designed LS3 with individual
-  throttles loses up to 16 %, the share its narrow plates had been adding by
-  amplifying the runner's ram wave (135 kPa in the port, without boost).
-
-- **The status bar shows only what lasts, the worst first.** It lit on most
-  engines that ran well: an engine at its rev limiter read as over-revving
-  (twelve of the eighteen catalogue engines cut above their redline), and a
-  tip-in's lean cycle or one rich frame showed as a fault. Over-revving is
-  now measured against the limiter, 2 % past it as the engine's damage is; a
-  reading shows once it has held a second and goes a second after it ends,
-  except one that damages the engine now, which shows at once; grip at its
-  limit is information, not a fault. The firing-pressure fault gives its
-  numbers, the pressure and the engine's limit.
-
-- **No more freeze on a live edit.** Every edit taken by the running engine
-  rebuilt the 3-D scene on the interface's thread (up to 0.4 s, twice for an
-  edit touching two groups), and the view stood still meanwhile. It is now
-  built beside it, and the view draws the old scene until the new one is
-  ready.
-
-- **The flame feels residual gas as published (issue #9).** A charge
-  diluted by what stayed in the cylinder burns slower by Poulos and
-  Heywood's law, felt by the turbulent front as Hires, Tabaczynski and
-  Novak derive it; a throttle no longer slows the flame on top of that.
-  Every maker's full-load point still passes; idles change (their sound
-  too), and four catalogue engines get more idle air to keep theirs:
-  flat-6, 2JZ, Hayabusa, CP4.
-
-- **Four-stroke petrol engines burn and lose heat as measured.** A
-  four-stroke piston engine now burns 97 % of the fuel its oxygen allows
-  (NACA Report 616), in place of an unsourced 82-93 % that fell at low
-  piston speed, and its walls take Woschni's combustion term, as the
-  diesel's already did. The two were hiding each other: unburnt fuel
-  masked a cylinder that converted what it burnt too well. At lambda 1
-  a K20A's best brake efficiency is now 0.39, under the 0.40 measured on
-  a modern 13:1 engine (EPA's A25A benchmark). Full-load torque moves
-  by a few percent (more at 2,000 rpm), idles within 20 rpm, the sound
-  within a dB but the five-cylinder's (louder). Two-strokes and the
-  rotary keep their previous combustion.
-
-### Added
 
 - **The turbine inlet's temperature is shown.** Anti-lag's exhaust limit
   reads a probe at the turbine inlet, but the app showed only the
@@ -216,6 +119,102 @@ file formats, always with an in-memory migration).
   is turned on and its measured cost, dated from the journal. A test fails
   when an engine file gains an off-by-default switch the list does not
   name.
+
+### Changed
+
+- **A rotary is counted in rotors.** The engine plate read the 13B as
+  "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders; it
+  now reads "Rotary, 2 rotors · 1 309 cm³", the displacement the New engine
+  window gives. The cycle strip under the 3-D view names a rotary's rows
+  R1 F1 to R2 F3, rotor and face, as the exhaust designer does, instead of
+  C1 to C6. A user guide (`docs/user-guide.md`) covers the application end
+  to end.
+
+- **Choosing another engine no longer freezes the window while its 3-D
+  view is drawn.** The view is built in the background, as an edit's
+  already was: the window answers at once, the view reads "building the 3-D
+  view…" and the engine appears when it is ready. Building it is also faster
+  (a designed X16 2.4 → 1.1 s, a V8 0.43 → 0.29 s), with the same drawing.
+- **An engine file from another version loads as written, says what it did
+  not read, or says why it cannot load.** Engine files are now schema 10
+  and name the EngineLab version that wrote them. A file holding settings
+  this version does not read (a newer version's, or a misspelt key) still
+  loads, and a notice lists them: their values are not in the engine, and a
+  save drops them. The same notice follows an *Apply* in the JSON engine
+  editor, and the startup report lists a saved engine's unread settings. A
+  file from a newer schema is refused with a message naming both versions.
+  Every older file (schemas 1 to 9) loads exactly as before. 0.15.1 and
+  earlier refuse a schema 10 file ("Unsupported schema version") instead of
+  loading it without the settings added since schema 9 began, about 120 of
+  them (two-stroke ports and reeds, carburettors, nitrous, engine brake,
+  exhaust valve, rotary, gearbox styles...). Values clamped into range on an
+  import are now shown too; they were only listed for saved engines.
+
+- **The exhaust port is drawn at its size, and keeps it.** The 3-D view drew
+  every four-stroke's exhaust port at a third of the bore, whatever was set,
+  so a new port diameter moved nothing on screen; it now draws the port the
+  engine flows (a production port looks as before). The diameter set in the
+  app is kept in millimetres (`exhaust_port_diameter_mm` on the camshaft): a
+  new exhaust valve diameter no longer drags the port with it.
+
+- **The exhaust port's diameter is the whole port, the size of its pipe.**
+  The editor showed it per valve while the 3-D view drew all the valves in
+  one hole, so a 36 mm primary sat on a port that read 25 mm. It now reads
+  and sets the whole port (both valves of a four-valve head together), with
+  the per-valve figure beside it; the engine flows the same. A rotary's
+  exhaust port is set the same way, and drawn at its size instead of a
+  third of the face. A two-stroke's exhaust port opens its window's editor
+  (width, timing, power valve) and is drawn as the round hole of its
+  window's full area. A primary now flares from its port's bore to its own
+  instead of meeting it in a step.
+
+- **Individual throttles are as wide as their runners.** The designer and
+  the throttle layout choice shared the single body's area out between the
+  runners, so a sport four's plates were narrower than their runners (a
+  K20A's 31.9 mm in 40.4 mm runners): a restriction at full throttle, and a
+  step drawn in each runner. A plate in a runner now takes the runner's bore
+  where it sits, and the 3-D view lines each body up on its runner. Bodies
+  ahead of the plenum keep the total area, as before. Only new designs and a
+  new throttle layout choice change: saved engines keep their plates. A
+  designed K20A gains up to 9 % at the top; a designed LS3 with individual
+  throttles loses up to 16 %, the share its narrow plates had been adding by
+  amplifying the runner's ram wave (135 kPa in the port, without boost).
+
+- **The status bar shows only what lasts, the worst first.** It lit on most
+  engines that ran well: an engine at its rev limiter read as over-revving
+  (twelve of the eighteen catalogue engines cut above their redline), and a
+  tip-in's lean cycle or one rich frame showed as a fault. Over-revving is
+  now measured against the limiter, 2 % past it as the engine's damage is; a
+  reading shows once it has held a second and goes a second after it ends,
+  except one that damages the engine now, which shows at once; grip at its
+  limit is information, not a fault. The firing-pressure fault gives its
+  numbers, the pressure and the engine's limit.
+
+- **No more freeze on a live edit.** Every edit taken by the running engine
+  rebuilt the 3-D scene on the interface's thread (up to 0.4 s, twice for an
+  edit touching two groups), and the view stood still meanwhile. It is now
+  built beside it, and the view draws the old scene until the new one is
+  ready.
+
+- **The flame feels residual gas as published (issue #9).** A charge
+  diluted by what stayed in the cylinder burns slower by Poulos and
+  Heywood's law, felt by the turbulent front as Hires, Tabaczynski and
+  Novak derive it; a throttle no longer slows the flame on top of that.
+  Every maker's full-load point still passes; idles change (their sound
+  too), and four catalogue engines get more idle air to keep theirs:
+  flat-6, 2JZ, Hayabusa, CP4.
+
+- **Four-stroke petrol engines burn and lose heat as measured.** A
+  four-stroke piston engine now burns 97 % of the fuel its oxygen allows
+  (NACA Report 616), in place of an unsourced 82-93 % that fell at low
+  piston speed, and its walls take Woschni's combustion term, as the
+  diesel's already did. The two were hiding each other: unburnt fuel
+  masked a cylinder that converted what it burnt too well. At lambda 1
+  a K20A's best brake efficiency is now 0.39, under the 0.40 measured on
+  a modern 13:1 engine (EPA's A25A benchmark). Full-load torque moves
+  by a few percent (more at 2,000 rpm), idles within 20 rpm, the sound
+  within a dB but the five-cylinder's (louder). Two-strokes and the
+  rotary keep their previous combustion.
 
 ### Removed
 

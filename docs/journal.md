@@ -5,91 +5,6 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
-## 2026-12-11 — Screen tour of the app (S07)
-
-- Captured with `--ui-bench` (~90 scenes, outside the repo): K20A, LS3, 13B, RD350, 2JZ; main view, three tabs, eight tool windows, dyno at 1,280 x 720, the Design menu, five scenes at `--scale 1.5` on a 1080p screen.
-- Fixed, one commit each, each new test failing without its fix: VTEC engage field (5,799 rpm), V8 flow boxes overlapping, designer fields under its buttons at 720p, rotary paths and layout row counting faces, Fuel note cut, pass-by "Start" cut, bore / stroke row, carburettors listing injectors (read in code), `juce::String(x, 0)` decimals, " C", "Vtec", window titles. No sound or physics change.
-- Doubts, not fixed: viewport hint ellipsised at 1,440 px; dyno peak power below the live reading during a run; odd dyno axis ticks; Diagnostics' fixed Nm / kPa; "m2" in two unit strings; the ECU scalar page's raw unit tokens; piston-speed rows on a rotary or two-stroke; "Fit VTEC cams" offered on the 2JZ.
-- Not checked: the 13B and RD350 running (the bench's 5 s crank leaves them at 0 rpm), a W12/X16 or two-stroke single (not in the catalogue), real 4K, menus other than Design, the key-binding / units / save / JSON / anti-lag Advanced dialogs, the Vehicle window at 150 %. S33's engine plate and S25's ECU page are on unmerged branches.
-- VS build green at d95d29e; full ctest -j 4: 131/131 in 1,874 s, alone. Not seen by the owner in the app.
-## 2026-12-10 — Loading an engine: the 3-D scene off the message thread (S34)
-
-- Where it went (`SamplingProfiler` on `SceneExport`, designed X16): 89 % in `EngineModel3D`'s exhaust layout; 62 % in `tubeContact`, of it 36 % the collector placement's clear-of test (every candidate place's every point against every other tube), 19 % the route relaxation; the GL upload runs on the OpenGL thread (not timed).
-- Scene build (`SceneExport --time-pose 1`, one run each, reference PC) before -> after two exact culls (a tube's bounding box; a segment out of reach): X16 automatic 2,432 -> 1,110 ms, W12 automatic 1,754 -> 973, LS3 434 -> 287; designed 84 engines 61.6 -> 37.3 s, catalogue 2.15 -> 1.47 s. Mean by shape after: I4 108, V8 195, V12 389, X12 746, W12 902, X16 962 ms (~cylinders^1.7). `--checksum on`: all 102 scenes bit-identical.
-- `setEngine` now builds on a worker too (`SceneBuildQueue`). `--ui-bench --switch-to`, K20A -> LS3, 3 interleaved rounds: message thread 467-489 ms with the old synchronous build (298-305 ms of it the scene) -> 164-203 ms (scene 0.7-1.2 ms); the scene shows 0.47-0.51 s after the switch either way. EJ25: 223-234 -> 157-179 ms.
-- What still holds the thread on a switch (temporary probes, not kept): 80-105 ms stopping the audio and freeing the old runtime, 75-90 ms reopening the audio device (`setAudioChannels`), 7 ms validation, 6-8 ms the new runtime. Not scene work; not changed.
-- Not measured: the V16 two-stroke (S12's file has 16 exhaust paths, past main's 8: no 3-D model on main), the owner's X16 save (designed X16s used), the GL upload's time. Relaxation itself (`keepLengths`, `keepBends`, 31 % after) not touched: faster would change the floats.
-- `EngineLab.SceneBuildQueue` fails with the build made synchronous, passes as built. VS build green; full ctest -j 4: 132/132 in 1,858 s, alone. Not pushed; not seen by the owner.
-## 2026-12-12 — 3-D pipe routing: twin pipes no longer drawn in one place (audit R01-R03)
-
-- Instrument: `EngineLabSceneExport --checksum on` (cherry-picked from S34's bfe3010) on the catalogue and `--designed all` (84 scenes); every issue listed by engine, duct and place. Before: catalogue 3 clashes, 0 self, 0 engine, 16 tight bends, 2 stretches; designed 133, 22, 0, 432, 227.
-- Cause 1: a turned collector spreads its inputs along the trunk (zAxis) and the junctions after it inherited that spread, which a lane (x, y) cannot hold. A one-bank dual or X drew both pipes and silencers in one place (designed I6, 114 mm deep); the Hayabusa-like 4-2-1 merge took its secondaries one behind the other (41 mm). Fixed (`laneSpread`): 10 of 102 scenes change, none with more clashes.
-- Cause 2: an X sends each output down its input's lane; a V4 motorcycle's two collectors share one lane, so both silencers coincided (84 mm). Inputs closer than the widest body now spread: 1 scene changes, 3 -> 1 clashes.
-- After: catalogue 2, 0, 0, 15, 2; designed 111, 22, 0, 424, 225; plausibility unchanged (1 of 18, 0 of 84). Every other scene checksum-identical. Scene build (one run each, not interleaved): catalogue 2,147 -> 2,073 ms, designed 64.9 -> 61.7 s: no slowdown seen.
-- Refuted: spreading a splitter's branches by the widest body downstream (the I4 H's silencers unchanged, one designed scene implausible, +2 bends).
-- Left, measured: LS3 211/212 drawn 2.25x their 140 mm (the collectors stand 143 mm across from the X's inlets: geometric, not a router fault); 2JZ two 4-5 mm primary grazes; the X8/X12/X16 upper primary through the lower one past its port (36 mm, relaxation); H-pipe silencers (I4 27 mm, V4 motorcycle collector 78 mm); every catalogue tight bend. Render library only: sound and physics untouched by construction (no harness links it). VS build green; ctest -j 4 131/131 in 1,989 s. Not seen in the app.
-## 2026-12-13 — Each exhaust outlet flames with its own afterfire (S26)
-
-- Found by reading: every 3-D outlet flame took one scalar, the total heat release (`EngineModel3D::pose`); the sound already injects each reaction at its own node (`physical-afterfire.md`), unchanged.
-- Changed: the simulator shares each reaction source out over the outlets (`exhaustOutletShares`: mean flow of a linear resistance network, length/area^2), smoothed as the total; the view binds each flame to its outlet. A first area split at branches sent an H-pipe V8's left bank 50/50 to both tips and the right bank to its own: refuted by its own test, replaced.
-- Shares over the catalogue + designed V8s: 18 + 3 engines, every flame bound; LS3 and X 0.50/0.50; dual, H, Big Twin, Flat-6, RD350, Merlin (12 stacks) each cylinder to one outlet.
-- `AfterfireHarness --outlets` (workshop profile): outlets sum to the total; LS3 0.539/0.539 kJ, X 0.305/0.305, H 0.259/0.227, dual V12 0.529/0.379, Big Twin 38.7/39.0. Merlin never arms; designed I4 dual never reacts (no measure of a twin-outlet I4).
-- Bit-exact vs main 2347d73: AudioRender (24 files), DynoSweep K20A/LS3/Merlin/Big Twin/RD350, afterfire traces Lab Twin, LS3 (reacting, 13 kW peak), Merlin (wall-clock lines excepted).
-- Real time, interleaved, min of rounds 1-4, `--free-run` 0.8 x redline: TDI 1.974 -> 2.064, Merlin 1.648 -> 1.701, LS3 1.523 -> 1.485 (one round; the others 1.52-1.53).
-- `EngineLab.EngineModel3D` fails with the flames on the total ("an outlet flames with its own afterfire"). VS build green; full ctest -j 4: 131/131 in 2,078 s, alone. Not seen in the app; no A/B (no sound change).
-## 2026-12-13 — anti-lag's exhaust temperature against the turbine inlet cell (S30)
-
-- Read: the limit already read the gas in the element before each turbine face (since 2026-11-14) through a 0.5 s probe; the turbine work is the gas network's turbine faces. No lumped temperature in either. The app showed only the cylinders' mean.
-- Instrument: `EngineState::turbineInletGasTemperatureC` (the cell, unlagged), `EngineLabAntiLagTests --egt ENGINE LIMIT`. Lift at 5,000 rpm after 3 s of boost, 50 % kept. From 0.4 s, no limit: probe / cell / cylinders 2JZ 1,030 / 1,055 / 470 C, I5 1,102 / 1,133 / 488, EJ25 1,167 / 1,215 / 521. Cell range 230-1,709 C pulse to pulse; worst probe-cell gap 706-851 C.
-- At the default 1,050 C the cell is over it 0.75-1.03 s of 1.1-1.9 s working: a raw-cell limit would chatter at the frame rate. Refuted (`refuted.md`); the probe stays. Its 0.5 s is a 3 mm probe's, unsourced here. No quotable source found for a rally turbine-inlet figure (forums only); Garrett's 1,050 C rating stays.
-- Changed, display only: *Exhaust gas* readout's second line on a turbocharged engine, the turbo inspector, the Equipment window's anti-lag line (with its limit), drive log `turbine_inlet_c`. Physics untouched: catalogue dyno, the four turbos' boost-hold sweeps and spools, 24 WAVs and the AudioRender report from line 13 byte-identical to main 2347d73. No A/B: anti-lag's sound did not change either.
-- Tests (each fails with the old code): `AntiLag` (probe mean within 8 % of the cell's, cell range > 300 C, cylinders < 0.6x), `DataLogger`, `AudioWorkshop`.
-- Seen, not fixed: I5 at the default limit peaks 7,012 rpm from 4,994 on the lift (torque -41.8 for a -17.2 target); the let-go surge test covers the 2JZ only. EJ25 at the default limit ends with its shaft at 92,200 rpm (128,900 before; 118,100 without a limit).
-- VS build green; full ctest -j 4: 131/131 in 1,929 s, alone under the lock. Not checked: the app on screen.
-## 2026-12-12 — A twin-turbo V with an H or an X, after the turbines
-
-- Before (designed 4.4 L twin-turbo V8, `EngineLab.EngineDesign`): the designer and the exhaust editor refused an H or X; an engine file with one put a single turbine face on the H's merge (all 8 cylinders, unit 1 at 0 rpm, boost 1.16 at 0.6 x redline) or, with an X, no face (the turbine lumped at the outlets).
-- Placement: a path's collector face must now carry all its gas (no route to a tailpipe around it); a path whose banks meet only through an H/X gets a face per bank collector (most cylinders first, disjoint, each crossed by every route), its next faces on the next units in cylinder order. The balance pipe is after the turbines (Watson & Janota 8.6, fig. 8.18: a turbine a bank is the ideal pulse system). Pulse sharing ahead of the turbines is not modelled.
-- After: designer H/X, editor H/X (and off again) and both files give each bank its own face and unit; at full load the two shafts read 124,412 / 124,413 rpm, boost 1.96.
-- Catalogue bit-identical to the base build: whole dyno sweep, the four turbos' `--boost-hold-margin 0.05` sweeps, 24 AudioRender WAVs, the report outside its wall-clock lines.
-- Real time (`--free-run`, 5,000 rpm, interleaved, rounds 1-4, K20A control 1.40-1.58): TT V8 dual 0.97-1.22, X 1.01-1.14, H 0.61-0.98; same shortest element (55.7 mm) in all three. The NA V8 shows the H's own cost (dual 1.30-1.39, H 1.09-1.14): it predates this change. Not found why a 250 mm one-cell pipe costs ~16 %.
-- Not measured: the 3-D view still draws one turbo where a path's cylinders all meet (the H's merge); not seen in the app; no sound A/B (no default changed). VS build green; full ctest -j 4: 131/131 in 2,185 s, alone.
-## 2026-12-13 — Sequential twin turbochargers (S29b)
-
-- Sources: Watson & Janota 1982 has no sequential section; used: 10.4 (a fixed turbine's near-constant area, "ideally a variable geometry turbine", p. 362) and 9.4 p. 336 (on a common receiver one compressor "is likely to induce surge in the other"). No quotable 2JZ-GTE / 13B-REW figure in the documents folder: none used. Before: 1-4 identical parallel units and `unit_sizes`, nothing sequential.
-- Built, off by default: `sequential` (count 2): exhaust cut-off and charge-control valves, optional pre-spool valve, ECU stage switch on rpm and boost share with hysteresis and a 0.5 s dwell; designer "2, sequential", inspector fields. Off = byte-identical to main (2347d73): full catalogue dyno, 2JZ/EJ25/I5/TDI `--boost-hold-margin 0.05` and spools, 24 WAVs, AudioRender report from line 13.
-- Designed I6 3.0 L, boost 1.8, switch 3,400 (`TurboDownstreamAuthority --ramp` 1,500-6,500 rpm in 5 s): boost/torque at 2,000 and 2,500 rpm single 1.33/336, 1.50/354 N.m; sequential 1.78/408, 1.79/400. Switch up 3,404 rpm, down 3,115 (hysteresis 300). Dip without pre-spool: boost 1.79 -> 1.62, torque 376 -> 322 (-14 %); pre-spool from 2,900: 371 -> 334 (-10 %).
-- Steady dyno: below the switch -3 to -5 % torque against one big turbo (half the turbine area, more back pressure); above it identical. held_rpm_stddev 0.3-1.0. A common gate sized for both turbines gave the lone primary double authority and a limit cycle (gate 0.07-0.78, stddev 14-23): each turbine now has its gate share.
-- Real time (`--free-run`, 5,000 rpm, interleaved, min of rounds 1-5): designed I6 parallel 1.482, sequential 1.488, pre-spool 1.464; 2JZ main 1.454 -> 1.485; K20A control 1.575.
-- `EngineLabTurbochargerTests`: the sequential test fails with the feature forced off. VS build green; full ctest -j 4: 131/131 in 2,027 s, alone. Not measured: sound and the 3-D view per unit (they draw a parallel pair), a shut compressor's recirculation work, the app, any A/B. Seen in passing on main: a designed parallel pair on one exhaust path drives only one turbine (I6 6,000 rpm 210 N.m against 407 single).
-## 2026-12-19 — More than eight exhaust paths (S12, started 2026-12-06)
-
-- Lifted: validation's 8 exhaust paths, the path editor's 8, audio's 8 paths; per-path and per-cylinder buffers sized to the engine at load (floors 32 cylinders, 8 paths), telemetry in chunks. Still bounded: 32 piston cylinders, 10 rotors, 8 crankshafts, 8 terminal resonators, 8 flame lights.
-- Catalogue bit-exact: dyno sweep CSV md5-identical (214 rows), 24 `AudioRenderHarness` WAVs identical.
-- `EngineLab.LargeEngines` (V16 two-stroke 16 paths, V12 12 stacks): crank, rise, hold, audible; settled 7,084 / 2,380 rpm. Fails on main's validation cap and on its editor cap.
-- `--free-run`, worst-row factor, best of rounds 1-4, base -> new: 13B 1.763 -> 1.779, 2JZ 1.548 -> 1.542, CP4 1.983 -> 1.999 (medians -0.3..+0.6 %).
-- `--with-audio`, callback mean, medians of 1-4: 13B 24.9 -> 26.3 %, 2JZ 30.4 -> 31.5 %, CP4 24.8 -> 26.1 % (+4-6 %); K20A control 23.9-24.4 %; no drop, miss or late. Cause not located (no profiler); inline scratch refuted (`refuted.md`).
-- Test engines, `--free-run`: V12 1.81-1.83; V16 two-stroke 0.586-0.590 at 5,000 rpm (not real time).
-- App: the V16's 3-D scene builds in 12.6 s on the message thread (pre-existing, `relaxRoutes`), which tripped the OpenGL fallback: fixed, the capture shows 3-D. The V16 at shut throttle misfires 75-85 % after catching; ui-bench releases the starter at 500 rpm, before it catches. Not fixed.
-- VS build green (/m:1); full ctest -j 4: 132/132 in 1,739 s, alone, no rerun. Not merged, not pushed; not heard in the app.
-## 2026-12-19 — Two-stroke loose ends: script port timing, corner radii, transfer ducts (S27b)
-
-- Script timing/width on a two-stroke with port windows: confirmed broken (ES400, the group angle no longer matched its windows). Fixed: `*_port_open_deg` moves every window, `*_width_mm` scales them (same helpers as the app's inspector).
-- Corner radii: already modelled (exact rounded area, phase 4), only not editable. Added: the inspector's "Corner radius" and `two_stroke.*_port_corner_radius_mm`. The 3-D view still draws square windows.
-- Transfer ducts (`transfer_duct_count` > 1): flow and conductance were summed; the medium the audio and telemetry read was duct 0's. Now the open-area-weighted mean; the physics unchanged. Two-duct RD350: sweep CSV identical; clips: idle identical, rev 250 Hz -0.39 dB (`EngineLab-essais/s27b/ab-conduits-transfert`, not listened to).
-- Off = catalogue byte-identical to 2347d73: RD350, the X30 karting single, Blair's 125 racer and TS125 expansion sweeps, six designed two-strokes (H1, RS125, road 125 included), K20A, every AudioRenderHarness WAV and its report but the wall-clock callback lines.
-- Real time (`--free-run`, interleaved, min of rounds 1-4): K20A control 1.593 -> 1.614, RD350 2.229 -> 2.265, X30 2.440 -> 2.407, two-duct RD350 1.910 -> 1.917.
-- The three new tests fail without their change (ES400, ES225, "0 published apart from the first duct's port") and pass with it. Not seen in the app; the intermediate commits not built one by one.
-## 2026-12-19 — The fine outlet mesh, per engine and off: the idle governor already hides the outlet air
-
-- `solver.exhaust_outlet_refinement_mm` (designer: **Fine outlet mesh**, 300): the ducts within the reach of each outlet cut to the network's CFL length (`archive/fix-outlet-refinement`'s pass, now opt-in). Off: catalogue `DynoSweepHarness --step 1000` and `--idle`, three designed engines the same, 24 `AudioRenderHarness` WAVs, all byte-identical to main 2347d73's binaries.
-- The premise has moved: today's designed sport 125 idles at 1,299 rpm for 1,300 off, 1,287 on (`--idle --settle 40 --sample 4`, held_rpm_stddev 3.3 / 3.5); every catalogue idle within 1 rpm at `--settle 22`. The outlet air is still there: trapped / delivered VE 0.185 / 0.102 off, 0.203 / 0.186 on, MAP 47 -> 56 kPa: the idle governor closes the bypass on it. The 5 s default `--idle` window is not settled (drifts -100 to -600 rpm): not a measure.
-- The designed carb bike I4 hunts both ways (held_rpm_stddev 178 -> 137, floor 628 both, `--settle 40`); in the A/B trajectory it stalls off and runs on.
-- WOT, `--step 1000` / designs `--step 500`, mean |torque change|: K20A 0.08 %, Hayabusa 0.53 % (-2.4 % at 2,000), CP4 3.4 % (-4.6 % at 3,000), CP3 2.4 %, sport 125 2.4 % (-8 % at 15,000), RD350 1.3 %, the rest under 0.9 %.
-- Real time (`RealtimeBudgetHarness --free-run --relative-rpm 0.8`, 5 interleaved rounds, first dropped, min of 4; Merlin control 1.74-1.82): sport 125 2.169 -> 1.540 (cells 4 -> 16, CFL 25.6 mm, substeps 31 -> 36 kHz), K20A 1.345 -> 1.344, Hayabusa 1.242 -> 1.224, CP4 1.318 -> 1.296, carb I4 1.295 -> 1.272.
-- Sound, `AbClipRenderer --compare` (each segment levelled), fine minus coarse: rev segments within 1.4 dB a band (K20A 0.4, Hayabusa 0.2); idles up to 4.6 dB (Hayabusa +4.5 at 2 kHz, sport 125 -9.5 at 2 kHz). Clips in `EngineLab-essais/s11`, not listened to.
-- `EngineLab.OutletRefinement` fails with the pass dropped (sport 125 "the outlet ends gain cells") and passes with it. Not measured: part load, the app, a recording.
-- Full `ctest -j 4`: 131/132, `EngineFileVersion` failed (schema-9 files must write back unchanged; the key was always written). Now written only when set: full `ctest -j 4` then 132/132 (1,932 s).
 ## 2026-12-20 — Small leads: build and ctest
 
 - VS build green; full ctest -j 4: 131/131 in 1,808 s, alone under the lock. Catalogue `DynoSweepHarness --step 1000`, same binary, old and new `direct_injection` part: byte-identical (SHA-256 7B1CC788...).
@@ -137,6 +52,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - The target is the designer's limiter (3 % over the redline) and the export's showcase target; AbClipRenderer and `makeDefaultOfflineAudioScenario` share it. It sits above every catalogue engine's soft limiter start (cut - 220 rpm), so the brake lets go there: by 5-20 rpm only on the CP2 family and RD350.
 - `OfflineAudioExporter` stage speeds, limiter stage (max / mean against the cut): K20A 8,508 / 8,442 (8,700), LS3 6,499 / 6,474 (6,700), CP3 11,311 / 11,107 (11,500), Big Twin 5,701 / 5,498 (5,900): all hold in the soft band, none reaches the hard cut, the brake is off.
 - Not a bug; a comment says so at the factor. Following the ECU's own limit is S03's D04, which waits on the owner (it changes the export's sound). Not measured: the CP2 family and RD350 stages.
+
 ## 2026-12-20 — The ECU tuner as a calibration tool (S21)
 
 - Built (7 commits on 2347d73): keyboard and clipboard, set to / add / scale, CSV, editable axes (re-interpolate by default, or keep the values), the operating-point trace, comparison with the original or a file, 2-D curve and 3-D surface views. Edits publish through the same `publishEdit` path as before.
@@ -144,12 +60,62 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Each commit built and passed `EngineLab.CalibrationEditing` and `EngineLab.EcuTuner` alone. "Fails without it" holds at compile level only (each test calls its commit's new API); no behaviour was reverted under a test.
 - Screens checked on offscreen captures (`ENGINELAB_SNAPSHOT_DIR`), not in the running app; no keyboard or clipboard on a real desktop.
 - VS build green; full ctest -j 4: 132/132 in 2,062 s, alone.
+
+## 2026-12-20 — Why this sound (Listen menu), physics and sound untouched
+
+- A read-only window words what shapes the sound from the geometry and `EngineState` (`SoundExplanation.hpp`, `WhySoundWindow`).
+- Checked by hand: the LS3's banks hear 180-270-180-90 deg (pattern at the cycle frequency, 25 Hz at 3,000 rpm), the same block retimed flat-plane 4 x 180; Big Twin 315-405, CP2 270-450, 13B 6 x 180, radial 5 x 144.
+- Cost: 100 us at most per reading (LS3, the slowest of the catalogue), only while the window is shown, once a second for the geometry.
+- Proof: `AudioRenderHarness` (all 28 WAVs) and `DynoSweepHarness` LS3 and 2JZ (step 1,000) byte-identical against main 2347d73, and both harness executables identical; only the stdout's wall-clock runtime timings differ.
+- Not checked: the window seen in the running app; GCC (no Linux build). Units are metric whatever the Units setting.
+- VS build green; full ctest -j 4: 132/132 in 2,260 s.
+
+## 2026-12-20 — The listening room (S39): cost and identity
+
+- Off: the 24 AudioRenderHarness WAVs are byte-identical to main 2347d73's (24/24 MD5).
+- The stage alone (`ListeningRoomBench`, 256-sample blocks, stereo synthetic rooms, min of 3 interleaved rounds): head 512 / 1,024 / 4,096 cost a 5.4 s room 7.4 / 4.2 / 2.5 % of a block on average but 19 / 19 / 29 % at p99; a 3 s room with 1,024: 2.7 % and 11 %. Kept: head 1,024, responses cut at 3 s.
+- In the runtime (`RealtimeBudgetHarness --with-audio --free-run`, room off / 3 s / 5.4 s cut to 3 s, 5 interleaved rounds after a discarded one): K20A audio mean 24.4 -> 28.0 %, p99 38 -> 46-52 %; LS3 41.3 -> 45.3 %, p99 61 -> 75 %; no block over budget, physics factor unchanged (1.47-1.52). Paced by the wall clock both hold at 1.000.
+- The first try (head 512, no cap, a 5.4 s room) put LS3 over budget in 2 of 5 rounds; the Merlin V12 misses blocks at 256 samples with the room off already (8-26 a run), not measured further.
+- Not measured: the room heard against a real room; block sizes other than 256 in the runtime.
+
+## 2026-12-19 — More than eight exhaust paths (S12, started 2026-12-06)
+
+- Lifted: validation's 8 exhaust paths, the path editor's 8, audio's 8 paths; per-path and per-cylinder buffers sized to the engine at load (floors 32 cylinders, 8 paths), telemetry in chunks. Still bounded: 32 piston cylinders, 10 rotors, 8 crankshafts, 8 terminal resonators, 8 flame lights.
+- Catalogue bit-exact: dyno sweep CSV md5-identical (214 rows), 24 `AudioRenderHarness` WAVs identical.
+- `EngineLab.LargeEngines` (V16 two-stroke 16 paths, V12 12 stacks): crank, rise, hold, audible; settled 7,084 / 2,380 rpm. Fails on main's validation cap and on its editor cap.
+- `--free-run`, worst-row factor, best of rounds 1-4, base -> new: 13B 1.763 -> 1.779, 2JZ 1.548 -> 1.542, CP4 1.983 -> 1.999 (medians -0.3..+0.6 %).
+- `--with-audio`, callback mean, medians of 1-4: 13B 24.9 -> 26.3 %, 2JZ 30.4 -> 31.5 %, CP4 24.8 -> 26.1 % (+4-6 %); K20A control 23.9-24.4 %; no drop, miss or late. Cause not located (no profiler); inline scratch refuted (`refuted.md`).
+- Test engines, `--free-run`: V12 1.81-1.83; V16 two-stroke 0.586-0.590 at 5,000 rpm (not real time).
+- App: the V16's 3-D scene builds in 12.6 s on the message thread (pre-existing, `relaxRoutes`), which tripped the OpenGL fallback: fixed, the capture shows 3-D. The V16 at shut throttle misfires 75-85 % after catching; ui-bench releases the starter at 500 rpm, before it catches. Not fixed.
+- VS build green (/m:1); full ctest -j 4: 132/132 in 1,739 s, alone, no rerun. Not merged, not pushed; not heard in the app.
+
+## 2026-12-19 — Two-stroke loose ends: script port timing, corner radii, transfer ducts (S27b)
+
+- Script timing/width on a two-stroke with port windows: confirmed broken (ES400, the group angle no longer matched its windows). Fixed: `*_port_open_deg` moves every window, `*_width_mm` scales them (same helpers as the app's inspector).
+- Corner radii: already modelled (exact rounded area, phase 4), only not editable. Added: the inspector's "Corner radius" and `two_stroke.*_port_corner_radius_mm`. The 3-D view still draws square windows.
+- Transfer ducts (`transfer_duct_count` > 1): flow and conductance were summed; the medium the audio and telemetry read was duct 0's. Now the open-area-weighted mean; the physics unchanged. Two-duct RD350: sweep CSV identical; clips: idle identical, rev 250 Hz -0.39 dB (`EngineLab-essais/s27b/ab-conduits-transfert`, not listened to).
+- Off = catalogue byte-identical to 2347d73: RD350, the X30 karting single, Blair's 125 racer and TS125 expansion sweeps, six designed two-strokes (H1, RS125, road 125 included), K20A, every AudioRenderHarness WAV and its report but the wall-clock callback lines.
+- Real time (`--free-run`, interleaved, min of rounds 1-4): K20A control 1.593 -> 1.614, RD350 2.229 -> 2.265, X30 2.440 -> 2.407, two-duct RD350 1.910 -> 1.917.
+- The three new tests fail without their change (ES400, ES225, "0 published apart from the first duct's port") and pass with it. Not seen in the app; the intermediate commits not built one by one.
+
+## 2026-12-19 — The fine outlet mesh, per engine and off: the idle governor already hides the outlet air
+
+- `solver.exhaust_outlet_refinement_mm` (designer: **Fine outlet mesh**, 300): the ducts within the reach of each outlet cut to the network's CFL length (`archive/fix-outlet-refinement`'s pass, now opt-in). Off: catalogue `DynoSweepHarness --step 1000` and `--idle`, three designed engines the same, 24 `AudioRenderHarness` WAVs, all byte-identical to main 2347d73's binaries.
+- The premise has moved: today's designed sport 125 idles at 1,299 rpm for 1,300 off, 1,287 on (`--idle --settle 40 --sample 4`, held_rpm_stddev 3.3 / 3.5); every catalogue idle within 1 rpm at `--settle 22`. The outlet air is still there: trapped / delivered VE 0.185 / 0.102 off, 0.203 / 0.186 on, MAP 47 -> 56 kPa: the idle governor closes the bypass on it. The 5 s default `--idle` window is not settled (drifts -100 to -600 rpm): not a measure.
+- The designed carb bike I4 hunts both ways (held_rpm_stddev 178 -> 137, floor 628 both, `--settle 40`); in the A/B trajectory it stalls off and runs on.
+- WOT, `--step 1000` / designs `--step 500`, mean |torque change|: K20A 0.08 %, Hayabusa 0.53 % (-2.4 % at 2,000), CP4 3.4 % (-4.6 % at 3,000), CP3 2.4 %, sport 125 2.4 % (-8 % at 15,000), RD350 1.3 %, the rest under 0.9 %.
+- Real time (`RealtimeBudgetHarness --free-run --relative-rpm 0.8`, 5 interleaved rounds, first dropped, min of 4; Merlin control 1.74-1.82): sport 125 2.169 -> 1.540 (cells 4 -> 16, CFL 25.6 mm, substeps 31 -> 36 kHz), K20A 1.345 -> 1.344, Hayabusa 1.242 -> 1.224, CP4 1.318 -> 1.296, carb I4 1.295 -> 1.272.
+- Sound, `AbClipRenderer --compare` (each segment levelled), fine minus coarse: rev segments within 1.4 dB a band (K20A 0.4, Hayabusa 0.2); idles up to 4.6 dB (Hayabusa +4.5 at 2 kHz, sport 125 -9.5 at 2 kHz). Clips in `EngineLab-essais/s11`, not listened to.
+- `EngineLab.OutletRefinement` fails with the pass dropped (sport 125 "the outlet ends gain cells") and passes with it. Not measured: part load, the app, a recording.
+- Full `ctest -j 4`: 131/132, `EngineFileVersion` failed (schema-9 files must write back unchanged; the key was always written). Now written only when set: full `ctest -j 4` then 132/132 (1,932 s).
+
 ## 2026-12-19 — Features off by default: one list, a window, a test (S24)
 
 - `offByDefaultFeatures` (`OffByDefaultFeatures.hpp`) lists 28: 14 engine-file features, 6 two-stroke options, 3 ECU switches (launch control, overboost cut, anti-lag), 5 app settings; each cost quoted from this journal with its date, or "not measured" (11 have no real-time figure). Shown read-only by *⋯ > Features off by default…*.
 - `EngineLab.OffByDefaultFeatures`: across the catalogue, every boolean written false and every key the decoder reads but the encoder leaves out must be listed or a named design choice (22). Its first run found 8 unclassified, among them the valve's real path (`graph.components[].inlet_valve`, not `network`).
 - Fails without an entry: the Compressor surge entry removed, rebuilt (exe 18:55:38), FAIL on `engine.forced_induction.compressor_surge`; restored (18:55:46), PASS.
 - Physics and sound untouched: no file under the simulation, physics, audio or runtime changed (a header-only list, app and tests). Full ctest -j 4: 131/132, the failure my own AppLayout assertion (it counted the name row twice); fixed, `AppLayout` passes alone; rerun on c6f242c: 132/132 (1,642 s, 2026-12-20). Window seen in the test's snapshot, not in the running app.
+
 ## 2026-12-19 — The accuracy sheet: the catalogue against its makers, in the app
 
 - New: Test > Accuracy sheet… reads `assets/accuracy-sheet.csv`, written by `scripts/accuracy-sheet.ps1` from three `DynoSweepHarness` runs on 2347d73 (default sweep for the peaks, 500 rpm grid; `--reference-file --report-only` for the makers' speeds). No physics or sound change: only `src/app`, tests, a script, data and docs changed.
@@ -160,21 +126,70 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Peaks are on the 500 rpm grid and warm-started (K20A's torque peak sits at 3,000, 2JZ's at 2,000): a peak's speed is the grid's, not a refined maximum.
 - `EngineLab.AppLayout` checks the sheet against the catalogue and the sourced points; it fails without the sheet. It does not prove the sheet matches today's physics: `-Check` does, in ~8 min.
 - Without `assets/accuracy-sheet.csv` `AppLayout` fails (exit 1, "is missing"); with it, passes. VS build green; full ctest -j 4: 131/131 in 1,788 s, alone. Not done: `-Check`, the window seen in the running app.
-## 2026-12-20 — Why this sound (Listen menu), physics and sound untouched
 
-- A read-only window words what shapes the sound from the geometry and `EngineState` (`SoundExplanation.hpp`, `WhySoundWindow`).
-- Checked by hand: the LS3's banks hear 180-270-180-90 deg (pattern at the cycle frequency, 25 Hz at 3,000 rpm), the same block retimed flat-plane 4 x 180; Big Twin 315-405, CP2 270-450, 13B 6 x 180, radial 5 x 144.
-- Cost: 100 us at most per reading (LS3, the slowest of the catalogue), only while the window is shown, once a second for the geometry.
-- Proof: `AudioRenderHarness` (all 28 WAVs) and `DynoSweepHarness` LS3 and 2JZ (step 1,000) byte-identical against main 2347d73, and both harness executables identical; only the stdout's wall-clock runtime timings differ.
-- Not checked: the window seen in the running app; GCC (no Linux build). Units are metric whatever the Units setting.
-- VS build green; full ctest -j 4: 132/132 in 2,260 s.
-## 2026-12-20 — The listening room (S39): cost and identity
+## 2026-12-13 — Each exhaust outlet flames with its own afterfire (S26)
 
-- Off: the 24 AudioRenderHarness WAVs are byte-identical to main 2347d73's (24/24 MD5).
-- The stage alone (`ListeningRoomBench`, 256-sample blocks, stereo synthetic rooms, min of 3 interleaved rounds): head 512 / 1,024 / 4,096 cost a 5.4 s room 7.4 / 4.2 / 2.5 % of a block on average but 19 / 19 / 29 % at p99; a 3 s room with 1,024: 2.7 % and 11 %. Kept: head 1,024, responses cut at 3 s.
-- In the runtime (`RealtimeBudgetHarness --with-audio --free-run`, room off / 3 s / 5.4 s cut to 3 s, 5 interleaved rounds after a discarded one): K20A audio mean 24.4 -> 28.0 %, p99 38 -> 46-52 %; LS3 41.3 -> 45.3 %, p99 61 -> 75 %; no block over budget, physics factor unchanged (1.47-1.52). Paced by the wall clock both hold at 1.000.
-- The first try (head 512, no cap, a 5.4 s room) put LS3 over budget in 2 of 5 rounds; the Merlin V12 misses blocks at 256 samples with the room off already (8-26 a run), not measured further.
-- Not measured: the room heard against a real room; block sizes other than 256 in the runtime.
+- Found by reading: every 3-D outlet flame took one scalar, the total heat release (`EngineModel3D::pose`); the sound already injects each reaction at its own node (`physical-afterfire.md`), unchanged.
+- Changed: the simulator shares each reaction source out over the outlets (`exhaustOutletShares`: mean flow of a linear resistance network, length/area^2), smoothed as the total; the view binds each flame to its outlet. A first area split at branches sent an H-pipe V8's left bank 50/50 to both tips and the right bank to its own: refuted by its own test, replaced.
+- Shares over the catalogue + designed V8s: 18 + 3 engines, every flame bound; LS3 and X 0.50/0.50; dual, H, Big Twin, Flat-6, RD350, Merlin (12 stacks) each cylinder to one outlet.
+- `AfterfireHarness --outlets` (workshop profile): outlets sum to the total; LS3 0.539/0.539 kJ, X 0.305/0.305, H 0.259/0.227, dual V12 0.529/0.379, Big Twin 38.7/39.0. Merlin never arms; designed I4 dual never reacts (no measure of a twin-outlet I4).
+- Bit-exact vs main 2347d73: AudioRender (24 files), DynoSweep K20A/LS3/Merlin/Big Twin/RD350, afterfire traces Lab Twin, LS3 (reacting, 13 kW peak), Merlin (wall-clock lines excepted).
+- Real time, interleaved, min of rounds 1-4, `--free-run` 0.8 x redline: TDI 1.974 -> 2.064, Merlin 1.648 -> 1.701, LS3 1.523 -> 1.485 (one round; the others 1.52-1.53).
+- `EngineLab.EngineModel3D` fails with the flames on the total ("an outlet flames with its own afterfire"). VS build green; full ctest -j 4: 131/131 in 2,078 s, alone. Not seen in the app; no A/B (no sound change).
+
+## 2026-12-13 — anti-lag's exhaust temperature against the turbine inlet cell (S30)
+
+- Read: the limit already read the gas in the element before each turbine face (since 2026-11-14) through a 0.5 s probe; the turbine work is the gas network's turbine faces. No lumped temperature in either. The app showed only the cylinders' mean.
+- Instrument: `EngineState::turbineInletGasTemperatureC` (the cell, unlagged), `EngineLabAntiLagTests --egt ENGINE LIMIT`. Lift at 5,000 rpm after 3 s of boost, 50 % kept. From 0.4 s, no limit: probe / cell / cylinders 2JZ 1,030 / 1,055 / 470 C, I5 1,102 / 1,133 / 488, EJ25 1,167 / 1,215 / 521. Cell range 230-1,709 C pulse to pulse; worst probe-cell gap 706-851 C.
+- At the default 1,050 C the cell is over it 0.75-1.03 s of 1.1-1.9 s working: a raw-cell limit would chatter at the frame rate. Refuted (`refuted.md`); the probe stays. Its 0.5 s is a 3 mm probe's, unsourced here. No quotable source found for a rally turbine-inlet figure (forums only); Garrett's 1,050 C rating stays.
+- Changed, display only: *Exhaust gas* readout's second line on a turbocharged engine, the turbo inspector, the Equipment window's anti-lag line (with its limit), drive log `turbine_inlet_c`. Physics untouched: catalogue dyno, the four turbos' boost-hold sweeps and spools, 24 WAVs and the AudioRender report from line 13 byte-identical to main 2347d73. No A/B: anti-lag's sound did not change either.
+- Tests (each fails with the old code): `AntiLag` (probe mean within 8 % of the cell's, cell range > 300 C, cylinders < 0.6x), `DataLogger`, `AudioWorkshop`.
+- Seen, not fixed: I5 at the default limit peaks 7,012 rpm from 4,994 on the lift (torque -41.8 for a -17.2 target); the let-go surge test covers the 2JZ only. EJ25 at the default limit ends with its shaft at 92,200 rpm (128,900 before; 118,100 without a limit).
+- VS build green; full ctest -j 4: 131/131 in 1,929 s, alone under the lock. Not checked: the app on screen.
+
+## 2026-12-13 — Sequential twin turbochargers (S29b)
+
+- Sources: Watson & Janota 1982 has no sequential section; used: 10.4 (a fixed turbine's near-constant area, "ideally a variable geometry turbine", p. 362) and 9.4 p. 336 (on a common receiver one compressor "is likely to induce surge in the other"). No quotable 2JZ-GTE / 13B-REW figure in the documents folder: none used. Before: 1-4 identical parallel units and `unit_sizes`, nothing sequential.
+- Built, off by default: `sequential` (count 2): exhaust cut-off and charge-control valves, optional pre-spool valve, ECU stage switch on rpm and boost share with hysteresis and a 0.5 s dwell; designer "2, sequential", inspector fields. Off = byte-identical to main (2347d73): full catalogue dyno, 2JZ/EJ25/I5/TDI `--boost-hold-margin 0.05` and spools, 24 WAVs, AudioRender report from line 13.
+- Designed I6 3.0 L, boost 1.8, switch 3,400 (`TurboDownstreamAuthority --ramp` 1,500-6,500 rpm in 5 s): boost/torque at 2,000 and 2,500 rpm single 1.33/336, 1.50/354 N.m; sequential 1.78/408, 1.79/400. Switch up 3,404 rpm, down 3,115 (hysteresis 300). Dip without pre-spool: boost 1.79 -> 1.62, torque 376 -> 322 (-14 %); pre-spool from 2,900: 371 -> 334 (-10 %).
+- Steady dyno: below the switch -3 to -5 % torque against one big turbo (half the turbine area, more back pressure); above it identical. held_rpm_stddev 0.3-1.0. A common gate sized for both turbines gave the lone primary double authority and a limit cycle (gate 0.07-0.78, stddev 14-23): each turbine now has its gate share.
+- Real time (`--free-run`, 5,000 rpm, interleaved, min of rounds 1-5): designed I6 parallel 1.482, sequential 1.488, pre-spool 1.464; 2JZ main 1.454 -> 1.485; K20A control 1.575.
+- `EngineLabTurbochargerTests`: the sequential test fails with the feature forced off. VS build green; full ctest -j 4: 131/131 in 2,027 s, alone. Not measured: sound and the 3-D view per unit (they draw a parallel pair), a shut compressor's recirculation work, the app, any A/B. Seen in passing on main: a designed parallel pair on one exhaust path drives only one turbine (I6 6,000 rpm 210 N.m against 407 single).
+
+## 2026-12-12 — 3-D pipe routing: twin pipes no longer drawn in one place (audit R01-R03)
+
+- Instrument: `EngineLabSceneExport --checksum on` (cherry-picked from S34's bfe3010) on the catalogue and `--designed all` (84 scenes); every issue listed by engine, duct and place. Before: catalogue 3 clashes, 0 self, 0 engine, 16 tight bends, 2 stretches; designed 133, 22, 0, 432, 227.
+- Cause 1: a turned collector spreads its inputs along the trunk (zAxis) and the junctions after it inherited that spread, which a lane (x, y) cannot hold. A one-bank dual or X drew both pipes and silencers in one place (designed I6, 114 mm deep); the Hayabusa-like 4-2-1 merge took its secondaries one behind the other (41 mm). Fixed (`laneSpread`): 10 of 102 scenes change, none with more clashes.
+- Cause 2: an X sends each output down its input's lane; a V4 motorcycle's two collectors share one lane, so both silencers coincided (84 mm). Inputs closer than the widest body now spread: 1 scene changes, 3 -> 1 clashes.
+- After: catalogue 2, 0, 0, 15, 2; designed 111, 22, 0, 424, 225; plausibility unchanged (1 of 18, 0 of 84). Every other scene checksum-identical. Scene build (one run each, not interleaved): catalogue 2,147 -> 2,073 ms, designed 64.9 -> 61.7 s: no slowdown seen.
+- Refuted: spreading a splitter's branches by the widest body downstream (the I4 H's silencers unchanged, one designed scene implausible, +2 bends).
+- Left, measured: LS3 211/212 drawn 2.25x their 140 mm (the collectors stand 143 mm across from the X's inlets: geometric, not a router fault); 2JZ two 4-5 mm primary grazes; the X8/X12/X16 upper primary through the lower one past its port (36 mm, relaxation); H-pipe silencers (I4 27 mm, V4 motorcycle collector 78 mm); every catalogue tight bend. Render library only: sound and physics untouched by construction (no harness links it). VS build green; ctest -j 4 131/131 in 1,989 s. Not seen in the app.
+
+## 2026-12-12 — A twin-turbo V with an H or an X, after the turbines
+
+- Before (designed 4.4 L twin-turbo V8, `EngineLab.EngineDesign`): the designer and the exhaust editor refused an H or X; an engine file with one put a single turbine face on the H's merge (all 8 cylinders, unit 1 at 0 rpm, boost 1.16 at 0.6 x redline) or, with an X, no face (the turbine lumped at the outlets).
+- Placement: a path's collector face must now carry all its gas (no route to a tailpipe around it); a path whose banks meet only through an H/X gets a face per bank collector (most cylinders first, disjoint, each crossed by every route), its next faces on the next units in cylinder order. The balance pipe is after the turbines (Watson & Janota 8.6, fig. 8.18: a turbine a bank is the ideal pulse system). Pulse sharing ahead of the turbines is not modelled.
+- After: designer H/X, editor H/X (and off again) and both files give each bank its own face and unit; at full load the two shafts read 124,412 / 124,413 rpm, boost 1.96.
+- Catalogue bit-identical to the base build: whole dyno sweep, the four turbos' `--boost-hold-margin 0.05` sweeps, 24 AudioRender WAVs, the report outside its wall-clock lines.
+- Real time (`--free-run`, 5,000 rpm, interleaved, rounds 1-4, K20A control 1.40-1.58): TT V8 dual 0.97-1.22, X 1.01-1.14, H 0.61-0.98; same shortest element (55.7 mm) in all three. The NA V8 shows the H's own cost (dual 1.30-1.39, H 1.09-1.14): it predates this change. Not found why a 250 mm one-cell pipe costs ~16 %.
+- Not measured: the 3-D view still draws one turbo where a path's cylinders all meet (the H's merge); not seen in the app; no sound A/B (no default changed). VS build green; full ctest -j 4: 131/131 in 2,185 s, alone.
+
+## 2026-12-11 — Screen tour of the app (S07)
+
+- Captured with `--ui-bench` (~90 scenes, outside the repo): K20A, LS3, 13B, RD350, 2JZ; main view, three tabs, eight tool windows, dyno at 1,280 x 720, the Design menu, five scenes at `--scale 1.5` on a 1080p screen.
+- Fixed, one commit each, each new test failing without its fix: VTEC engage field (5,799 rpm), V8 flow boxes overlapping, designer fields under its buttons at 720p, rotary paths and layout row counting faces, Fuel note cut, pass-by "Start" cut, bore / stroke row, carburettors listing injectors (read in code), `juce::String(x, 0)` decimals, " C", "Vtec", window titles. No sound or physics change.
+- Doubts, not fixed: viewport hint ellipsised at 1,440 px; dyno peak power below the live reading during a run; odd dyno axis ticks; Diagnostics' fixed Nm / kPa; "m2" in two unit strings; the ECU scalar page's raw unit tokens; piston-speed rows on a rotary or two-stroke; "Fit VTEC cams" offered on the 2JZ.
+- Not checked: the 13B and RD350 running (the bench's 5 s crank leaves them at 0 rpm), a W12/X16 or two-stroke single (not in the catalogue), real 4K, menus other than Design, the key-binding / units / save / JSON / anti-lag Advanced dialogs, the Vehicle window at 150 %. S33's engine plate and S25's ECU page are on unmerged branches.
+- VS build green at d95d29e; full ctest -j 4: 131/131 in 1,874 s, alone. Not seen by the owner in the app.
+
+## 2026-12-10 — Loading an engine: the 3-D scene off the message thread (S34)
+
+- Where it went (`SamplingProfiler` on `SceneExport`, designed X16): 89 % in `EngineModel3D`'s exhaust layout; 62 % in `tubeContact`, of it 36 % the collector placement's clear-of test (every candidate place's every point against every other tube), 19 % the route relaxation; the GL upload runs on the OpenGL thread (not timed).
+- Scene build (`SceneExport --time-pose 1`, one run each, reference PC) before -> after two exact culls (a tube's bounding box; a segment out of reach): X16 automatic 2,432 -> 1,110 ms, W12 automatic 1,754 -> 973, LS3 434 -> 287; designed 84 engines 61.6 -> 37.3 s, catalogue 2.15 -> 1.47 s. Mean by shape after: I4 108, V8 195, V12 389, X12 746, W12 902, X16 962 ms (~cylinders^1.7). `--checksum on`: all 102 scenes bit-identical.
+- `setEngine` now builds on a worker too (`SceneBuildQueue`). `--ui-bench --switch-to`, K20A -> LS3, 3 interleaved rounds: message thread 467-489 ms with the old synchronous build (298-305 ms of it the scene) -> 164-203 ms (scene 0.7-1.2 ms); the scene shows 0.47-0.51 s after the switch either way. EJ25: 223-234 -> 157-179 ms.
+- What still holds the thread on a switch (temporary probes, not kept): 80-105 ms stopping the audio and freeing the old runtime, 75-90 ms reopening the audio device (`setAudioChannels`), 7 ms validation, 6-8 ms the new runtime. Not scene work; not changed.
+- Not measured: the V16 two-stroke (S12's file has 16 exhaust paths, past main's 8: no 3-D model on main), the owner's X16 save (designed X16s used), the GL upload's time. Relaxation itself (`keepLengths`, `keepBends`, 31 % after) not touched: faster would change the floats.
+- `EngineLab.SceneBuildQueue` fails with the build made synchronous, passes as built. VS build green; full ctest -j 4: 132/132 in 1,858 s, alone. Not pushed; not seen by the owner.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 
