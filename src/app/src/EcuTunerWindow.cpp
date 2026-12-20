@@ -58,6 +58,9 @@ EcuTunerComponent::EcuTunerComponent(
     : store_(store ? std::move(store) : std::make_shared<calibration::CalibrationStore>()),
       hotReloader_(std::make_unique<calibration::CalibrationFileHotReloader>(*store_)) {
     setOpaque(true);
+    setWantsKeyboardFocus(true);
+    writeClipboard = [](const juce::String& text) { juce::SystemClipboard::copyTextToClipboard(text); };
+    readClipboard = [] { return juce::SystemClipboard::getTextFromClipboard(); };
     mapSelector_.setTextWhenNothingSelected("Select a table");
     mapSelector_.onChange = [this] {
         selection_.clear();
@@ -431,6 +434,7 @@ void EcuTunerComponent::rebuildCells() {
         editor->onReturnKey = [this, index] { commitCell(index); };
         editor->onFocusLost = [this, index] { commitCell(index); };
         editor->addMouseListener(this, true);
+        editor->addKeyListener(&cellKeys_);
         addAndMakeVisible(*editor);
         committedTexts_.push_back(text);
         valueEditors_.push_back(std::move(editor));
@@ -479,6 +483,7 @@ void EcuTunerComponent::rebuildGroupPage(const Page& page) {
         editor->onReturnKey = [this, index] { commitCell(index); };
         editor->onFocusLost = [this, index] { commitCell(index); };
         editor->addMouseListener(this, true);
+        editor->addKeyListener(&cellKeys_);
         editor->setReadOnly(sessionLocked_);
         addAndMakeVisible(*editor);
         committedTexts_.push_back(text);
@@ -596,7 +601,7 @@ void EcuTunerComponent::applyTool(calibration::CellOperation operation, double a
     auto edited = *current;
     if (!calibration::applyCellOperation(edited, selection_, operation, amount)) return;
     const auto previous = *current;
-    if (publishEdit(std::move(edited), previous)) rebuildCells();
+    if (publishEdit(std::move(edited), previous)) refreshValues();
 }
 
 void EcuTunerComponent::stepHistory(bool undo) {
@@ -676,7 +681,256 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
         selection_ = { index };
         selectionAnchor_ = index;
     }
+    selectionCursor_ = index;
     updateToolState();
+}
+
+juce::String EcuTunerComponent::cellText(std::size_t index) const {
+    return index < valueEditors_.size() ? valueEditors_[index]->getText() : juce::String {};
+}
+
+void EcuTunerComponent::showPage(const std::string& id) {
+    selectPageOf(id);
+    rebuildCells();
+}
+
+void EcuTunerComponent::selectCell(std::size_t index) {
+    if (index >= valueEditors_.size()) return;
+    selection_ = { index };
+    selectionAnchor_ = index;
+    selectionCursor_ = index;
+    updateToolState();
+}
+
+void EcuTunerComponent::commitPending() {
+    for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index)
+        if (valueEditors_[index]->getText().trim() != committedTexts_[index]) commitCell(index);
+}
+
+void EcuTunerComponent::refreshValues() {
+    const auto* page = selectedPage();
+    const auto id = selectedCalibrationId().toStdString();
+    const auto* entry = draft_.find(id);
+    if (page == nullptr || page->group() || entry == nullptr) {
+        rebuildCells();
+        return;
+    }
+    const auto shape = calibration::gridShapeOf(*entry);
+    const auto grid = !std::holds_alternative<calibration::ScalarCalibration>(*entry);
+    if (shape.columns * shape.rows != valueEditors_.size() || (grid && shape.columns != xCount_)) {
+        rebuildCells();
+        return;
+    }
+    const auto values = std::visit([](const auto& calibrationEntry) -> std::vector<double> {
+        using T = std::decay_t<decltype(calibrationEntry)>;
+        if constexpr (std::is_same_v<T, calibration::ScalarCalibration>) return { calibrationEntry.value };
+        else return calibrationEntry.values;
+    }, *entry);
+    if (values.empty() || values.size() != valueEditors_.size()) {
+        rebuildCells();
+        return;
+    }
+    const auto& metadata = calibration::metadataOf(*entry);
+    const auto scale = displayScaleOf(id);
+    const auto [low, high] = std::minmax_element(values.begin(), values.end());
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        const auto text = number(values[index] * scale, metadata.displayPrecision);
+        auto& editor = *valueEditors_[index];
+        if (editor.getText() != text) editor.setText(text, false);
+        editor.setColour(juce::TextEditor::backgroundColourId,
+                         cellColour(values[index] * scale, *low * scale, *high * scale));
+        committedTexts_[index] = text;
+    }
+    updateActiveCellHighlight();
+    updateToolState();
+    repaint();
+}
+
+std::size_t EcuTunerComponent::selectionTopLeft() const {
+    const auto columns = std::max<std::size_t>(1, xCount_);
+    auto left = std::numeric_limits<std::size_t>::max();
+    auto top = std::numeric_limits<std::size_t>::max();
+    for (const auto index : selection_) {
+        left = std::min(left, index % columns);
+        top = std::min(top, index / columns);
+    }
+    return selection_.empty() ? 0 : top * columns + left;
+}
+
+void EcuTunerComponent::focusCell(std::size_t index) {
+    if (index >= valueEditors_.size()) return;
+    auto& editor = *valueEditors_[index];
+    if (!editor.isShowing()) return;
+    editor.grabKeyboardFocus();
+    editor.selectAll();
+}
+
+void EcuTunerComponent::moveSelectionTo(std::size_t index, bool extend) {
+    if (index >= valueEditors_.size()) return;
+    commitPending();
+    if (index >= valueEditors_.size()) return;
+    if (extend && !selection_.empty()) {
+        selection_ = calibration::cellRectangle(selectionAnchor_, index, std::max<std::size_t>(1, xCount_));
+    } else {
+        selection_ = { index };
+        selectionAnchor_ = index;
+    }
+    selectionCursor_ = index;
+    focusCell(index);
+    updateToolState();
+}
+
+bool EcuTunerComponent::keyPressed(const juce::KeyPress& key) { return handleKey(key); }
+
+bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
+    if (valueEditors_.empty()) return false;
+    const auto mods = key.getModifiers();
+    const auto code = key.getKeyCode();
+    const auto columns = std::max<std::size_t>(1, xCount_);
+    const auto rows = std::max<std::size_t>(1, valueEditors_.size() / columns);
+    if (mods.isCommandDown() || mods.isCtrlDown()) {
+        const auto letter = code > 0 && code < 128
+            ? static_cast<char>(std::toupper(static_cast<unsigned char>(code))) : '\0';
+        switch (letter) {
+            case 'C': copySelection(); return true;
+            case 'V': pasteText(readClipboard ? readClipboard() : juce::String {}); return true;
+            case 'A':
+                commitPending();
+                selection_.clear();
+                for (std::size_t index = 0; index < valueEditors_.size(); ++index) selection_.push_back(index);
+                selectionAnchor_ = 0;
+                selectionCursor_ = valueEditors_.size() - 1;
+                updateToolState();
+                return true;
+            case 'Z': commitPending(); stepHistory(!mods.isShiftDown()); return true;
+            case 'Y': commitPending(); stepHistory(false); return true;
+            default: return false;
+        }
+    }
+    if (mods.isAltDown()) return false;
+    const auto from = selection_.empty() ? std::size_t { 0 } : std::min(selectionCursor_, valueEditors_.size() - 1);
+    const auto x = from % columns;
+    const auto y = from / columns;
+    const auto extend = mods.isShiftDown();
+    if (code == juce::KeyPress::leftKey) { moveSelectionTo(y * columns + (x > 0 ? x - 1 : 0), extend); return true; }
+    if (code == juce::KeyPress::rightKey) {
+        moveSelectionTo(y * columns + std::min(x + 1, columns - 1), extend);
+        return true;
+    }
+    if (code == juce::KeyPress::upKey) { moveSelectionTo((y > 0 ? y - 1 : 0) * columns + x, extend); return true; }
+    if (code == juce::KeyPress::downKey) {
+        moveSelectionTo(std::min(y + 1, rows - 1) * columns + x, extend);
+        return true;
+    }
+    if (code == juce::KeyPress::tabKey) {
+        // Along the row, on to the next (or back to the previous) at its end.
+        const auto next = extend ? (from > 0 ? from - 1 : 0) : std::min(from + 1, valueEditors_.size() - 1);
+        moveSelectionTo(next, false);
+        return true;
+    }
+    if (code == juce::KeyPress::pageUpKey || code == juce::KeyPress::pageDownKey) {
+        commitPending();
+        const auto* entry = draft_.find(toolEntryId());
+        const auto step = entry != nullptr ? calibration::cellStep(calibration::metadataOf(*entry)) : 0.0;
+        applyTool(calibration::CellOperation::add, code == juce::KeyPress::pageUpKey ? step : -step);
+        focusCell(selectionCursor_);
+        return true;
+    }
+    if (code == juce::KeyPress::escapeKey) {
+        for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index)
+            if (valueEditors_[index]->getText() != committedTexts_[index])
+                valueEditors_[index]->setText(committedTexts_[index], false);
+        return true;
+    }
+    return false;
+}
+
+juce::String EcuTunerComponent::copySelection() {
+    if (selection_.empty()) return {};
+    commitPending();
+    calibration::CellBlock block;
+    auto precision = 0;
+    if (!cellIds_.empty()) {
+        // A group page: the selected rows' values, one a line, from the first
+        // selected row to the last.
+        const auto [first, last] = std::minmax_element(selection_.begin(), selection_.end());
+        block.columns = 1;
+        for (auto row = *first; row <= *last && row < cellIds_.size(); ++row) {
+            const auto* entry = draft_.find(cellIds_[row]);
+            const auto* scalar = entry != nullptr ? std::get_if<calibration::ScalarCalibration>(entry) : nullptr;
+            block.values.push_back(scalar != nullptr ? scalar->value * displayScaleOf(cellIds_[row]) : 0.0);
+            if (entry != nullptr) precision = std::max(precision, calibration::metadataOf(*entry).displayPrecision);
+            ++block.rows;
+        }
+    } else {
+        const auto id = selectedCalibrationId().toStdString();
+        const auto* entry = draft_.find(id);
+        if (entry == nullptr) return {};
+        block = calibration::copyCells(*entry, selection_);
+        for (auto& value : block.values) value *= displayScaleOf(id);
+        precision = calibration::metadataOf(*entry).displayPrecision;
+    }
+    if (block.empty()) return {};
+    const auto text = utf8(calibration::cellBlockToText(block, precision));
+    if (writeClipboard) writeClipboard(text);
+    statusLabel_.setText(juce::String(static_cast<int>(block.columns)) + " x " + juce::String(static_cast<int>(block.rows))
+        + utf8(" cells copied"), juce::dontSendNotification);
+    return text;
+}
+
+bool EcuTunerComponent::pasteText(const juce::String& text) {
+    if (sessionLocked_ || selection_.empty()) return false;
+    const auto block = calibration::cellBlockFromText(text.toStdString());
+    if (block.empty()) {
+        statusLabel_.setText("Nothing to paste: the clipboard holds no block of numbers.", juce::dontSendNotification);
+        return false;
+    }
+    commitPending();
+    const auto topLeft = selectionTopLeft();
+    if (!cellIds_.empty()) {
+        // A group page: the block's first column, one value a row, from the
+        // top selected row down.
+        auto any = false;
+        for (std::size_t row = 0; row < block.rows && topLeft + row < cellIds_.size(); ++row) {
+            const auto id = cellIds_[topLeft + row];
+            const auto* current = draft_.find(id);
+            if (current == nullptr) continue;
+            auto edited = *current;
+            if (!calibration::applyCellOperation(edited, { 0 }, calibration::CellOperation::set,
+                                                 block.values[row * block.columns] / displayScaleOf(id)))
+                continue;
+            const auto previous = *current;
+            if (!publishEdit(std::move(edited), previous)) return any;
+            any = true;
+        }
+        if (any) rebuildCells();
+        return any;
+    }
+    const auto id = selectedCalibrationId().toStdString();
+    const auto* current = draft_.find(id);
+    if (current == nullptr) return false;
+    auto stored = block;
+    for (auto& value : stored.values) value /= displayScaleOf(id);
+    auto edited = *current;
+    const auto fill = stored.values.size() == 1 && selection_.size() > 1;
+    const auto changed = fill
+        ? calibration::applyCellOperation(edited, selection_, calibration::CellOperation::set, stored.values.front())
+        : calibration::pasteCells(edited, topLeft, stored);
+    if (!changed) return false;
+    const auto previous = *current;
+    if (!publishEdit(std::move(edited), previous)) return false;
+    if (!fill) {
+        // The pasted block, clipped at the edges, becomes the selection.
+        const auto columns = std::max<std::size_t>(1, xCount_);
+        const auto rows = valueEditors_.size() / columns;
+        const auto right = std::min(topLeft % columns + block.columns, columns) - 1;
+        const auto bottom = std::min(topLeft / columns + block.rows, rows) - 1;
+        selection_ = calibration::cellRectangle(topLeft, bottom * columns + right, columns);
+        selectionAnchor_ = topLeft;
+        selectionCursor_ = bottom * columns + right;
+    }
+    refreshValues();
+    return true;
 }
 
 void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {

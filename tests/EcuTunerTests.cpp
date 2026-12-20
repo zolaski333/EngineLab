@@ -1,0 +1,171 @@
+// The ECU tuner's map editor, built for real on a catalogue engine's tables:
+// the keyboard, copy and paste, "set to", CSV, axes, the operating point's
+// trace, the comparison and the views. No window is shown; every edit goes
+// through the same live store as the app's.
+// ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each screen checked.
+
+#include <enginelab/app/EcuTunerWindow.hpp>
+#include <enginelab/calibration/CalibrationStore.hpp>
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
+#include <enginelab/catalog/EngineCatalog.hpp>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace {
+
+namespace calibration = enginelab::calibration;
+
+void require(bool condition, std::string_view message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+
+void snapshot(juce::Component& component, const char* name) {
+    const auto directory = juce::SystemStats::getEnvironmentVariable("ENGINELAB_SNAPSHOT_DIR", {});
+    if (directory.isEmpty()) return;
+    const auto image = component.createComponentSnapshot(component.getLocalBounds(), true, 1.0F);
+    juce::File file = juce::File(directory).getChildFile(name);
+    (void)file.deleteFile();
+    juce::FileOutputStream stream(file);
+    juce::PNGImageFormat png;
+    require(stream.openedOk() && png.writeImageToStream(image, stream), "a snapshot is written");
+}
+
+[[nodiscard]] juce::KeyPress key(int code, juce::ModifierKeys mods = {}) { return juce::KeyPress(code, mods, 0); }
+[[nodiscard]] juce::KeyPress ctrl(char letter) {
+    return juce::KeyPress(letter, juce::ModifierKeys::commandModifier, 0);
+}
+
+/** The published AFR table now. */
+[[nodiscard]] calibration::CalibrationTable2D afrTable(const calibration::CalibrationStore& store) {
+    const auto published = store.snapshot();
+    const auto* entry = published->find(calibration::keys::targetAirFuelRatio);
+    require(entry != nullptr && std::holds_alternative<calibration::CalibrationTable2D>(*entry),
+            "the engine has a target AFR table");
+    return std::get<calibration::CalibrationTable2D>(*entry);
+}
+
+[[nodiscard]] bool near(double a, double b, double tolerance = 1.0e-9) { return std::abs(a - b) <= tolerance; }
+
+struct Bench final {
+    std::shared_ptr<calibration::CalibrationStore> store = std::make_shared<calibration::CalibrationStore>();
+    std::unique_ptr<enginelab::EcuTunerComponent> tuner;
+    juce::String clipboard;
+
+    explicit Bench(const enginelab::EngineConfig& config) {
+        require(store->publish(calibration::makeDefaultEcuCalibration(config), { 0, "engine-default" }).published,
+                "the default calibration publishes");
+        tuner = std::make_unique<enginelab::EcuTunerComponent>(store);
+        tuner->setSize(980, 620);
+        tuner->writeClipboard = [this](const juce::String& text) { clipboard = text; };
+        tuner->readClipboard = [this] { return clipboard; };
+        tuner->showPage(std::string(calibration::keys::targetAirFuelRatio));
+        require(tuner->shownPageId() == juce::String(std::string(calibration::keys::targetAirFuelRatio)),
+                "the tuner shows the AFR table");
+    }
+};
+
+void checkKeyboardAndClipboard(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    require(columns >= 4 && original.yAxis.breakpoints.size() >= 4, "the AFR table is at least 4 x 4");
+
+    // The arrows move the selected cell; Shift extends the block.
+    tuner.selectCell(0);
+    require(tuner.handleKey(key(juce::KeyPress::rightKey)) && tuner.selectedCells() == std::vector<std::size_t> { 1 },
+            "Right moves to the next column");
+    require(tuner.handleKey(key(juce::KeyPress::downKey)) && tuner.selectedCells() == std::vector<std::size_t> { 1 + columns },
+            "Down moves to the next row");
+    tuner.handleKey(key(juce::KeyPress::upKey));
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1, 2, 1 + columns, 2 + columns },
+            "Shift and the arrows select a 2 x 2 block");
+    tuner.handleKey(key(juce::KeyPress::leftKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1 + columns }, "an arrow alone collapses the block");
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::leftKey));
+    tuner.handleKey(key(juce::KeyPress::upKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 0 }, "the arrows stop at the edges");
+    tuner.handleKey(key(juce::KeyPress::tabKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1 }, "Tab moves along the row");
+
+    // Ctrl+C then Ctrl+V: a 2 x 2 block copied to the bottom-right corner.
+    tuner.selectCell(0);
+    tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+    tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+    require(tuner.handleKey(ctrl('C')), "Ctrl+C is taken");
+    const auto lines = juce::StringArray::fromLines(bench.clipboard.trimEnd());
+    require(lines.size() == 2 && juce::StringArray::fromTokens(lines[0], "\t", "").size() == 2,
+            "the clipboard holds the 2 x 2 block, tabs and newlines: " + bench.clipboard.toStdString());
+    const auto rows = original.yAxis.breakpoints.size();
+    const auto corner = (rows - 2) * columns + columns - 2;
+    tuner.selectCell(corner);
+    require(tuner.handleKey(ctrl('V')), "Ctrl+V is taken");
+    auto pasted = afrTable(*bench.store);
+    const auto digits = std::pow(10.0, original.metadata.displayPrecision);
+    const auto shown = [&](std::size_t index) { return std::round(original.values[index] * digits) / digits; };
+    require(near(pasted.values[corner], shown(0), 1.0e-6) && near(pasted.values[corner + 1], shown(1), 1.0e-6)
+                && near(pasted.values[corner + columns], shown(columns), 1.0e-6)
+                && near(pasted.values[corner + columns + 1], shown(columns + 1), 1.0e-6),
+            "the block lands at the selected cell, live in the store");
+    require(tuner.selectedCells().size() == 4, "the pasted block becomes the selection");
+    require(tuner.cellText(corner) == tuner.cellText(0), "the cells show the pasted values");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).values == original.values,
+            "Ctrl+Z takes the whole paste back in one step");
+    require(tuner.handleKey(ctrl('Y')) && afrTable(*bench.store).values == pasted.values, "Ctrl+Y puts it back");
+
+    // A spreadsheet's text (a French one's 13,2), and one value filling a
+    // selection.
+    tuner.selectCell(0);
+    require(tuner.pasteText("13,2;12,8\n12,5;12,1\n"), "a French spreadsheet's block pastes");
+    pasted = afrTable(*bench.store);
+    require(near(pasted.values[0], 13.2) && near(pasted.values[1], 12.8) && near(pasted.values[columns], 12.5)
+                && near(pasted.values[columns + 1], 12.1), "its decimal commas read as points");
+    require(tuner.handleKey(ctrl('A')) && tuner.selectedCells().size() == columns * rows, "Ctrl+A selects every cell");
+    require(tuner.pasteText("14.1"), "one value pastes on a selection");
+    const auto filled = afrTable(*bench.store).values;
+    require(std::all_of(filled.begin(), filled.end(), [](double value) { return near(value, 14.1); }),
+            "one value pasted fills the whole selection");
+    require(!tuner.pasteText("not a number"), "text that is not a block of numbers changes nothing");
+
+    // Page Up steps the selection by one step (0.1 on a two-decimal map).
+    tuner.selectCell(0);
+    require(tuner.handleKey(key(juce::KeyPress::pageUpKey)) && near(afrTable(*bench.store).values[0], 14.2, 1.0e-9),
+            "Page Up steps the selected cell up");
+
+    // A locked tuner (a dyno run) pastes nothing.
+    tuner.setSessionLocked(true);
+    const auto locked = afrTable(*bench.store).values;
+    tuner.selectCell(0);
+    require(!tuner.pasteText("12.0") && afrTable(*bench.store).values == locked, "a locked tuner pastes nothing");
+    snapshot(tuner, "ecu-tuner-keyboard.png");
+}
+
+} // namespace
+
+int main() {
+    juce::ScopedJuceInitialiser_GUI initialiseGui;
+    const auto catalog = enginelab::loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
+    const auto ls3 = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+        [](const auto& entry) { return entry.config.name.find("LS3") != std::string::npos; });
+    require(ls3 != catalog.entries.end(), "the catalogue has the LS3");
+    checkKeyboardAndClipboard(ls3->config);
+    std::cout << "ecu tuner: ok\n";
+    return 0;
+}

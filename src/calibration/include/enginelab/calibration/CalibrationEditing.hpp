@@ -3,6 +3,8 @@
 #include <enginelab/calibration/CalibrationTypes.hpp>
 
 #include <cstddef>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace enginelab::calibration {
@@ -39,5 +41,43 @@ bool applyCellOperation(CalibrationEntry& entry, const std::vector<std::size_t>&
 /** The cells of the rectangle spanned by two cells of a grid `columns` wide. */
 [[nodiscard]] std::vector<std::size_t> cellRectangle(std::size_t anchor, std::size_t corner,
                                                      std::size_t columns);
+
+/** An entry's grid: its columns and rows (a scalar is 1 x 1, a curve one
+ *  row). */
+struct GridShape final {
+    std::size_t columns { 1 };
+    std::size_t rows { 1 };
+};
+[[nodiscard]] GridShape gridShapeOf(const CalibrationEntry& entry) noexcept;
+
+/** A rectangle of values copied from a grid, row-major. */
+struct CellBlock final {
+    std::size_t columns { 0 };
+    std::size_t rows { 0 };
+    std::vector<double> values;
+    [[nodiscard]] bool empty() const noexcept { return values.empty(); }
+};
+
+/** The block of `entry` spanned by `selected` (its bounding rectangle: a cell
+ *  inside it that was not selected is copied too). Empty when no index is
+ *  inside the entry. */
+[[nodiscard]] CellBlock copyCells(const CalibrationEntry& entry, const std::vector<std::size_t>& selected);
+
+/** The block as a spreadsheet holds it on the clipboard: cells separated by
+ *  tabs, rows by newlines, `precision` decimals. */
+[[nodiscard]] std::string cellBlockToText(const CellBlock& block, int precision);
+
+/** A block read back from a spreadsheet's clipboard or a CSV row set: cells
+ *  separated by tabs, semicolons or commas (one separator for the whole
+ *  text, the first found in that order); with tabs or semicolons a decimal
+ *  comma reads as a point (a French spreadsheet's 13,2). Rows may differ in
+ *  length only by trailing empty cells. Empty when a cell is not a finite
+ *  number or the rows are ragged. */
+[[nodiscard]] CellBlock cellBlockFromText(std::string_view text);
+
+/** Pastes `block` with its top-left cell on `topLeft` (row-major index),
+ *  clipped at the grid's right and bottom edges, clamped to the entry's hard
+ *  limits. Returns whether any value changed. */
+bool pasteCells(CalibrationEntry& entry, std::size_t topLeft, const CellBlock& block);
 
 } // namespace enginelab::calibration

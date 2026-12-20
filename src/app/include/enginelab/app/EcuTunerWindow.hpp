@@ -69,7 +69,52 @@ public:
     /** The selector's pages, in its order. */
     [[nodiscard]] static std::vector<Page> pagesOf(const calibration::CalibrationSnapshot& snapshot);
 
+    /** The keyboard on the cells, as a spreadsheet's: the arrows move the
+     *  selected cell (Shift extends the block), Tab and Shift+Tab move along
+     *  a row, Ctrl+C and Ctrl+V copy and paste, Ctrl+A selects every cell,
+     *  Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Page Up and Page
+     *  Down step the selection, Escape restores the cell being typed. Enter
+     *  takes the typed value. Returns whether the key was used. */
+    bool handleKey(const juce::KeyPress& key);
+    bool keyPressed(const juce::KeyPress& key) override;
+    /** The selection as a spreadsheet's clipboard holds it (tabs and
+     *  newlines, the values as shown), also put on the system clipboard. */
+    juce::String copySelection();
+    /** Pastes a spreadsheet's clipboard text (tabs, semicolons or commas)
+     *  with its top-left cell on the selection's; one value fills the whole
+     *  selection. Published live as one edit (one undo step). */
+    bool pasteText(const juce::String& text);
+    /** Where Ctrl+C writes and Ctrl+V reads: the system clipboard (a test
+     *  gives its own string). */
+    std::function<void(const juce::String&)> writeClipboard;
+    std::function<juce::String()> readClipboard;
+    /** The selected cells (row-major), and a click on one (for tests). */
+    [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
+    void selectCell(std::size_t index);
+    /** The page shown now: its id, and the text of cell `index` (tests). */
+    [[nodiscard]] juce::String shownPageId() const { return selectedCalibrationId(); }
+    [[nodiscard]] juce::String cellText(std::size_t index) const;
+    /** Selects the selector's page of `id` (tests, and undo). */
+    void showPage(const std::string& id);
+
 private:
+    /** Hands the cells' keys to the tuner before a cell's own editor. */
+    struct CellKeys final : juce::KeyListener {
+        explicit CellKeys(EcuTunerComponent& owner) : owner_(owner) {}
+        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return owner_.handleKey(key); }
+        EcuTunerComponent& owner_;
+    };
+    /** Commits every cell whose text was typed but not yet taken. */
+    void commitPending();
+    /** Shows the selected entry's values again after an edit, in the same
+     *  editors when its shape is unchanged (the typed cell keeps its focus),
+     *  otherwise rebuilt. */
+    void refreshValues();
+    /** Selects one cell (or extends the block to it) and focuses it. */
+    void moveSelectionTo(std::size_t index, bool extend);
+    void focusCell(std::size_t index);
+    /** The selection's bounding rectangle's top-left cell. */
+    [[nodiscard]] std::size_t selectionTopLeft() const;
     void timerCallback() override;
     void reloadFromSnapshot(bool preserveSelection = true);
     void rebuildCells();
@@ -125,6 +170,9 @@ private:
     juce::Label selectionLabel_;
     std::vector<std::size_t> selection_;
     std::size_t selectionAnchor_ {};
+    /** The block's moving corner (the cell the arrows move from). */
+    std::size_t selectionCursor_ {};
+    CellKeys cellKeys_ { *this };
     std::vector<calibration::CalibrationEntry> undo_;
     std::vector<calibration::CalibrationEntry> redo_;
     juce::TextButton loadButton_ { "Load" };

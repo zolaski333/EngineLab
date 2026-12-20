@@ -87,6 +87,30 @@ int main() {
     require(applyCellOperation(scalarEntry, { 0 }, CellOperation::add, cellStep(scalar.metadata))
             && near(std::get<ScalarCalibration>(scalarEntry).value, 7'010.0), "a whole-number entry steps by 10");
     require(near(cellStep(grid.metadata), 0.1), "a two-decimal entry steps by 0.1");
+
+    // Copy and paste: a block keeps its shape through a spreadsheet's text.
+    entry = table();
+    const auto block = copyCells(entry, { 4, 8 });
+    require(block.columns == 2 && block.rows == 2 && block.values == std::vector<double> { 4, 5, 7, 8 },
+            "a copy takes the selection's bounding block");
+    require(cellBlockToText(block, 1) == "4.0\t5.0\n7.0\t8.0\n", "the clipboard holds tabs and newlines");
+    const auto back = cellBlockFromText(cellBlockToText(block, 1));
+    require(back.columns == 2 && back.rows == 2 && back.values == block.values, "the text reads back");
+    const auto french = cellBlockFromText("13,2;12,8\r\n11,5;10\r\n");
+    require(french.columns == 2 && french.rows == 2 && near(french.values[0], 13.2) && near(french.values[3], 10.0),
+            "a French spreadsheet's semicolons and decimal commas read");
+    require(cellBlockFromText("1,2,3\n4,5").empty(), "ragged rows are refused");
+    require(cellBlockFromText("1\tabc").empty(), "a cell that is not a number refuses the block");
+    require(cellBlockFromText("1\t2\t\n3\t4\t\n").columns == 2, "a trailing empty cell is dropped");
+    require(pasteCells(entry, 0, block), "a paste changes the cells");
+    require(values(entry) == std::vector<double> { 4, 5, 2, 7, 8, 5, 6, 7, 8 }, "the block lands at its top-left cell");
+    entry = table();
+    require(pasteCells(entry, 8, block) && values(entry)[8] == 4.0 && values(entry)[7] == 7.0,
+            "a block clips at the grid's edges");
+    entry = table();
+    require(pasteCells(entry, 0, CellBlock { 1, 1, { 99.0 } }) && values(entry)[0] == 20.0,
+            "a pasted value clamps to the hard limits");
+    require(gridShapeOf(curveEntry).columns == 4 && gridShapeOf(curveEntry).rows == 1, "a curve is one row");
     std::cout << "calibration editing: ok\n";
     return 0;
 }

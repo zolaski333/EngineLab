@@ -1,7 +1,10 @@
 #include <enginelab/calibration/CalibrationEditing.hpp>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
+#include <system_error>
 #include <limits>
 #include <type_traits>
 #include <variant>
@@ -126,6 +129,141 @@ std::vector<std::size_t> cellRectangle(std::size_t anchor, std::size_t corner, s
     for (auto y = top; y <= bottom; ++y)
         for (auto x = left; x <= right; ++x) cells.push_back(y * width + x);
     return cells;
+}
+
+GridShape gridShapeOf(const CalibrationEntry& entry) noexcept {
+    return std::visit([](const auto& calibrationEntry) -> GridShape {
+        using T = std::decay_t<decltype(calibrationEntry)>;
+        if constexpr (std::is_same_v<T, ScalarCalibration>) {
+            return { 1, 1 };
+        } else if constexpr (std::is_same_v<T, CalibrationCurve1D>) {
+            return { std::max<std::size_t>(1, calibrationEntry.values.size()), 1 };
+        } else {
+            const auto columns = std::max<std::size_t>(1, calibrationEntry.xAxis.breakpoints.size());
+            return { columns, std::max<std::size_t>(1, calibrationEntry.values.size() / columns) };
+        }
+    }, entry);
+}
+
+CellBlock copyCells(const CalibrationEntry& entry, const std::vector<std::size_t>& selected) {
+    const auto shape = gridShapeOf(entry);
+    const auto cellCount = shape.columns * shape.rows;
+    auto left = shape.columns, right = std::size_t { 0 }, top = shape.rows, bottom = std::size_t { 0 };
+    for (const auto index : selected) {
+        if (index >= cellCount) continue;
+        left = std::min(left, index % shape.columns);
+        right = std::max(right, index % shape.columns);
+        top = std::min(top, index / shape.columns);
+        bottom = std::max(bottom, index / shape.columns);
+    }
+    if (left > right || top > bottom) return {};
+    const auto values = std::visit([](const auto& calibrationEntry) -> std::vector<double> {
+        using T = std::decay_t<decltype(calibrationEntry)>;
+        if constexpr (std::is_same_v<T, ScalarCalibration>) return { calibrationEntry.value };
+        else return calibrationEntry.values;
+    }, entry);
+    CellBlock block;
+    block.columns = right - left + 1;
+    block.rows = bottom - top + 1;
+    for (auto y = top; y <= bottom; ++y)
+        for (auto x = left; x <= right; ++x) {
+            const auto index = y * shape.columns + x;
+            block.values.push_back(index < values.size() ? values[index] : 0.0);
+        }
+    return block;
+}
+
+std::string cellBlockToText(const CellBlock& block, int precision) {
+    std::string text;
+    const auto digits = std::clamp(precision, 0, 9);
+    for (std::size_t row = 0; row < block.rows; ++row) {
+        for (std::size_t column = 0; column < block.columns; ++column) {
+            const auto index = row * block.columns + column;
+            if (index >= block.values.size()) break;
+            if (column > 0) text += '\t';
+            std::array<char, 64> buffer {};
+            const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+                                                    block.values[index], std::chars_format::fixed, digits);
+            if (error == std::errc {}) text.append(buffer.data(), end);
+        }
+        text += '\n';
+    }
+    return text;
+}
+
+CellBlock cellBlockFromText(std::string_view text) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+    const auto separator = text.find('\t') != std::string_view::npos ? '\t'
+        : text.find(';') != std::string_view::npos ? ';' : ',';
+    const auto decimalComma = separator != ',';
+    const auto trim = [](std::string_view value) {
+        while (!value.empty() && (value.front() == ' ' || value.front() == '"' || value.front() == '\''))
+            value.remove_prefix(1);
+        while (!value.empty() && (value.back() == ' ' || value.back() == '"' || value.back() == '\''
+                                  || value.back() == '\r'))
+            value.remove_suffix(1);
+        return value;
+    };
+    CellBlock block;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        auto end = text.find('\n', start);
+        if (end == std::string_view::npos) end = text.size();
+        const auto line = trim(text.substr(start, end - start));
+        start = end + 1;
+        if (line.empty()) continue;
+        std::vector<double> row;
+        std::size_t cellStart = 0;
+        while (cellStart <= line.size()) {
+            auto cellEnd = line.find(separator, cellStart);
+            if (cellEnd == std::string_view::npos) cellEnd = line.size();
+            std::string cell(trim(line.substr(cellStart, cellEnd - cellStart)));
+            cellStart = cellEnd + 1;
+            if (decimalComma) std::replace(cell.begin(), cell.end(), ',', '.');
+            if (cell.empty()) {
+                row.push_back(std::numeric_limits<double>::quiet_NaN());
+                continue;
+            }
+            if (cell.front() == '+') cell.erase(cell.begin());
+            double value = 0.0;
+            const auto [parsedEnd, error] = std::from_chars(cell.data(), cell.data() + cell.size(), value);
+            if (error != std::errc {} || parsedEnd != cell.data() + cell.size() || !std::isfinite(value))
+                return {};
+            row.push_back(value);
+        }
+        // Trailing empty cells (a spreadsheet's ragged export) are dropped;
+        // an empty cell inside the row is not a number.
+        while (!row.empty() && std::isnan(row.back())) row.pop_back();
+        if (row.empty() || std::any_of(row.begin(), row.end(), [](double value) { return std::isnan(value); }))
+            return {};
+        if (block.rows == 0) block.columns = row.size();
+        else if (row.size() != block.columns) return {};
+        block.values.insert(block.values.end(), row.begin(), row.end());
+        ++block.rows;
+    }
+    if (block.values.empty()) return {};
+    return block;
+}
+
+bool pasteCells(CalibrationEntry& entry, std::size_t topLeft, const CellBlock& block) {
+    if (block.empty() || block.columns == 0) return false;
+    const auto shape = gridShapeOf(entry);
+    if (topLeft >= shape.columns * shape.rows) return false;
+    const auto left = topLeft % shape.columns;
+    const auto top = topLeft / shape.columns;
+    std::vector<std::size_t> cells;
+    std::vector<double> pasted;
+    for (std::size_t row = 0; row < block.rows && top + row < shape.rows; ++row)
+        for (std::size_t column = 0; column < block.columns && left + column < shape.columns; ++column) {
+            const auto source = row * block.columns + column;
+            if (source >= block.values.size()) continue;
+            cells.push_back((top + row) * shape.columns + left + column);
+            pasted.push_back(block.values[source]);
+        }
+    auto changed = false;
+    for (std::size_t index = 0; index < cells.size(); ++index)
+        changed = applyCellOperation(entry, { cells[index] }, CellOperation::set, pasted[index]) || changed;
+    return changed;
 }
 
 } // namespace enginelab::calibration
