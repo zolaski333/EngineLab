@@ -157,6 +157,14 @@ file formats, always with an in-memory migration).
   same, and the Hayabusa-like 4-2-1 ran one secondary through the other
   into its merge. They now stand side by side. Drawing only: the sound and
   the simulation are unchanged.
+- **Each exhaust tip flames with its own afterfire.** The 3-D view lit
+  every outlet's flame with the whole engine's afterfire, so a pop in one
+  bank of a dual exhaust lit both tips, and each of the Merlin's twelve
+  stacks flamed whenever any cylinder popped. Each flame now shows the
+  afterfire of the gas that leaves by its outlet: a separate bank, or two
+  banks joined by an H-pipe, flames at its own tip; an X-pipe or one muffler
+  with two tips shares its flame between them. A single outlet looks as
+  before; the sound and the engine do not change.
 
 - **The built-in engines idle at their target.** Their idle air was the
   same 12 mm2 whatever their size: the 5.0 L V8 idled at 473 rpm for 720.

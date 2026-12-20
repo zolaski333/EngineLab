@@ -1145,6 +1145,7 @@ void EngineModel3D::buildDucts() {
         appendCylinder(plume, Mat4::frameAlongY(tip, axis), 0.85F * radius, 1.7F * radius, 5.0F * radius, 20, false, false);
         appendSphere(plume, Mat4::translation(tip + axis * (1.2F * radius)), 0.95F * radius, 16, 10);
         outletFlameParts_.push_back(addPart(std::move(plume), SceneMaterial::flame, layerExhaust));
+        outletFlameDucts_.push_back(d);
     }
     farParts_.resize(parts_.size(), false);
 }
@@ -1570,7 +1571,11 @@ void EngineModel3D::pose(const ScenePoseInput& input, std::vector<SceneInstance>
             out[cylinder.powerValvePart].transform = Mat4::translation(cylinder.powerValveDrop
                 * -static_cast<float>(1.0 - std::clamp(input.powerValveOpening, 0.0, 1.0)));
     }
-    for (const auto part : outletFlameParts_) out[part].intensity = std::clamp(input.afterfire, 0.0F, 1.0F);
+    // Each outlet burns the gas that leaves by it (GasFieldView).
+    for (std::size_t flame = 0; flame < outletFlameParts_.size(); ++flame) {
+        const auto own = flame < input.outletAfterfire.size() ? input.outletAfterfire[flame] : -1.0F;
+        out[outletFlameParts_[flame]].intensity = std::clamp(own < 0.0F ? input.afterfire : own, 0.0F, 1.0F);
+    }
     poseCycleParts(input, out);
     poseControls(input, out);
     for (std::size_t index = 0; index < turbos_.size(); ++index) {

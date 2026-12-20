@@ -172,6 +172,12 @@ struct RealtimeTiming final {
 struct Metrics final {
     std::string name;
     bool ran { false };
+    // --outlets: each solver outlet's afterfire over the run (kJ), the time
+    // its flame shows (strength > 0.05 on the view's scale), and its label.
+    std::vector<double> outletEnergyKj;
+    std::vector<double> outletLitSeconds;
+    std::vector<std::string> outletLabels;
+    double totalEnergyKj { 0.0 };
     // Unburned pockets over the overrun (lift-off to tip-in), and the most
     // alive at once against the network's slots.
     enginelab::gasdynamics::UnburnedPocketCounters overrunPockets {};
@@ -520,6 +526,8 @@ struct Options final {
     std::string design;
     bool trace { false };
     bool list { false };
+    // --outlets: share the afterfire out by exhaust outlet (GasFieldOutlet).
+    bool outlets { false };
     std::filesystem::path audioDirectory;
     std::filesystem::path impulseResponsePath;
     // Default means "use the selected engine exactly as authored". Individual
@@ -667,6 +675,26 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         sample.rpm = s.rpm;
         sample.throttle = throttleCmd;
         sample.heatKw = s.exhaustAfterfireHeatReleaseKw;
+        if (options.outlets) {
+            // A capture reads the solver and changes nothing (EngineModel3D
+            // tests); it carries each outlet's afterfire.
+            simulator.captureGasFieldNow();
+            const auto& outlets = simulator.gasField().outlets;
+            if (metrics.outletEnergyKj.size() != outlets.size()) {
+                metrics.outletEnergyKj.assign(outlets.size(), 0.0);
+                metrics.outletLitSeconds.assign(outlets.size(), 0.0);
+                metrics.outletLabels.clear();
+                for (const auto& outlet : outlets)
+                    metrics.outletLabels.push_back("path " + std::to_string(outlet.pathIndex) + " component "
+                        + std::to_string(outlet.componentId));
+            }
+            metrics.totalEnergyKj += s.exhaustAfterfireHeatReleaseKw * stepSeconds;
+            for (std::size_t o = 0; o < outlets.size(); ++o) {
+                metrics.outletEnergyKj[o] += outlets[o].afterfireHeatReleaseKw * stepSeconds;
+                if (1.0 - std::exp(-std::max(0.0, outlets[o].afterfireHeatReleaseKw) / 10.0) > 0.05)
+                    metrics.outletLitSeconds[o] += stepSeconds;
+            }
+        }
         sample.fuelBurnMgPerSecond = s.exhaustAfterfireFuelBurnMgPerSecond;
         sample.meteredFuelGrams = s.fuelConsumedGrams;
         sample.deliveredFuelMgPerSecond = s.deliveredFuelMgPerCycle
@@ -1449,6 +1477,7 @@ void printUsage() {
         "  --ir FILE                      optional listening impulse response\n"
         "  --trace                        print the 240 Hz heat-release trace\n"
         "  --list                         list catalogue engines\n"
+        "  --outlets                      the afterfire and flame time of each exhaust outlet\n"
         "  --backfires                    the Audio workshop's switches: late spark + wet limiter\n"
         "  --ignition-k K                 override ignition threshold\n"
         "  --reaction-ms MS               override reaction time constant\n"
@@ -1487,6 +1516,7 @@ int main(int argc, char** argv) {
         }
         else if (argument == "--trace") options.trace = true;
         else if (argument == "--list") options.list = true;
+        else if (argument == "--outlets") options.outlets = true;
         else if (argument == "--audio") options.audioDirectory = next();
         else if (argument == "--ir") options.impulseResponsePath = next();
         else if (argument == "--backfires") options.backfires = true;
@@ -1620,6 +1650,13 @@ int main(int argc, char** argv) {
     for (const auto& engine : selected) {
         const auto metrics = measureAfterfire(engine, options);
         report(metrics);
+        if (options.outlets) {
+            std::printf("outlets %s: total %.4f kJ over %zu outlet(s)\n", metrics.name.c_str(),
+                metrics.totalEnergyKj, metrics.outletEnergyKj.size());
+            for (std::size_t o = 0; o < metrics.outletEnergyKj.size(); ++o)
+                std::printf("  outlet %zu (%s): %.4f kJ, flame shown %.3f s\n", o,
+                    metrics.outletLabels[o].c_str(), metrics.outletEnergyKj[o], metrics.outletLitSeconds[o]);
+        }
         if (violatesPhysicalAfterfireContract(metrics)
             || violatesSimulationBudget(metrics)
             || violatesAudioContract(metrics)) {

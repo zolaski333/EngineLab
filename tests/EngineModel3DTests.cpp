@@ -7,6 +7,7 @@
 #include <enginelab/exhaust/ExhaustPathTopologyEditor.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/gasdynamics/ExhaustNetworkLayout.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -2239,6 +2241,159 @@ void checkSpreadAfterTurnedCollectors(const EngineCatalogLoadResult& catalogue) 
     require(false, "the catalogue has its Hayabusa-like 4-2-1");
 }
 
+/** Each exhaust outlet flames with the afterfire of the gas that leaves by
+    it, not with the engine's total: a bank whose gas did not pop stays dark
+    (S26). Over the catalogue and the designer's two-bank exhausts: every
+    outlet flame is bound to its solver outlet, every cylinder's gas reaches
+    an outlet, and the shares follow the mean flow (an X's mixed crossover
+    sends both banks to both tips; a separate bank, or one an H's balance
+    pipe joins, only to its own). */
+void checkOutletFlames(const EngineCatalogLoadResult& catalogue) {
+    std::vector<EngineConfig> engines;
+    for (const auto& entry : catalogue.entries) engines.push_back(entry.config);
+    for (const auto system : { ExhaustSystem::dual, ExhaustSystem::dualHPipe, ExhaustSystem::dualXPipe }) {
+        EngineSpec spec;
+        spec.name = "Designed V8 outlets";
+        spec.use = EngineUse::sportCar;
+        spec.layout = EngineLayout::vLayout;
+        spec.cylinderCount = 8;
+        spec.displacementLitres = 5.0;
+        spec.exhaustSystem = system;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a two-bank V8 designs: " + designed.error);
+        engines.push_back(*designed.config);
+        engines.back().name += system == ExhaustSystem::dual ? " (dual)"
+            : system == ExhaustSystem::dualHPipe ? " (H)" : " (X)";
+    }
+    for (const auto& config : engines) {
+        const EngineModel3D model(config);
+        Bench bench(config);
+        bench.simulator->captureGasFieldNow();
+        const auto& field = bench.simulator->gasField();
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(
+            ExhaustGraph::makeForEngine(config), gasdynamics::realtimeExhaustFeedbackDiscretisation());
+        require(layout.valid(), config.name + ": the exhaust compiles");
+        const auto outletCount = layout.outlets().size();
+        require(field.outlets.size() == outletCount, config.name + ": the snapshot lists every solver outlet");
+        const auto shares = gasdynamics::exhaustOutletShares(layout);
+        const auto elementCount = layout.ducts().size() + layout.junctions().size();
+        require(shares.size() == elementCount * outletCount, config.name + ": one row of shares per element");
+        const auto rowOf = [&](const gasdynamics::ExhaustEndpoint& endpoint) {
+            return endpoint.type == gasdynamics::ExhaustEndpointType::junction
+                ? layout.ducts().size() + endpoint.elementIndex : endpoint.elementIndex;
+        };
+        for (std::size_t element = 0; element < elementCount; ++element) {
+            double sum = 0.0;
+            for (std::size_t o = 0; o < outletCount; ++o) sum += shares[element * outletCount + o];
+            require(std::abs(sum) < 1.0e-12 || std::abs(sum - 1.0) < 1.0e-9,
+                    config.name + ": an element's gas leaves whole, or by no outlet");
+        }
+        std::string reaches;
+        for (const auto& port : layout.cylinderPorts()) {
+            const auto row = rowOf(port.networkEndpoint);
+            double sum = 0.0;
+            reaches += " c" + std::to_string(port.cylinderId) + ":";
+            for (std::size_t o = 0; o < outletCount; ++o) {
+                sum += shares[row * outletCount + o];
+                if (shares[row * outletCount + o] > 0.0) {
+                    char text[32];
+                    std::snprintf(text, sizeof text, "%zu=%.2f,", o, shares[row * outletCount + o]);
+                    reaches += text;
+                }
+            }
+            require(std::abs(sum - 1.0) < 1.0e-9,
+                    config.name + ": cylinder " + std::to_string(port.cylinderId) + "'s gas reaches an outlet");
+            // A path of its own never sends its gas out by another path's outlet.
+            for (std::size_t o = 0; o < outletCount; ++o)
+                if (layout.outlets()[o].pathIndex != port.pathIndex)
+                    require(shares[row * outletCount + o] == 0.0,
+                            config.name + ": a cylinder's gas leaves only by its own path's outlets");
+        }
+        const auto binding = bindOutletFlames(model, field);
+        std::size_t bound = 0;
+        for (std::size_t flame = 0; flame < binding.size(); ++flame) {
+            if (binding[flame] >= 0) ++bound;
+            for (std::size_t other = flame + 1; other < binding.size(); ++other)
+                require(binding[flame] < 0 || binding[flame] != binding[other],
+                        config.name + ": two outlet flames are bound to one solver outlet");
+        }
+        std::cout << "  outlets " << config.name << ": " << outletCount << " solver, " << binding.size()
+                  << " drawn, " << bound << " bound;" << reaches << '\n';
+        require(bound == binding.size(), config.name + ": every outlet flame has its own solver outlet");
+        require(binding.size() <= 16U, config.name + ": the pose carries every outlet flame");
+    }
+
+    // The X-pipe V8's crossover is one well-mixed volume: both banks leave by
+    // both tips. Its separate dual sends each bank only to its own tip.
+    const auto bankShares = [](const EngineConfig& config) {
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(
+            ExhaustGraph::makeForEngine(config), gasdynamics::realtimeExhaustFeedbackDiscretisation());
+        const auto shares = gasdynamics::exhaustOutletShares(layout);
+        std::size_t outletsReached = 0;
+        const auto outletCount = layout.outlets().size();
+        for (const auto& port : layout.cylinderPorts()) {
+            const auto row = port.networkEndpoint.type == gasdynamics::ExhaustEndpointType::junction
+                ? layout.ducts().size() + port.networkEndpoint.elementIndex : port.networkEndpoint.elementIndex;
+            std::size_t reached = 0;
+            for (std::size_t o = 0; o < outletCount; ++o)
+                if (shares[row * outletCount + o] > 0.0) ++reached;
+            outletsReached = std::max(outletsReached, reached);
+        }
+        return std::pair { outletCount, outletsReached };
+    };
+    const auto& dual = engines[engines.size() - 3];
+    const auto& balanced = engines[engines.size() - 2];
+    const auto& crossed = engines[engines.size() - 1];
+    const auto [dualOutlets, dualReach] = bankShares(dual);
+    const auto [balancedOutlets, balancedReach] = bankShares(balanced);
+    const auto [crossedOutlets, crossedReach] = bankShares(crossed);
+    require(dualOutlets == 2 && dualReach == 1, "a dual exhaust's banks each leave by their own tip");
+    // The H's balance pipe joins two like banks: no mean flow crosses it.
+    require(balancedOutlets == 2 && balancedReach == 1, "an H-pipe's banks each leave by their own tip");
+    require(crossedOutlets == 2 && crossedReach == 2, "an X-pipe sends both banks to both tips");
+
+    // The flames themselves: one outlet's afterfire lights its flame and
+    // leaves the other dark; the total alone lit both (the defect).
+    const EngineModel3D model(dual);
+    Bench bench(dual);
+    bench.simulator->captureGasFieldNow();
+    auto field = bench.simulator->gasField();
+    require(field.outlets.size() == 2, "the dual V8 has two solver outlets");
+    field.afterfireHeatReleaseKw = 40.0;
+    field.outlets[0].afterfireHeatReleaseKw = 40.0;
+    field.outlets[1].afterfireHeatReleaseKw = 0.0;
+    GasFieldView view;
+    view.update(model, field);
+    ScenePoseInput input;
+    input.afterfire = view.afterfire();
+    input.outletAfterfire = view.outletAfterfire();
+    std::vector<SceneInstance> posed;
+    model.pose(input, posed);
+    const auto binding = bindOutletFlames(model, field);
+    require(model.outletFlameParts().size() == 2 && binding.size() == 2, "the dual V8 draws two outlet flames");
+    for (std::size_t flame = 0; flame < 2; ++flame) {
+        const auto intensity = posed[model.outletFlameParts()[flame]].intensity;
+        const auto lit = binding[flame] == 0;
+        std::cout << "  outlet flame " << flame << " (solver outlet " << binding[flame] << "): " << intensity << '\n';
+        require(lit ? intensity > 0.9F : intensity == 0.0F,
+                "an outlet flames with its own afterfire, and only with it");
+    }
+    // A single outlet reads exactly as the total did.
+    const auto& single = catalogue.entries.front().config;
+    const EngineModel3D singleModel(single);
+    Bench singleBench(single);
+    singleBench.simulator->captureGasFieldNow();
+    auto singleField = singleBench.simulator->gasField();
+    if (singleField.outlets.size() == 1 && singleModel.outletFlameParts().size() == 1) {
+        singleField.afterfireHeatReleaseKw = 7.0;
+        singleField.outlets[0].afterfireHeatReleaseKw = 7.0;
+        GasFieldView singleView;
+        singleView.update(singleModel, singleField);
+        require(singleView.outletAfterfire()[0] == singleView.afterfire(),
+                "a single outlet flames as the total did");
+    }
+}
+
 int main() {
     checkOddVCentred();
     checkValleyCarburettors();
@@ -2252,6 +2407,7 @@ int main() {
     require(catalogue.errors.empty() && !catalogue.entries.empty(), "the shipped catalogue loads");
     for (const auto& entry : catalogue.entries) checkEngine(entry.config);
     checkCycleAndControls(catalogue);
+    checkOutletFlames(catalogue);
     {
         // A geometry-only exhaust with a mid pipe: the binding the catalogue's
         // authored networks never reach (audit RENDER-01).

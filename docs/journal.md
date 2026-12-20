@@ -28,6 +28,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - After: catalogue 2, 0, 0, 15, 2; designed 111, 22, 0, 424, 225; plausibility unchanged (1 of 18, 0 of 84). Every other scene checksum-identical. Scene build (one run each, not interleaved): catalogue 2,147 -> 2,073 ms, designed 64.9 -> 61.7 s: no slowdown seen.
 - Refuted: spreading a splitter's branches by the widest body downstream (the I4 H's silencers unchanged, one designed scene implausible, +2 bends).
 - Left, measured: LS3 211/212 drawn 2.25x their 140 mm (the collectors stand 143 mm across from the X's inlets: geometric, not a router fault); 2JZ two 4-5 mm primary grazes; the X8/X12/X16 upper primary through the lower one past its port (36 mm, relaxation); H-pipe silencers (I4 27 mm, V4 motorcycle collector 78 mm); every catalogue tight bend. Render library only: sound and physics untouched by construction (no harness links it). VS build green; ctest -j 4 131/131 in 1,989 s. Not seen in the app.
+## 2026-12-13 — Each exhaust outlet flames with its own afterfire (S26)
+
+- Found by reading: every 3-D outlet flame took one scalar, the total heat release (`EngineModel3D::pose`); the sound already injects each reaction at its own node (`physical-afterfire.md`), unchanged.
+- Changed: the simulator shares each reaction source out over the outlets (`exhaustOutletShares`: mean flow of a linear resistance network, length/area^2), smoothed as the total; the view binds each flame to its outlet. A first area split at branches sent an H-pipe V8's left bank 50/50 to both tips and the right bank to its own: refuted by its own test, replaced.
+- Shares over the catalogue + designed V8s: 18 + 3 engines, every flame bound; LS3 and X 0.50/0.50; dual, H, Big Twin, Flat-6, RD350, Merlin (12 stacks) each cylinder to one outlet.
+- `AfterfireHarness --outlets` (workshop profile): outlets sum to the total; LS3 0.539/0.539 kJ, X 0.305/0.305, H 0.259/0.227, dual V12 0.529/0.379, Big Twin 38.7/39.0. Merlin never arms; designed I4 dual never reacts (no measure of a twin-outlet I4).
+- Bit-exact vs main 2347d73: AudioRender (24 files), DynoSweep K20A/LS3/Merlin/Big Twin/RD350, afterfire traces Lab Twin, LS3 (reacting, 13 kW peak), Merlin (wall-clock lines excepted).
+- Real time, interleaved, min of rounds 1-4, `--free-run` 0.8 x redline: TDI 1.974 -> 2.064, Merlin 1.648 -> 1.701, LS3 1.523 -> 1.485 (one round; the others 1.52-1.53).
+- `EngineLab.EngineModel3D` fails with the flames on the total ("an outlet flames with its own afterfire"). VS build green; full ctest -j 4: 131/131 in 2,078 s, alone. Not seen in the app; no A/B (no sound change).
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

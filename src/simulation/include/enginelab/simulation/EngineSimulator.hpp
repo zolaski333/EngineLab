@@ -416,6 +416,9 @@ private:
     void configureGasFieldSnapshot();
     void pollGasFieldCapture() noexcept;
     void captureGasField() noexcept;
+    /** Shares one step's afterfire out over the outlets (GasFieldOutlet). */
+    void updateOutletAfterfire(const gasdynamics::ExhaustFuelReactionResult& reaction,
+                               double durationSeconds) noexcept;
     /** Pressure of one cell of the solver, by gas field element and sample. */
     [[nodiscard]] double gasFieldPressurePa(std::size_t element, std::size_t sample) const noexcept;
     void recordGasProbe() noexcept;
@@ -732,6 +735,15 @@ private:
      *  except on a rotary, whose faces are three ports on one runner. */
     std::array<std::size_t, 32> intakeRunnerPortIndex_ {};
     GasFieldSnapshot gasField_;
+    /** exhaustOutletShares of the running layout; each exhaust element's
+     *  (path << 32 | node) key, sorted, with its row; each outlet's part of
+     *  the opening area (a reaction no source names); the outlets' smoothed
+     *  afterfire (kW) and one step's energy (J). Sized with the snapshot. */
+    std::vector<double> exhaustOutletShares_;
+    std::vector<std::pair<std::uint64_t, std::size_t>> exhaustElementKeys_;
+    std::vector<double> exhaustOutletAreaShares_;
+    std::vector<double> exhaustOutletAfterfireKw_;
+    std::vector<double> exhaustOutletEnergyJ_;
     double gasFieldTargetDegrees_ { 0.0 };
     double gasFieldLastDegrees_ { 0.0 };
     double gasFieldCaptureSeconds_ { 0.0 };
