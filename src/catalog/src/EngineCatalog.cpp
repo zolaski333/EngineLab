@@ -684,6 +684,14 @@ template <typename T>
     if (const auto sizes = node["unit_sizes"]; sizes && sizes.IsSequence())
         for (std::size_t unit = 0; unit < std::min<std::size_t>(sizes.size(), value.unitSizes.size()); ++unit)
             value.unitSizes[unit] = sizes[unit].as<double>();
+    assignIfPresent(node, "sequential", value.sequential);
+    assignIfPresent(node, "sequential_switch_rpm", value.sequentialSwitchRpm);
+    assignIfPresent(node, "sequential_switch_boost_share", value.sequentialSwitchBoostShare);
+    assignIfPresent(node, "sequential_hysteresis_rpm", value.sequentialHysteresisRpm);
+    assignIfPresent(node, "sequential_return_boost_share", value.sequentialReturnBoostShare);
+    assignIfPresent(node, "sequential_pre_spool_rpm", value.sequentialPreSpoolRpm);
+    assignIfPresent(node, "sequential_pre_spool_area_share", value.sequentialPreSpoolAreaShare);
+    assignIfPresent(node, "sequential_valve_s", value.sequentialValveSeconds);
     return value;
 }
 
@@ -880,6 +888,7 @@ void applyCrankOffsets(EngineConfig& config) {
 [[nodiscard]] EngineSpec decodeEngineSpec(const YAML::Node& node) {
     requireKnownKeys(node, { "name", "cycle", "fuel", "use", "layout", "cylinders", "rotors", "bank_count", "bank_angle_deg",
         "bank_angles_deg", "bore_mm", "stroke_mm", "displacement_l", "induction", "boost_pressure_ratio", "turbochargers",
+        "sequential_turbochargers",
         "firing_order", "crank_offsets_deg", "crank_pins", "two_stroke_intake", "two_stroke_intake_reed",
         "exhaust_system", "exhaust_silencer", "fuel_system", "intake_style", "overrides" }, "design");
     EngineSpec spec;
@@ -914,6 +923,7 @@ void applyCrankOffsets(EngineConfig& config) {
     else throw std::runtime_error("Unknown induction: " + induction);
     assignIfPresent(node, "boost_pressure_ratio", spec.boostPressureRatio);
     assignIfPresent(node, "turbochargers", spec.turbochargerCount);
+    assignIfPresent(node, "sequential_turbochargers", spec.sequentialTurbochargers);
     assignIfPresent(node, "firing_order", spec.firingOrder);
     assignIfPresent(node, "crank_offsets_deg", spec.crankOffsetsDegrees);
     const auto pins = node["crank_pins"].as<std::string>("automatic");

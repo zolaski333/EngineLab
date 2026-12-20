@@ -381,6 +381,12 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
     auto scavengingSeAcc = 0.0;
     auto scavengingTeAcc = 0.0;
     auto scavengingTeFrames = 0.0;
+    // A sequential pair: its stage, cut-off valve and shaft speeds over the
+    // window, and the switches it made in it (stderr only).
+    const auto sequentialPair = enginelab::sequentialTurbochargers(config.forcedInduction);
+    auto sequentialStageAcc = 0.0, sequentialValveAcc = 0.0, sequentialChargeAcc = 0.0;
+    auto sequentialShaftAcc = std::array<double, 2> {};
+    auto sequentialSwitchesAtStart = -1.0;
     // A four-stroke's carburettor meters nothing at full throttle and
     // cranking speed: the venturi's depression is under the jet's lift and the
     // manifold sits at ambient, so it is started shut, as one is in the world.
@@ -529,6 +535,15 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             // The simulator's per-sub-step cycle peak: a per-frame sample of
             // the chamber pressure misses the firing peak.
             peak = std::max(peak, frame.state.peakCylinderPressureBar);
+            if (sequentialPair) {
+                if (sequentialSwitchesAtStart < 0.0)
+                    sequentialSwitchesAtStart = static_cast<double>(frame.state.sequentialSwitchCount);
+                sequentialStageAcc += static_cast<double>(frame.state.sequentialStage);
+                sequentialValveAcc += frame.state.sequentialExhaustValve;
+                sequentialChargeAcc += frame.state.sequentialChargeValveOpen ? 1.0 : 0.0;
+                sequentialShaftAcc[0] += frame.state.turbochargers[0].shaftSpeedRpm;
+                sequentialShaftAcc[1] += frame.state.turbochargers[1].shaftSpeedRpm;
+            }
             if (scavengingReport && frame.state.cylinderStateCount > 0) {
                 auto se = 0.0;
                 auto te = 0.0;
@@ -566,6 +581,13 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             }
         }
     }
+    if (sequentialPair && n > 0.0)
+        std::cerr << "sequential " << targetRpm << " stage=" << sequentialStageAcc / n
+                  << " exhaust_valve=" << sequentialValveAcc / n << " charge_valve=" << sequentialChargeAcc / n
+                  << " shaft1_rpm=" << sequentialShaftAcc[0] / n << " shaft2_rpm=" << sequentialShaftAcc[1] / n
+                  << " switches=" << static_cast<double>(simulator.state().sequentialSwitchCount)
+                      - std::max(0.0, sequentialSwitchesAtStart)
+                  << " boost=" << boostAcc / n << '\n';
     if (scavengingReport && n > 0.0)
         std::cerr << "scavenging " << targetRpm << " se=" << scavengingSeAcc / n
                   << " te=" << (scavengingTeFrames > 0.0 ? scavengingTeAcc / scavengingTeFrames : 0.0)

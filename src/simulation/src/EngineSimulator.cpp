@@ -2197,6 +2197,26 @@ constexpr double nitrousCriticalTemperatureK = 309.57;
 /** The decomposition N2O -> N2 + 1/2 O2 releases its enthalpy of formation,
  *  82.05 kJ/mol: per mole of the oxygen it carries, twice that. */
 constexpr double nitrousDecompositionJPerOxygenMole = 2.0 * 82'050.0;
+
+/** A sequential pair's open turbine areas, in the units of
+ *  `turbineFlowAreaMm2`: the primary's whole, the secondary's through its
+ *  cut-off valve or, while that is shut, its pre-spool bypass; and the
+ *  units' sizes their wastegates open to (each turbine's own share of the
+ *  gate, the secondary's behind its valve, as a parallel pair's gates add
+ *  up: the primary alone keeps one unit's gate authority). */
+struct SequentialTurbineAreas final {
+    double primary { 0.0 };
+    double secondary { 0.0 };
+    double gateSizes { 0.0 };
+};
+[[nodiscard]] SequentialTurbineAreas sequentialTurbineAreas(const ForcedInductionConfig& turbo,
+    const EngineState& state, double turbineArea) noexcept {
+    const auto open = std::max(std::clamp(state.sequentialExhaustValve, 0.0, 1.0),
+        std::clamp(state.sequentialPreSpoolValve, 0.0, 1.0)
+            * std::clamp(turbo.sequentialPreSpoolAreaShare, 0.0, 1.0));
+    return { turbineArea * turbo.unitSizes[0], turbineArea * turbo.unitSizes[1] * open,
+        turbo.unitSizes[0] + turbo.unitSizes[1] * open };
+}
 } // namespace
 
 void EngineSimulator::fillNitrousBottle() noexcept {
@@ -2843,6 +2863,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             for (auto& unit : state_.turbochargers) unit = {};
             state_.wastegateOpening = 0.0;
             wastegateIntegral_ = 0.0;
+            // A stopped engine's sequential pair rests on its primary.
+            state_.sequentialStage = 0;
+            state_.sequentialExhaustValve = 0.0;
+            state_.sequentialPreSpoolValve = 0.0;
+            state_.sequentialChargeValveOpen = false;
             chargePressureKpa_ = 0.0;
             compressorDuctFlowKgPerSecond_ = 0.0;
             state_.compressorDuctFlowKgPerSecond = 0.0;
@@ -3028,6 +3053,22 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                             * (1.0 - std::pow(turbineExpansionRatio, -turboIsentropicExponent))
                             * config_.forcedInduction.turbineEfficiency;
                 }
+                const auto sequential = sequentialTurbochargers(turbo);
+                if (sequential) {
+                    // One manifold feeds both turbines and the common gate:
+                    // the gas shares out as their open areas.
+                    const auto areas = sequentialTurbineAreas(turbo, state_, turbo.turbineFlowAreaMm2);
+                    const auto gateArea = std::max(0.0, turbo.wastegateFlowAreaMm2)
+                        * std::clamp(state_.wastegateOpening, 0.0, 1.0) * areas.gateSizes;
+                    const auto openArea = areas.primary + areas.secondary + gateArea;
+                    const auto workPerKg = exhaustCpJPerKgK * exhaustTemperatureK
+                        * (1.0 - std::pow(turbineExpansionRatio, -turboIsentropicExponent))
+                        * turbo.turbineEfficiency;
+                    turbochargerTurbinePowerW[0] = openArea > 0.0
+                        ? exhaustMassFlowKgPerSecond * areas.primary / openArea * workPerKg : 0.0;
+                    turbochargerTurbinePowerW[1] = openArea > 0.0
+                        ? exhaustMassFlowKgPerSecond * areas.secondary / openArea * workPerKg : 0.0;
+                }
                 if (!exhaustTurbineFaces_.empty()) {
                     // The network's turbine faces expand the gas itself, pulse
                     // by pulse, into the pressure their downpipe actually holds.
@@ -3089,7 +3130,74 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 std::array<double, maximumTurbochargers> shaftOmega {};
                 for (std::size_t index = 0; index < turbochargerCount; ++index)
                     shaftOmega[index] = state_.turbochargers[index].shaftSpeedRpm * 2.0 * std::numbers::pi / 60.0;
-                if (turbochargerCount > 1U) {
+                if (sequential) {
+                    // The ECU's switch, on engine speed and boost (as a share
+                    // of the gauge boost it targets), with hysteresis on both
+                    // and a dwell between switches.
+                    const auto boostShare = (state_.boostPressureRatio - 1.0)
+                        / std::max(1.0e-6, wastegateRatio - 1.0);
+                    const auto rpm = state_.rpm;
+                    const auto onBoost = boostShare >= turbo.sequentialSwitchBoostShare;
+                    const auto heldBoost = boostShare >= turbo.sequentialReturnBoostShare;
+                    const auto preSpool = turbo.sequentialPreSpoolRpm > 0.0;
+                    const auto bothWanted = rpm >= turbo.sequentialSwitchRpm && onBoost;
+                    const auto bothHeld = rpm >= turbo.sequentialSwitchRpm - turbo.sequentialHysteresisRpm
+                        && heldBoost;
+                    const auto preSpoolWanted = preSpool && rpm >= turbo.sequentialPreSpoolRpm && onBoost;
+                    const auto preSpoolHeld = preSpool
+                        && rpm >= turbo.sequentialPreSpoolRpm - turbo.sequentialHysteresisRpm && heldBoost;
+                    const auto stage = state_.sequentialStage;
+                    auto wanted = stage;
+                    if (stage == 2U) {
+                        if (!bothHeld) wanted = preSpoolHeld ? 1U : 0U;
+                    } else if (bothWanted) {
+                        wanted = 2U;
+                    } else if (stage == 1U) {
+                        if (!preSpoolHeld) wanted = 0U;
+                    } else if (preSpoolWanted) {
+                        wanted = 1U;
+                    }
+                    sequentialDwellSeconds_ += subDt;
+                    if (wanted != stage && sequentialDwellSeconds_ >= sequentialMinimumDwellSeconds) {
+                        state_.sequentialStage = wanted;
+                        sequentialDwellSeconds_ = 0.0;
+                        ++state_.sequentialSwitchCount;
+                    }
+                    // The actuators stroke at a fixed rate.
+                    const auto rate = turbo.sequentialValveSeconds > 0.0 ? subDt / turbo.sequentialValveSeconds : 1.0;
+                    const auto stroke = [rate](double now, bool open) {
+                        return std::clamp(now + (open ? rate : -rate), 0.0, 1.0);
+                    };
+                    state_.sequentialExhaustValve = stroke(state_.sequentialExhaustValve, state_.sequentialStage == 2U);
+                    state_.sequentialPreSpoolValve = stroke(state_.sequentialPreSpoolValve,
+                        preSpool && state_.sequentialStage >= 1U);
+                    // The charge-control valve opens once the secondary's
+                    // compressor, still shut off, holds the charge's pressure
+                    // (so the charge cannot blow back through it: one wheel
+                    // surging the other, Watson and Janota 9.4), and shuts
+                    // with the stage.
+                    if (state_.sequentialStage != 2U) {
+                        state_.sequentialChargeValveOpen = false;
+                    } else if (!state_.sequentialChargeValveOpen
+                        && compressorOperatingPoint(*unit[1], unitDesignFlowKgPerSecond[1], shaftOmega[1], 0.0,
+                               ambientTemperatureK, config_.ambientPressureKpa).pressureRatio
+                            >= state_.boostPressureRatio) {
+                        state_.sequentialChargeValveOpen = true;
+                        // Solve the pair's shares at once.
+                        parallelCompressorSolveAgeSeconds_ = 2.5e-4;
+                    }
+                }
+                // A sequential pair's secondary passes no air into the charge
+                // while its charge-control valve is shut.
+                const auto chargeValveShut = sequential && !state_.sequentialChargeValveOpen;
+                // Its units' shares of the charge's air for the map weights:
+                // the primary's alone while that valve is shut, else their sizes'.
+                std::array<double, maximumTurbochargers> sequentialChargeShare {};
+                if (sequential) {
+                    sequentialChargeShare[0] = chargeValveShut ? 1.0 : turbo.unitSizes[0] / unitSizeSum;
+                    sequentialChargeShare[1] = chargeValveShut ? 0.0 : turbo.unitSizes[1] / unitSizeSum;
+                }
+                if (turbochargerCount > 1U && !chargeValveShut) {
                     parallelCompressorSolveAgeSeconds_ += subDt;
                     if (parallelCompressorSolveAgeSeconds_ >= 2.5e-4
                             || parallelCompressorFlowShare_[0] + parallelCompressorFlowShare_[1] <= 0.0) {
@@ -3120,7 +3228,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         compressorDuctFlowKgPerSecond_ = compressorMassFlowKgPerSecond;
                     }
                     auto head = 0.0;
-                    if (identicalUnits) {
+                    if (sequential) {
+                        // The wheels open to the charge, as their shares.
+                        for (std::size_t index = 0; index < turbochargerCount; ++index)
+                            if (sequentialChargeShare[index] > 0.0)
+                                head += sequentialChargeShare[index] * compressorSurgeHeadPressureRatio(*unit[index],
+                                    unitDesignFlowKgPerSecond[index], shaftOmega[index],
+                                    compressorDuctFlowKgPerSecond_ * sequentialChargeShare[index],
+                                    ambientTemperatureK, config_.ambientPressureKpa);
+                    } else if (identicalUnits) {
                         for (std::size_t index = 0; index < turbochargerCount; ++index)
                             head += compressorSurgeHeadPressureRatio(turbo, designFlowKgPerSecond, shaftOmega[index],
                                 compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount),
@@ -3137,8 +3253,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                                 config_.ambientPressureKpa);
                         }
                     }
-                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * (identicalUnits
-                        ? static_cast<double>(turbochargerCount) : unitSizeSum);
+                    const auto ductAreaM2 = compressorDuctAreaM2(config_) * (chargeValveShut ? turbo.unitSizes[0]
+                        : identicalUnits ? static_cast<double>(turbochargerCount) : unitSizeSum);
                     compressorDuctFlowKgPerSecond_ += ductAreaM2 / compressorDuctLengthM
                         * (head * config_.ambientPressureKpa - chargePressureKpa_) * 1'000.0 * subDt;
                     const auto chargeRatio = std::max(1.0, chargePressureKpa_ / config_.ambientPressureKpa);
@@ -3154,7 +3270,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 turbinePowerW = 0.0;
                 for (std::size_t index = 0; index < turbochargerCount; ++index) {
                     auto& unitState = state_.turbochargers[index];
-                    const auto unitFlowKgPerSecond = chargeResolved
+                    const auto unitFlowKgPerSecond = sequential && (chargeResolved || chargeValveShut)
+                        ? (chargeResolved ? compressorDuctFlowKgPerSecond_ : compressorMassFlowKgPerSecond)
+                            * sequentialChargeShare[index]
+                        : chargeResolved
                         ? (identicalUnits
                             ? compressorDuctFlowKgPerSecond_ / static_cast<double>(turbochargerCount)
                             : compressorDuctFlowKgPerSecond_ * turbo.unitSizes[index] / unitSizeSum)
@@ -3193,12 +3312,31 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     }
                     state_.forcedInductionShaftSpeedRatio = ratioSum / static_cast<double>(turbochargerCount);
                 }
+                if (sequential) {
+                    // The charge is heated by the wheels that feed it.
+                    turbochargerOverspeedScale = 0.0;
+                    for (std::size_t index = 0; index < turbochargerCount; ++index)
+                        turbochargerOverspeedScale += sequentialChargeShare[index]
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                }
                 // The pressure head is read from the compressor map at the
                 // flow the engine draws. The throttle is not a gain here: its
                 // measured flow changes the compressor work and head, and a
                 // closed throttle can retain upstream pressure long enough to
                 // drive a real bypass valve.
-                if (turbochargerCount == 1U) {
+                if (chargeValveShut) {
+                    // The primary alone holds the charge; the secondary's
+                    // wheel turns against its shut valve.
+                    for (std::size_t index = 0; index < turbochargerCount; ++index) {
+                        const auto point = compressorOperatingPoint(*unit[index], unitDesignFlowKgPerSecond[index],
+                            shaftOmega[index], state_.turbochargers[index].compressorMassFlowKgPerSecond,
+                            ambientTemperatureK, config_.ambientPressureKpa);
+                        if (index == 0U) pressureRatioTarget = point.pressureRatio;
+                        state_.turbochargers[index].compressorFlowCoefficientRatio = point.flowCoefficientRatio;
+                        state_.turbochargers[index].compressorEfficiency = unit[index]->compressorEfficiency
+                            * compressorOverspeedEfficiencyScale(*unit[index], shaftOmega[index]);
+                    }
+                } else if (turbochargerCount == 1U) {
                     const auto point = compressorOperatingPoint(turbo, designFlowKgPerSecond, shaftOmega[0],
                         compressorMassFlowKgPerSecond, ambientTemperatureK, config_.ambientPressureKpa);
                     pressureRatioTarget = point.pressureRatio;
@@ -6456,10 +6594,18 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             for (std::size_t unit = 0; unit < std::clamp<std::size_t>(
                     config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers); ++unit)
                 unitSizeSum += config_.forcedInduction.unitSizes[unit];
-            const auto turbineAreaM2 = (config_.forcedInduction.turbineFlowAreaMm2
+            auto turbineAreaM2 = (config_.forcedInduction.turbineFlowAreaMm2
                 + state_.wastegateOpening
                     * config_.forcedInduction.wastegateFlowAreaMm2) * 1.0e-6
                 * unitSizeSum;
+            if (sequentialTurbochargers(config_.forcedInduction)) {
+                // A sequential pair: the secondary's turbine only as far as
+                // its valves open.
+                const auto areas = sequentialTurbineAreas(config_.forcedInduction, state_,
+                    config_.forcedInduction.turbineFlowAreaMm2);
+                turbineAreaM2 = (areas.primary + areas.secondary + state_.wastegateOpening
+                    * config_.forcedInduction.wastegateFlowAreaMm2 * areas.gateSizes) * 1.0e-6;
+            }
             // Turbine throat and downstream system are two restrictions IN
             // SERIES, so their losses add and the effective area is the
             // reciprocal-square-sum, not the smaller of the two. The old `min`
@@ -6579,7 +6725,26 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // A unit of another size scales its turbine and gate alike
             // (`turbochargerUnit`), so only the face's area changes; x 1.0
             // is exact for the default sizes.
+            // A sequential pair: every face feeds both turbines (one
+            // manifold), the secondary's and its gate's share as far as its
+            // valves open; its work shares out as their open areas.
+            const auto sequentialPair = sequentialTurbochargers(config_.forcedInduction);
+            const auto sequentialAreas = sequentialPair
+                ? sequentialTurbineAreas(config_.forcedInduction, state_, turbineAreaM2)
+                : SequentialTurbineAreas {};
             for (const auto& face : exhaustTurbineFaces_) {
+                if (sequentialPair) {
+                    const auto sharedGateAreaM2 = gateAreaM2 * sequentialAreas.gateSizes;
+                    const auto wheelsAreaM2 = sequentialAreas.primary + sequentialAreas.secondary;
+                    static_cast<void>(physicalExhaustNetwork.setRestrictionOpeningAreaM2(
+                        face.interfaceIndex, (wheelsAreaM2 + sharedGateAreaM2) * face.cylinderShare));
+                    static_cast<void>(physicalExhaustNetwork.setRestrictionTurbine(
+                        face.interfaceIndex, wheelsAreaM2 + sharedGateAreaM2 > 0.0
+                            ? wheelsAreaM2 / (wheelsAreaM2 + sharedGateAreaM2) : 0.0,
+                        config_.forcedInduction.turbineEfficiency,
+                        config_.forcedInduction.turbineNozzleAndRotor));
+                    continue;
+                }
                 static_cast<void>(physicalExhaustNetwork.setRestrictionOpeningAreaM2(
                     face.interfaceIndex, (turbineAreaM2 + gateAreaM2) * face.turbochargerShare
                         * config_.forcedInduction.unitSizes[face.turbocharger]));
@@ -6617,8 +6782,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             if (!exhaustTurbineFaces_.empty() && networkAdvance.advancedTimeSeconds > 0.0) {
                 std::array<double, maximumTurbochargers> workJ {};
                 auto outletPressureKpa = 0.0;
+                const auto sequentialWheelsAreaM2 = sequentialAreas.primary + sequentialAreas.secondary;
                 for (const auto& face : exhaustTurbineFaces_) {
-                    workJ[face.turbocharger] += physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                    if (sequentialPair) {
+                        const auto faceWorkJ = physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                        if (sequentialWheelsAreaM2 > 0.0) {
+                            workJ[0] += faceWorkJ * sequentialAreas.primary / sequentialWheelsAreaM2;
+                            workJ[1] += faceWorkJ * sequentialAreas.secondary / sequentialWheelsAreaM2;
+                        }
+                    } else {
+                        workJ[face.turbocharger] += physicalExhaustNetwork.restrictionWorkJ(face.interfaceIndex);
+                    }
                     const auto& outlet = physicalExhaustNetwork.layout()
                         .interfaces()[face.interfaceIndex].downstream;
                     outletPressureKpa += face.cylinderShare * 0.001
@@ -8527,6 +8701,12 @@ void EngineSimulator::reset() noexcept {
     parallelCompressorSolveAgeSeconds_ = 0.0;
     networkTurbineOutletPressureKpa_ = config_.ambientPressureKpa;
     wastegateIntegral_ = 0.0;
+    sequentialDwellSeconds_ = 0.0;
+    state_.sequentialStage = 0;
+    state_.sequentialExhaustValve = 0.0;
+    state_.sequentialPreSpoolValve = 0.0;
+    state_.sequentialChargeValveOpen = false;
+    state_.sequentialSwitchCount = 0;
     chargePressureKpa_ = 0.0;
     compressorDuctFlowKgPerSecond_ = 0.0;
     throttleFlowKgLastStep_ = 0.0;

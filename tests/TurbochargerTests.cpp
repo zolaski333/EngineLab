@@ -117,6 +117,11 @@ struct HeldRun final {
     double lambdaMax { 0.0 };
     std::array<double, maximumTurbochargers> shaftRpm {};
     std::array<double, maximumTurbochargers> flowShare {};
+    /** A sequential pair at the run's end: its stage, its switches over the
+     *  measured window, and whether its charge-control valve is open. */
+    std::uint32_t sequentialStage { 0 };
+    std::uint32_t sequentialSwitches { 0 };
+    bool sequentialChargeValveOpen { false };
 };
 
 /** The ECU's boost table set flat at `gaugeKpa`. */
@@ -156,6 +161,7 @@ void publishOverboostMargin(SimpleEcuModel& ecu, double marginKpa) {
     const auto weight = 1.0 / static_cast<double>(frames - firstMeasured);
     HeldRun run;
     auto rpm = 0.0;
+    auto switchesAtWindow = 0U;
     for (auto frame = 0; frame < frames; ++frame) {
         const auto t = frame * frameSeconds;
         EngineControls controls;
@@ -169,6 +175,10 @@ void publishOverboostMargin(SimpleEcuModel& ecu, double marginKpa) {
         for (std::size_t index = 0; index < state.turbochargerCount; ++index)
             run.shaftRpmMax = std::max(run.shaftRpmMax, state.turbochargers[index].shaftSpeedRpm);
         run.overboostCut = run.overboostCut || hasActiveLimit(state.activeLimits, ActiveLimit::overboostCut);
+        run.sequentialStage = state.sequentialStage;
+        run.sequentialChargeValveOpen = state.sequentialChargeValveOpen;
+        if (frame == firstMeasured) switchesAtWindow = state.sequentialSwitchCount;
+        run.sequentialSwitches = state.sequentialSwitchCount - switchesAtWindow;
         if (frame < firstMeasured) continue;
         run.boostCreep = run.boostCreep || hasActiveLimit(state.activeLimits, ActiveLimit::boostCreep);
         run.boostRatio += state.boostPressureRatio * weight;
@@ -371,6 +381,9 @@ void unitSizesScaleAUnit() {
     auto tiny = sized;
     tiny.forcedInduction.unitSizes[0] = 0.05;
     require(validateEngineConfig(tiny).has_value(), "a size under 0.1 is refused");
+    auto wideShare = sized;
+    wideShare.forcedInduction.sequentialPreSpoolAreaShare = 1.5;
+    require(validateEngineConfig(wideShare).has_value(), "a pre-spool share over 1 is refused");
 
     sized.forcedInduction.turbineNozzleAndRotor = true;
     const JsonEngineSerializer json;
@@ -379,7 +392,8 @@ void unitSizesScaleAUnit() {
              static_cast<const IEngineSerializer*>(&yaml) }) {
         const auto plain = serializer->encode(single);
         require(plain.find("unit_sizes") == std::string::npos
-                && plain.find("turbine_nozzle_and_rotor") == std::string::npos,
+                && plain.find("turbine_nozzle_and_rotor") == std::string::npos
+                && plain.find("sequential_switch_rpm") == std::string::npos,
             "an engine without them writes neither key");
         const auto back = serializer->decode(serializer->encode(sized));
         require(back.config.has_value() && back.config->forcedInduction.turbineNozzleAndRotor
@@ -387,6 +401,21 @@ void unitSizesScaleAUnit() {
                 && back.config->forcedInduction.unitSizes[1] == 0.5,
             "the engine file keeps the sizes and the radial turbine flow");
         require(back.unknownKeys.empty(), "and reads both keys (none left unread)");
+        auto paired = sized;
+        paired.forcedInduction.sequential = true;
+        paired.forcedInduction.sequentialSwitchRpm = 3'750.0;
+        paired.forcedInduction.sequentialPreSpoolRpm = 3'250.0;
+        paired.forcedInduction.sequentialPreSpoolAreaShare = 0.2;
+        paired.forcedInduction.sequentialValveSeconds = 0.15;
+        require(!validateEngineConfig(paired), "a sequential pair is valid");
+        const auto pairedBack = serializer->decode(serializer->encode(paired));
+        require(pairedBack.config.has_value() && pairedBack.config->forcedInduction.sequential
+                && pairedBack.config->forcedInduction.sequentialSwitchRpm == 3'750.0
+                && pairedBack.config->forcedInduction.sequentialPreSpoolRpm == 3'250.0
+                && pairedBack.config->forcedInduction.sequentialPreSpoolAreaShare == 0.2
+                && pairedBack.config->forcedInduction.sequentialValveSeconds == 0.15
+                && pairedBack.unknownKeys.empty(),
+            "the engine file keeps a sequential pair's keys and reads them all");
         const auto plainBack = serializer->decode(plain);
         require(plainBack.config.has_value() && !plainBack.config->forcedInduction.turbineNozzleAndRotor
                 && turbochargerUnitsIdentical(plainBack.config->forcedInduction),
@@ -415,6 +444,62 @@ void unequalUnitsMatchTheirBanks() {
     require(run.boostRatio > 1.2, "the fixture makes boost (else this proves nothing)");
     require(small > large, "the unit sized to the small bank runs ahead of the other against its design speed");
     require(run.flowShare[0] > 0.3, "and its compressor passes more than the 22 % an identical unit does");
+}
+
+/** A sequential pair (two half-size units of the I4 of
+ *  `twoIdenticalAreOneDouble`, switched at half the redline). Below the
+ *  switch the primary takes all the gas and passes all the air: its turbine
+ *  has half the pair's area, so the same flow holds a higher inlet pressure
+ *  and the shaft more work per kilogram (Watson and Janota 1982, 10.4, fig.
+ *  10.23), and its boost rises sooner than the parallel pair's (this I4
+ *  holds its target from low speed either way, so the gain is the spool;
+ *  the designed I6 of the journal, 2026-12-13, shows it held). Above it both
+ *  run, as the parallel pair, the charge valve open. Held at the switch speed
+ *  itself the hysteresis holds one stage: no hunting. */
+void sequentialPairSwitchesIn() {
+    auto single = withPaths(withTurbocharger(makeDefaultInlineFour()), { { 1, 4 }, { 2, 3 } });
+    single.forcedInduction.compressorDesignMassFlowKgPerSecond = compressorDesignMassFlowKgPerSecond(single);
+    const auto parallel = asTwinUnits(single, 2);
+    auto sequential = parallel;
+    require(!sequential.forcedInduction.sequential, "a pair is parallel by default");
+    sequential.forcedInduction.sequential = true;
+    sequential.forcedInduction.sequentialSwitchRpm = std::round(0.5 * sequential.redlineRpm);
+    require(!validateEngineConfig(sequential), "valid sequential fixture");
+    const auto lowRpm = 0.3 * sequential.redlineRpm;
+    const auto highRpm = 0.75 * sequential.redlineRpm;
+    const auto parallelLow = heldFullLoad(parallel, 9.0, -1.0, lowRpm);
+    const auto sequentialLow = heldFullLoad(sequential, 9.0, -1.0, lowRpm);
+    const auto parallelHigh = heldFullLoad(parallel, 9.0, -1.0, highRpm);
+    const auto sequentialHigh = heldFullLoad(sequential, 9.0, -1.0, highRpm);
+    const auto atSwitch = heldFullLoad(sequential, 12.0, -1.0, sequential.forcedInduction.sequentialSwitchRpm);
+    const auto parallelSpool = secondsToBoost(parallel, lowRpm, 0.9);
+    const auto sequentialSpool = secondsToBoost(sequential, lowRpm, 0.9);
+    std::cout << "  I4 pair at " << lowRpm << " rpm: parallel boost " << parallelLow.boostRatio << ", "
+              << parallelLow.torqueNm << " N.m; sequential " << sequentialLow.boostRatio << ", "
+              << sequentialLow.torqueNm << " N.m, stage " << sequentialLow.sequentialStage << ", shafts "
+              << sequentialLow.shaftRpm[0] << " / " << sequentialLow.shaftRpm[1] << " rpm\n"
+              << "  at " << highRpm << " rpm: parallel " << parallelHigh.boostRatio << ", "
+              << parallelHigh.torqueNm << " N.m; sequential " << sequentialHigh.boostRatio << ", "
+              << sequentialHigh.torqueNm << " N.m, stage " << sequentialHigh.sequentialStage << ", flow shares "
+              << sequentialHigh.flowShare[0] << " / " << sequentialHigh.flowShare[1] << "\n"
+              << "  spool to 90 % at " << lowRpm << " rpm: parallel " << parallelSpool << " s, sequential "
+              << sequentialSpool << " s\n"
+              << "  held at the switch speed: stage " << atSwitch.sequentialStage << ", switches in the last 3 s "
+              << atSwitch.sequentialSwitches << ", boost sd " << atSwitch.boostStdDev << '\n';
+    require(parallelLow.boostRatio > 1.05, "the fixture makes boost at the low speed (else this proves nothing)");
+    require(sequentialLow.sequentialStage == 0U && sequentialLow.flowShare[1] == 0.0
+            && !sequentialLow.sequentialChargeValveOpen,
+        "below the switch the secondary stays shut off: no air through it");
+    require(sequentialLow.shaftRpm[1] < 0.2 * sequentialLow.shaftRpm[0], "and its shaft barely turns");
+    require(sequentialSpool < 0.8 * parallelSpool, "the primary alone spools sooner than the parallel pair");
+    require(sequentialLow.boostRatio > parallelLow.boostRatio - 0.01,
+        "and holds the same boost once spooled (its gate holding the target)");
+    require(sequentialHigh.sequentialStage == 2U && sequentialHigh.sequentialChargeValveOpen
+            && sequentialHigh.flowShare[1] > 0.4,
+        "above the switch both run and share the air");
+    require(std::abs(sequentialHigh.torqueNm - parallelHigh.torqueNm) < 0.03 * parallelHigh.torqueNm,
+        "and the pair makes the parallel pair's torque");
+    require(atSwitch.sequentialSwitches == 0U, "held at the switch speed the stage does not hunt");
 }
 
 /** The ECU's boost table is the boost: by default the configuration's
@@ -643,6 +728,8 @@ int main() {
     std::cout << "unit sizes: ok\n";
     unequalUnitsMatchTheirBanks();
     std::cout << "unequal units on unequal banks: ok\n";
+    sequentialPairSwitchesIn();
+    std::cout << "sequential pair: ok\n";
     boostTableIsTheTarget();
     std::cout << "ECU boost table: ok\n";
     highBoostHoldsSteady();

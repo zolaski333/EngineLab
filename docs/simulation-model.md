@@ -983,6 +983,44 @@ by one cylinder takes each blowdown whole, so its wastegate is sized at 3.0
 times the turbine area instead of 1.5 (a designed 0.5 L single held its gate
 fully open and read 2.2 for 1.56 at 1.5 times).
 
+### Sequential turbochargers
+
+A fixed turbine's effective area is nearly constant, so the energy it
+recovers, and the boost, rise with engine speed: a small turbine helps low
+speed and chokes high speed, a large one the reverse (Watson and Janota 1982,
+10.4, fig. 10.23 and table 10.1; "ideally a variable geometry turbine is
+required", p. 362; 13.8.4). A sequential pair switches that area in two
+steps. `forced_induction.sequential` (off by default, read only with
+`turbocharger_count: 2`) runs unit 1 alone at low speed. The ECU opens unit
+2's exhaust cut-off valve once the engine is at or above
+`sequential_switch_rpm` with the boost at `sequential_switch_boost_share` of
+the target's gauge boost, and shuts it below the switch speed less
+`sequential_hysteresis_rpm` or under `sequential_return_boost_share` of it,
+never within 0.5 s of the last switch (`sequentialMinimumDwellSeconds`, a
+modelling choice: the dip as the second turbine takes its gas could otherwise
+close it again). The second compressor's charge-control valve opens once its
+wheel, still shut off, holds the charge's pressure at no flow, so the charge
+never blows back through it (one compressor surging the other: Watson and
+Janota 9.4, p. 336), and shuts with the stage. Below it that wheel passes no
+air and takes no compressor work (only its bearing loss): a real one
+recirculates, which is not modelled. `sequential_pre_spool_rpm` (0, none, by
+default) opens a bypass that passes `sequential_pre_spool_area_share` of the
+second turbine's area from that speed while the cut-off valve is still shut,
+so its shaft turns before the switch. Every valve strokes linearly in
+`sequential_valve_s`.
+
+Both turbines hang on one manifold: every turbine face of the exhaust network
+opens to the primary's area and the secondary's open area, each with its own
+share of the wastegate (the secondary's behind its valve, so the primary
+alone keeps one unit's gate authority: a gate sized for both ran the boost
+loop into a 0.07-0.78 limit cycle, torque 280-430 N.m, on a designed I6),
+and its work shares out as the two open turbine areas. With both valves open the pair is the
+parallel pair exactly. The designer's "2, sequential" choice switches at half
+the redline with no pre-spool, a first guess and not a maker's figure; the
+2JZ-GTE and 13B-REW switch points are not in any source at hand, so none is
+quoted. The 3-D view and the sound draw and voice the pair as the parallel
+one.
+
 ## Exhaust
 
 Each `ExhaustPathConfig` can hold a custom DAG. The physical compiler keeps

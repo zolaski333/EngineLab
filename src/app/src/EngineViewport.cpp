@@ -2813,6 +2813,15 @@ void EngineViewport::updateInspector() {
                 edit->value("Turbo " + juce::String(static_cast<int>(shownUnit + 1U)) + " size", shownSize,
                             utf8(" \xc3\x97"), 2, 0.1, 0.05, 0.1, 10.0);
             }
+            // A pair may run sequentially: turbo 1 alone, then both (off by
+            // default; `ForcedInductionConfig::sequential`).
+            const auto showsSequential = forced.turbochargerCount == 2U;
+            if (showsSequential) {
+                edit->value("Sequential: 1 on", forced.sequential ? 1.0 : 0.0, "", 0, 1.0, 1.0, 0.0, 1.0);
+                edit->value("Turbo 2 opens at", forced.sequentialSwitchRpm, " rpm", 0, 100.0, 50.0, 0.0, 30'000.0);
+                edit->value("Turbo 2 pre-spool from (0 none)", forced.sequentialPreSpoolRpm, " rpm", 0, 100.0, 50.0,
+                            0.0, 30'000.0);
+            }
             edit->note = utf8("The wastegate pressure ratio limits the boost; the rated ratio keeps its distance to "
                               "it (the ECU's boost table moves with it). The intercooler removes that share of the "
                               "compressor's heat. A blow-off valve of 0 mm² is none; with surge on, a "
@@ -2829,8 +2838,12 @@ void EngineViewport::updateInspector() {
                               "choked (off by default). With several turbochargers, a turbo's size scales that "
                               "unit from the values above (each one's at size 1): its air, turbine and gate areas "
                               "as the size, its wheels as the root, so a smaller one spins faster and spools "
-                              "sooner. Its sound and its drawing stay the shared unit's.");
-            partEditor_ = [choosesUnit, pathIndex, shownInertia, shownDesignKrpm, shownUnit, shownSize](
+                              "sooner. Its sound and its drawing stay the shared unit's. Sequential (two "
+                              "turbochargers, off by default): turbo 1 runs alone at low speed; the ECU opens "
+                              "turbo 2's exhaust valve at its speed on boost, and its charge valve once its "
+                              "compressor holds the charge's pressure. Pre-spool lets a little gas through turbo 2 "
+                              "from its speed, before its valve opens, so the switch dips less.");
+            partEditor_ = [choosesUnit, pathIndex, shownInertia, shownDesignKrpm, shownUnit, shownSize, showsSequential](
                               EngineConfig& edited, const std::vector<double>& values) {
                 const auto wastegate = values[0];
                 const auto turbineAreaMm2 = values[1];
@@ -2864,6 +2877,12 @@ void EngineViewport::updateInspector() {
                     // Shown rounded: written only when moved.
                     if (std::abs(values[10] - shownSize) >= 0.005)
                         turbo.unitSizes[shownUnit] = std::clamp(values[10], 0.1, 10.0);
+                }
+                if (const auto first = std::size_t { choosesUnit ? 11U : 9U };
+                    showsSequential && values.size() > first + 2U && count == turbo.turbochargerCount) {
+                    turbo.sequential = values[first] >= 0.5;
+                    turbo.sequentialSwitchRpm = std::max(0.0, values[first + 1U]);
+                    turbo.sequentialPreSpoolRpm = std::max(0.0, values[first + 2U]);
                 }
                 if (count != turbo.turbochargerCount) edited = withTurbochargerCount(std::move(edited), count);
                 return std::string();

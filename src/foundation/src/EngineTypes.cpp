@@ -1128,6 +1128,16 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("forcedInduction.unitSizes[1]", config.forcedInduction.unitSizes[1], 0.1, 10.0)
         || outOfRange("forcedInduction.unitSizes[2]", config.forcedInduction.unitSizes[2], 0.1, 10.0)
         || outOfRange("forcedInduction.unitSizes[3]", config.forcedInduction.unitSizes[3], 0.1, 10.0)
+        || outOfRange("forcedInduction.sequentialSwitchRpm", config.forcedInduction.sequentialSwitchRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialSwitchBoostShare",
+            config.forcedInduction.sequentialSwitchBoostShare, 0.0, 2.0)
+        || outOfRange("forcedInduction.sequentialHysteresisRpm", config.forcedInduction.sequentialHysteresisRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialReturnBoostShare",
+            config.forcedInduction.sequentialReturnBoostShare, 0.0, 2.0)
+        || outOfRange("forcedInduction.sequentialPreSpoolRpm", config.forcedInduction.sequentialPreSpoolRpm, 0.0, 100'000.0)
+        || outOfRange("forcedInduction.sequentialPreSpoolAreaShare",
+            config.forcedInduction.sequentialPreSpoolAreaShare, 0.0, 1.0)
+        || outOfRange("forcedInduction.sequentialValveSeconds", config.forcedInduction.sequentialValveSeconds, 0.0, 10.0)
         || outOfRange("thermal.regulatedCoolantTemperatureC", config.thermal.regulatedCoolantTemperatureC, 40.0, 130.0)
         || outOfRange("thermal.regulatedOilTemperatureC", config.thermal.regulatedOilTemperatureC, 40.0, 150.0)
         || !(config.thermal.coolantMassKjPerC == 0.0 || inRange(config.thermal.coolantMassKjPerC, 0.05, 500'000.0))

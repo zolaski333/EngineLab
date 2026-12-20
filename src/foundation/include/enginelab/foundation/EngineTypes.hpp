@@ -1189,8 +1189,48 @@ struct ForcedInductionConfig final {
      * as `withTurbochargerCount` sizes a unit. All 1 (the default):
      * identical units. 0.1 to 10; units past `turbochargerCount` unused. */
     std::array<double, maximumTurbochargers> unitSizes { 1.0, 1.0, 1.0, 1.0 };
+    /** Sequential twin turbochargers (two units only): unit 1 (the primary)
+     *  runs alone at low speed; the ECU then opens unit 2's exhaust cut-off
+     *  valve, and its charge-control valve once its compressor holds the
+     *  charge's pressure, so both run at high speed. Every exhaust path feeds
+     *  both turbines (one manifold, the cut-off valve at the secondary's
+     *  inlet). A fixed turbine's effective area is what makes boost rise with
+     *  speed (Watson and Janota 1982, 10.4, fig. 10.23): switching a second
+     *  turbine in is that area in two steps. Off (the default): parallel
+     *  units, always both. */
+    bool sequential { false };
+    /** The engine speed and the boost, as a share of the target's gauge
+     *  boost, at and above which the ECU opens the secondary. */
+    double sequentialSwitchRpm { 4'000.0 };
+    double sequentialSwitchBoostShare { 0.8 };
+    /** It closes again below the switch speed less this, or below this share
+     *  of the target's gauge boost (and never within
+     *  `sequentialMinimumDwellSeconds` of the last switch). */
+    double sequentialHysteresisRpm { 300.0 };
+    double sequentialReturnBoostShare { 0.4 };
+    /** Pre-spool: from this speed (with the switch's boost) a bypass valve
+     *  passes `sequentialPreSpoolAreaShare` of the secondary turbine's area
+     *  while its cut-off valve is still shut, so its shaft is turning when
+     *  the valve opens. 0: none. */
+    double sequentialPreSpoolRpm { 0.0 };
+    double sequentialPreSpoolAreaShare { 0.15 };
+    /** The valves' actuators: seconds from shut to open (linear in area). */
+    double sequentialValveSeconds { 0.1 };
 };
 static_assert(maximumTurbochargers == 4, "unitSizes' initialiser and its validation list four units");
+
+/** The shortest time between two switches of a sequential pair's stage:
+ *  the boost dips as the secondary takes its share of the gas, and without a
+ *  dwell that dip alone could close it again. A modelling choice (no source
+ *  in hand gives the makers' logic). */
+inline constexpr double sequentialMinimumDwellSeconds = 0.5;
+
+/** True for a sequential pair: a turbocharged engine with exactly two units
+ *  and `sequential` set. */
+[[nodiscard]] inline bool sequentialTurbochargers(const ForcedInductionConfig& turbo) noexcept {
+    return turbo.enabled && turbo.type == ForcedInductionType::turbocharger && turbo.sequential
+        && turbo.turbochargerCount == 2U;
+}
 
 /** One turbocharger of `turbo` (`unitSizes[unit]`): the shared unit itself
  *  when its size is 1, else that unit scaled. Its compressor design flow is
@@ -2356,6 +2396,15 @@ struct EngineState final {
     };
     std::uint32_t turbochargerCount { 0 };
     std::array<Turbocharger, maximumTurbochargers> turbochargers {};
+    /** A sequential pair (ForcedInductionConfig::sequential): the stage the
+     *  ECU commands (0 the primary alone, 1 pre-spooling the secondary, 2
+     *  both), the secondary's exhaust cut-off and pre-spool valves' strokes
+     *  (0 shut, 1 open), its charge-control valve, and the switches made. */
+    std::uint32_t sequentialStage { 0 };
+    double sequentialExhaustValve { 0.0 };
+    double sequentialPreSpoolValve { 0.0 };
+    bool sequentialChargeValveOpen { false };
+    std::uint32_t sequentialSwitchCount { 0 };
     /** Last resolved ECU command. These are diagnostic telemetry, not a
      * second control path: EngineSimulator publishes the exact command that
      * already drove injection and combustion in the current sub-step. */

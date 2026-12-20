@@ -1131,6 +1131,8 @@ private:
     double parallelCompressorSolveAgeSeconds_ { 0.0 };
     /** The boost controller's integral term, as a wastegate opening. */
     double wastegateIntegral_ { 0.0 };
+    /** A sequential pair: the time since its stage last switched. */
+    double sequentialDwellSeconds_ { 0.0 };
     /** The pressure ratio the wastegate controller held last (telemetry for
      *  ActiveLimit::boostCreep). */
     double wastegateTargetRatio_ { 0.0 };
