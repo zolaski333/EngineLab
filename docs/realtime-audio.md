@@ -302,6 +302,19 @@ and the total flow is conserved when it splits between turbine and wastegate.
 The broadband filter now keeps the RMS pressure derived from its configured
 power. See also §21–24 of the architecture document.
 
+Every jet of a turbocharger (inducer, turbine, wastegate, blow-off valve)
+forms, by default, in one gas: the intake runners' mean density and speed of
+sound (about 1.6-2.7 kg/m3 and 360-385 m/s at boost on the catalogue).
+`RealtimeEngineAudio::setTurboJetOwnMediaEnabled(true)` (off by default; a
+sound change that waits on the owner's A/B, journal 2026-12-06) gives each its
+own (`ForcedInductionAcoustics::jetMediaFor`): ambient air at the inducer, the
+compressed charge at the blow-off valve, the turbine outlet's pressure at the
+turbine inlet temperature less the turbine's work (0.32-0.57 kg/m3, 490-690
+m/s) at the turbine, and the same pressure unexpanded at the wastegate. The
+tones keep the mean. `AudioRenderHarness --turbo-jet-media` and
+`AbClipRenderer --turbo-jet-media` measure and render it;
+`RealtimeBudgetHarness --with-audio --turbo-jet-media` measures its cost.
+
 For the estimated structural modes, the longitudinal participation follows the
 explicit cylinder order within each bank. The previous modulo on the global
 index distorted V and flat engines; the reference I4 stays bit-identical.

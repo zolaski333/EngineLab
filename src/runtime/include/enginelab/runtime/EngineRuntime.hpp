@@ -157,6 +157,11 @@ struct RealtimeAudioState final {
     std::atomic<float> compressorPowerWatts { 0.0F };
     std::atomic<float> turbinePowerWatts { 0.0F };
     std::atomic<float> blowOffMassFlowKgPerSecond { 0.0F };
+    /** EngineState::turbineInletTemperatureC and turbineOutletPressureKpa:
+     *  the turbine's and the wastegate's jets in their own gas
+     *  (ForcedInductionAcoustics::jetMediaFor). */
+    std::atomic<float> turbineInletTemperatureC { 22.0F };
+    std::atomic<float> turbineOutletPressureKpa { 101.325F };
     std::atomic<int> forcedInductionKind { 0 };  // 0 none, 1 turbocharger, 2 supercharger
     std::atomic<float> meanBoreMm { 84.0F };
     std::atomic<float> peakPistonAccelerationG { 0.0F };

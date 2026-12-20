@@ -284,6 +284,12 @@ void publishAudioFrame(RealtimeAudioState& state, const EngineState& engineState
         0.0, engineState.turbinePowerKw * 1'000.0)), std::memory_order_relaxed);
     state.blowOffMassFlowKgPerSecond.store(static_cast<float>(std::max(
         0.0, engineState.blowOffMassFlowKgPerSecond)), std::memory_order_relaxed);
+    state.turbineInletTemperatureC.store(std::isfinite(engineState.turbineInletTemperatureC)
+        ? static_cast<float>(std::clamp(engineState.turbineInletTemperatureC, -50.0, 1'800.0)) : 22.0F,
+        std::memory_order_relaxed);
+    state.turbineOutletPressureKpa.store(std::isfinite(engineState.turbineOutletPressureKpa)
+        ? static_cast<float>(std::clamp(engineState.turbineOutletPressureKpa, 1.0, 1'000.0)) : 101.325F,
+        std::memory_order_relaxed);
     // Aggregate the dominant absolute intake-runner resonance while preserving
     // its sign/phase for the induction audio layer.
     double dominantAmplitude = 0.0;

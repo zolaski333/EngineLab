@@ -209,13 +209,20 @@ std::uint32_t equivalentFourStrokeCylinders(
 
 std::vector<double> loopPackPoints(
     const EngineConfig& engine, double stepRpm, double lowestRpm,
-    double highestRpm) {
+    double highestRpm, const calibration::CalibrationSnapshot* calibration) {
     std::vector<double> points;
     if (!(stepRpm > 0.0) || !std::isfinite(stepRpm)) return points;
-    const auto idle = std::max(300.0, engine.idleRpm);
-    const auto ceiling = 0.95 * std::min(
-        engine.redlineRpm > 0.0 ? engine.redlineRpm : engine.ignition.revLimitRpm,
-        engine.ignition.revLimitRpm > 0.0 ? engine.ignition.revLimitRpm : engine.redlineRpm);
+    // The ECU's idle target and limiter, as the running engine holds them
+    // (owner's note N03). Untuned, the top stays under the lower of the
+    // redline and the limiter; a tuned limiter is the one the user asked
+    // for, above or below the redline, as the dyno bench's ceiling reads it.
+    const auto speeds = offlineExportSpeeds(engine, calibration);
+    const auto idle = std::max(300.0, speeds.idleRpm);
+    const auto ceiling = speeds.revLimitTuned
+        ? 0.95 * speeds.revLimitRpm
+        : 0.95 * std::min(
+            engine.redlineRpm > 0.0 ? engine.redlineRpm : engine.ignition.revLimitRpm,
+            engine.ignition.revLimitRpm > 0.0 ? engine.ignition.revLimitRpm : engine.redlineRpm);
     const auto first = lowestRpm > 0.0 && std::isfinite(lowestRpm)
         ? std::max(100.0, lowestRpm) : idle;
     const auto last = highestRpm > 0.0 && std::isfinite(highestRpm)
@@ -260,9 +267,11 @@ LoopPackResult exportLoopPack(
             return fail("Invalid engine configuration: " + *configError);
 
         const auto points = loopPackPoints(
-            config, request.stepRpm, request.lowestRpm, request.highestRpm);
+            config, request.stepRpm, request.lowestRpm, request.highestRpm,
+            request.calibration.get());
         if (points.empty()) return fail("No rpm point to hold.");
-        const auto idle = std::max(300.0, config.idleRpm);
+        const auto speeds = offlineExportSpeeds(config, request.calibration.get());
+        const auto idle = std::max(300.0, speeds.idleRpm);
         std::vector<HoldTask> tasks;
         for (const auto rpm : points) {
             if (request.offLoad)
@@ -709,9 +718,9 @@ LoopPackResult exportLoopPack(
             { "equivalent_four_stroke_cylinders", result.equivalentFourStrokeCylinders },
             { "firing_frequency_rule",
               "firing_frequency_hz = rpm / 120 * equivalent_four_stroke_cylinders" },
-            { "idle_rpm", config.idleRpm },
+            { "idle_rpm", speeds.idleRpm },
             { "redline_rpm", config.redlineRpm },
-            { "rev_limit_rpm", config.ignition.revLimitRpm },
+            { "rev_limit_rpm", speeds.revLimitRpm },
             { "step_rpm", request.stepRpm },
             { "pack_gain_db", result.packGainDb },
             { "pack_peak_dbfs", decibels(result.packPeak) },
