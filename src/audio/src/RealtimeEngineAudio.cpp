@@ -574,6 +574,11 @@ void RealtimeEngineAudio::prepareSynthesis(double sampleRate, int maximumBlockSi
     // legitimate downstream propagation; inventing one here would make the
     // exhaust sound larger without improving the simulated source.
     convolutionBank_.prepare(sampleRate_, maximumBlockSize_, 2);
+    try {
+        listeningRoom_.prepare(sampleRate_, maximumBlockSize_);
+    } catch (const std::exception&) {
+        // Unprepared, the listening room leaves the sound as it is.
+    }
     // 2x oversampling for the master soft-clip so its harmonics do not alias
     // back down at high RPM (where fundamentals are already high).
     oversampler_ = std::make_unique<juce::dsp::Oversampling<float>>(
@@ -728,6 +733,7 @@ void RealtimeEngineAudio::release() noexcept {
     legacyPathSamples_.store(0, std::memory_order_relaxed);
     invalidBoundarySamples_.store(0, std::memory_order_relaxed);
     convolutionBank_.reset();
+    listeningRoom_.reset();
     if (oversampler_) oversampler_->reset();
 }
 
@@ -2890,6 +2896,13 @@ void RealtimeEngineAudio::renderSynthesis(
         minObservedLevelGain_.store(levelGainBlockMin, std::memory_order_relaxed);
     if (preLimiterBlockPeak > maxPreLimiterMagnitude_.load(std::memory_order_relaxed))
         maxPreLimiterMagnitude_.store(preLimiterBlockPeak, std::memory_order_relaxed);
+    // The listening room: the user's room impulse response, after the
+    // radiation and the pass-by propagation, before the output safety stages.
+    // Off (the default) it returns without touching a sample.
+    if (output.getNumChannels() > 0)
+        listeningRoom_.process(output.getWritePointer(0, startSample),
+            output.getNumChannels() > 1 ? output.getWritePointer(1, startSample) : nullptr,
+            sampleCount);
     // Pass 2: capture-mode post-shelf saturation and the transparent limiter
     // share one 2x domain. Product voicings all use this placement; keeping the
     // non-linearity above Nyquist prevents the former harsh folded top end.
