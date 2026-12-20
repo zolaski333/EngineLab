@@ -1,5 +1,5 @@
-add_library(EngineLabDiagnostics STATIC src/EngineDiagnostics.cpp)
+add_library(EngineLabDiagnostics STATIC src/EngineDiagnostics.cpp src/SoundExplanation.cpp)
 add_library(EngineLab::Diagnostics ALIAS EngineLabDiagnostics)
 target_include_directories(EngineLabDiagnostics PUBLIC include)
-target_link_libraries(EngineLabDiagnostics PUBLIC EngineLab::Foundation)
+target_link_libraries(EngineLabDiagnostics PUBLIC EngineLab::Foundation PRIVATE EngineLab::Exhaust)
 enginelab_set_warnings(EngineLabDiagnostics)
