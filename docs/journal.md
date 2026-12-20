@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The gas-dynamics test's 0xC0000005 after "passed": not reproduced on main
+
+- `EngineLabGasDynamicsTests` run 30 times on main (2347d73), alone under the lock: 30 exits 0. The gas-dynamics library starts no thread, so nothing outlives `main`.
+- The one crash (S14's branch) came while that session killed a lingering `vctip.exe` during a `Start-Process -Wait`; five reruns there exited 0. Left as an environment event; reopen on a second sighting.
+
+## 2026-12-20 — AudioAbHarness's 0xC0000409: gone since UA-08; its RT60 reads silence
+
+- On main the harness runs the whole catalogue, 18 engines, exit 0. The abort was audit UA-08's full thermoacoustic queue (no consumer), fixed 2026-11-16; the entries of 2026-11-02 and 2026-11-05 predate it.
+- Found, not fixed: `audio-ab-rt60.csv` reads 0.000 s, peak 0.0000 on every engine. Its decay probe feeds a pulse through `exhaustRunnerPressureKpa`, which the renderer's thermoacoustic path no longer voices; the column has measured nothing since (journal 2026-11-16's "UNMEASURABLE" on the K20A).
+
 ## 2026-12-20 — AbClipRenderer's redline x 1.03: intended
 
 - The target is the designer's limiter (3 % over the redline) and the export's showcase target; AbClipRenderer and `makeDefaultOfflineAudioScenario` share it. It sits above every catalogue engine's soft limiter start (cut - 220 rpm), so the brake lets go there: by 5-20 rpm only on the CP2 family and RD350.
