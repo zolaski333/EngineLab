@@ -1701,6 +1701,15 @@ struct EngineConfig final {
     double coolingEfficiency { 1.0 };
     double plenumVolumeLitres { 3.0 };
     double throttleDiameterMm { 60.0 };
+    /** How fast the throttle plate follows a closing command: the time
+     *  constant of a first-order lag, seconds; zero shuts it at once.
+     *  Unset (the default), the plate follows the command both ways with
+     *  the 0.1 s lag of the first commit, which no source sets: a 0.1 s lag
+     *  takes 0.39 s to fall under 2 %, where the overrun fuel cut waits.
+     *  Opening is never changed. Saved as `intake.throttle_closing_time_constant_s`
+     *  only when set; engine-wide, so it lives here and not in `intake`,
+     *  which one explicit intake path overwrites. */
+    std::optional<double> throttleClosingTimeConstantS;
     double bankAngleDegrees { 0.0 };
     /** Structural limit of the peak firing pressure, bar absolute: above it
      * the head gasket, ring lands and bearings are overloaded and the engine

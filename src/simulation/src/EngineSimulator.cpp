@@ -1635,6 +1635,7 @@ bool EngineSimulator::replaceIntake(LiveIntake& intake, EngineConfig& config) no
     std::swap(config_.intakePaths, config.intakePaths);
     std::swap(config_.plenumVolumeLitres, config.plenumVolumeLitres);
     std::swap(config_.throttleDiameterMm, config.throttleDiameterMm);
+    std::swap(config_.throttleClosingTimeConstantS, config.throttleClosingTimeConstantS);
     for (std::size_t index = 0; index < count; ++index) {
         std::swap(config_.cylinders[index].intakeRunnerLengthMm, config.cylinders[index].intakeRunnerLengthMm);
         std::swap(config_.cylinders[index].intakeRunnerDiameterMm, config.cylinders[index].intakeRunnerDiameterMm);
@@ -2672,7 +2673,17 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             ecuCommand.alternatingSparkCutActive;
         state_.ecuDecelerationFuelCutActive =
             ecuCommand.decelerationFuelCutActive;
-        state_.throttle = smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 10.0);
+        // The plate follows the ECU's command through a 0.1 s first-order lag
+        // (since the first commit, unsourced). An engine may set its own
+        // closing lag, or zero to shut at once; opening keeps the 0.1 s.
+        if (config_.throttleClosingTimeConstantS && ecuCommand.effectiveThrottle < state_.throttle) {
+            const auto closing = *config_.throttleClosingTimeConstantS;
+            state_.throttle = closing > 0.0
+                ? smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 1.0 / closing)
+                : ecuCommand.effectiveThrottle;
+        } else {
+            state_.throttle = smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 10.0);
+        }
         if (compressionIgnitionEngine) {
             // A conventional diesel has no load-controlling throttle plate:
             // pedal and idle governor command fuel while the intake remains

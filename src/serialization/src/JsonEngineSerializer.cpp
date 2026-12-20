@@ -883,6 +883,8 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         }
     }
     // Written only when set, so an engine without it saves as it always did.
+    if (config.throttleClosingTimeConstantS)
+        document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
     if (config.solver.exhaustOutletRefinementMm > 0.0)
         document["engine"]["solver"]["exhaust_outlet_refinement_mm"] = config.solver.exhaustOutletRefinementMm;
     // Only a measured limit: an uncalibrated file is unchanged.
@@ -1266,6 +1268,8 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.intake.idleBypassAreaMm2 = intake.value("idle_bypass_area_mm2", config.intake.idleBypassAreaMm2);
             config.intake.closedThrottleLeakageAreaMm2 = intake.value("closed_throttle_leak_mm2", config.intake.closedThrottleLeakageAreaMm2);
             config.intake.throttleGamma = intake.value("throttle_gamma", config.intake.throttleGamma);
+            if (intake.contains("throttle_closing_time_constant_s"))
+                config.throttleClosingTimeConstantS = intake.at("throttle_closing_time_constant_s").get<double>();
         }
         if (engine.contains("crankshafts")) {
             for (const auto& item : engine.at("crankshafts")) {

@@ -718,6 +718,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     change->config.intakePaths = edited.intakePaths;
     change->config.plenumVolumeLitres = edited.plenumVolumeLitres;
     change->config.throttleDiameterMm = edited.throttleDiameterMm;
+    change->config.throttleClosingTimeConstantS = edited.throttleClosingTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         auto& cylinder = change->config.cylinders[index];
         cylinder.intakeRunnerLengthMm = edited.cylinders[index].intakeRunnerLengthMm;
@@ -737,6 +738,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     config_.intakePaths = change->config.intakePaths;
     config_.plenumVolumeLitres = change->config.plenumVolumeLitres;
     config_.throttleDiameterMm = change->config.throttleDiameterMm;
+    config_.throttleClosingTimeConstantS = change->config.throttleClosingTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         const auto& source = change->config.cylinders[index];
         config_.cylinders[index].intakeRunnerLengthMm = source.intakeRunnerLengthMm;
