@@ -46,6 +46,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Tests (each fails with the old code): `AntiLag` (probe mean within 8 % of the cell's, cell range > 300 C, cylinders < 0.6x), `DataLogger`, `AudioWorkshop`.
 - Seen, not fixed: I5 at the default limit peaks 7,012 rpm from 4,994 on the lift (torque -41.8 for a -17.2 target); the let-go surge test covers the 2JZ only. EJ25 at the default limit ends with its shaft at 92,200 rpm (128,900 before; 118,100 without a limit).
 - VS build green; full ctest -j 4: 131/131 in 1,929 s, alone under the lock. Not checked: the app on screen.
+## 2026-12-12 — A twin-turbo V with an H or an X, after the turbines
+
+- Before (designed 4.4 L twin-turbo V8, `EngineLab.EngineDesign`): the designer and the exhaust editor refused an H or X; an engine file with one put a single turbine face on the H's merge (all 8 cylinders, unit 1 at 0 rpm, boost 1.16 at 0.6 x redline) or, with an X, no face (the turbine lumped at the outlets).
+- Placement: a path's collector face must now carry all its gas (no route to a tailpipe around it); a path whose banks meet only through an H/X gets a face per bank collector (most cylinders first, disjoint, each crossed by every route), its next faces on the next units in cylinder order. The balance pipe is after the turbines (Watson & Janota 8.6, fig. 8.18: a turbine a bank is the ideal pulse system). Pulse sharing ahead of the turbines is not modelled.
+- After: designer H/X, editor H/X (and off again) and both files give each bank its own face and unit; at full load the two shafts read 124,412 / 124,413 rpm, boost 1.96.
+- Catalogue bit-identical to the base build: whole dyno sweep, the four turbos' `--boost-hold-margin 0.05` sweeps, 24 AudioRender WAVs, the report outside its wall-clock lines.
+- Real time (`--free-run`, 5,000 rpm, interleaved, rounds 1-4, K20A control 1.40-1.58): TT V8 dual 0.97-1.22, X 1.01-1.14, H 0.61-0.98; same shortest element (55.7 mm) in all three. The NA V8 shows the H's own cost (dual 1.30-1.39, H 1.09-1.14): it predates this change. Not found why a 250 mm one-cell pipe costs ~16 %.
+- Not measured: the 3-D view still draws one turbo where a path's cylinders all meet (the H's merge); not seen in the app; no sound A/B (no default changed). VS build green; full ctest -j 4: 131/131 in 2,185 s, alone.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

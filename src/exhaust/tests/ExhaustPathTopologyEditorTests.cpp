@@ -546,7 +546,7 @@ void oneClickXPipe() {
 }
 
 /** What has no two pipes to join says so and changes nothing; two paths on
- *  their own turbines are not joined ahead of them; a one-bank exhaust split
+ *  their own turbines are joined after them, each keeping its unit; a one-bank exhaust split
  *  into two tailpipes takes one inside its path. */
 void crossoverRefusalsSayWhy() {
     auto single = makeDefaultInlineFour();
@@ -563,9 +563,25 @@ void crossoverRefusalsSayWhy() {
     turbo.forcedInduction.type = ForcedInductionType::turbocharger;
     turbo.forcedInduction.turbochargerCount = 2U;
     if (const auto error = validateEngineConfig(turbo)) require(false, "the twin-turbo V8 fixture is valid: " + *error);
-    const auto blocked = ExhaustPathTopologyEditor::addCrossover(turbo, 1, ExhaustCrossoverKind::xPipe);
-    require(!blocked && blocked.error.find("turbine") != std::string::npos && turbo.exhaustPaths.size() == 2U,
-        "an X joining two turbocharged paths is refused, saying why: " + blocked.error);
+    // Two turbocharged paths take the X after their turbines (it was
+    // refused): one path, each bank's turbine kept, the joined one as the
+    // next unit; taken off, each path back on its own unit.
+    auto crossed = turbo;
+    const auto joined = ExhaustPathTopologyEditor::addCrossover(crossed, 1, ExhaustCrossoverKind::xPipe);
+    require(joined && crossed.exhaustPaths.size() == 1U && crossed.exhaustPaths.front().turbocharger == 0,
+        "an X joins two turbocharged paths, the first path's unit kept: " + joined.error);
+    const auto apart = ExhaustPathTopologyEditor::removeCrossover(crossed, 1, joined.componentId);
+    require(apart && crossed.exhaustPaths.size() == 2U && crossed.exhaustPaths[0].turbocharger == 0
+            && crossed.exhaustPaths[1].turbocharger == 1,
+        "taken off, each path drives its own unit again: " + apart.error);
+    // A path on a unit that is not the next one would change turbine: refused.
+    auto skipped = turbo;
+    skipped.forcedInduction.turbochargerCount = 3U;
+    skipped.exhaustPaths[1].turbocharger = 2;
+    if (const auto error = validateEngineConfig(skipped)) require(false, "the triple-unit fixture is valid: " + *error);
+    const auto blocked = ExhaustPathTopologyEditor::addCrossover(skipped, 1, ExhaustCrossoverKind::xPipe);
+    require(!blocked && blocked.error.find("unit") != std::string::npos && skipped.exhaustPaths.size() == 2U,
+        "an X that would move a path to another turbocharger is refused, saying why: " + blocked.error);
 
     auto split = makeDefaultInlineFour();
     installGeneratedNetwork(split.exhaustPaths.front());

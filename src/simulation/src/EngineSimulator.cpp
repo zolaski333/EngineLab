@@ -387,15 +387,20 @@ constexpr double exhaustExternalHeatTransferWPerM2K = 18.0;
 
 /** Where a turbine sits: the face out of each exhaust path's collector, the
  *  first junction all of the path's cylinders reach (where the 3-D view bolts
- *  the turbo), when it leaves through a single face into a duct; on a path
- *  with no junction, the face out of the one pipe its ports open into. Each
- *  face carries its path's share of the cylinders. Empty unless every path
- *  with cylinders has one. */
+ *  the turbo), when it leaves through a single face into a duct that all of
+ *  the path's gas crosses; on a path with no junction, the face out of the
+ *  one pipe its ports open into. A path whose banks meet only through an H or
+ *  an X has no such face: it gets one on each bank's collector instead, the
+ *  balance pipe in the downpipes after them. Each face carries its share of
+ *  the cylinders. Empty unless every path with cylinders has its faces. */
 struct TurbineFace final {
     std::size_t interfaceIndex { 0 };
     double cylinderShare { 0.0 };
     std::size_t pathIndex { 0 };
     std::size_t cylinders { 0 };
+    /** The face's first cylinder in the layout's port order (0 for a path's
+     *  one face): orders a path's several faces. */
+    std::uint32_t firstCylinderId { 0 };
 };
 [[nodiscard]] std::vector<TurbineFace> collectorTurbineFaces(
     const gasdynamics::ExhaustNetworkLayout& layout) {
@@ -423,6 +428,59 @@ struct TurbineFace final {
         fed = std::move(next);
     }
     const auto totalCylinders = layout.cylinderPorts().size();
+    // Which cylinder ports reach each element, along the faces.
+    const auto portCount = layout.cylinderPorts().size();
+    std::vector<std::vector<char>> reach(own.size(), std::vector<char>(portCount, 0));
+    for (std::size_t port = 0; port < portCount; ++port)
+        reach[slot(layout.cylinderPorts()[port].networkEndpoint)][port] = 1;
+    for (auto changed = true; changed;) {
+        changed = false;
+        for (const auto& connection : layout.interfaces()) {
+            const auto& from = reach[slot(connection.upstream)];
+            auto& to = reach[slot(connection.downstream)];
+            for (std::size_t port = 0; port < portCount; ++port)
+                if (from[port] != 0 && to[port] == 0) {
+                    to[port] = 1;
+                    changed = true;
+                }
+        }
+    }
+    std::vector<char> outletSlot(own.size(), 0);
+    for (const auto& outlet : layout.outlets()) outletSlot[slot(outlet.networkEndpoint)] = 1;
+    // True when the gas of `members` can reach a tailpipe without crossing
+    // face `cut`.
+    const auto escapes = [&](const std::vector<char>& members, std::size_t cut) {
+        std::vector<char> seen(own.size(), 0);
+        std::vector<std::size_t> open;
+        for (std::size_t port = 0; port < portCount; ++port) {
+            const auto start = slot(layout.cylinderPorts()[port].networkEndpoint);
+            if (members[port] != 0 && seen[start] == 0) {
+                seen[start] = 1;
+                open.push_back(start);
+            }
+        }
+        while (!open.empty()) {
+            const auto at = open.back();
+            open.pop_back();
+            if (outletSlot[at] != 0) return true;
+            for (std::size_t index = 0; index < layout.interfaces().size(); ++index) {
+                if (index == cut) continue;
+                const auto& connection = layout.interfaces()[index];
+                const auto next = slot(connection.downstream);
+                if (slot(connection.upstream) == at && seen[next] == 0) {
+                    seen[next] = 1;
+                    open.push_back(next);
+                }
+            }
+        }
+        return false;
+    };
+    const auto pathPorts = [&](std::size_t path) {
+        std::vector<char> members(portCount, 0);
+        for (std::size_t port = 0; port < portCount; ++port)
+            members[port] = layout.cylinderPorts()[port].pathIndex == path ? 1 : 0;
+        return members;
+    };
     std::vector<TurbineFace> faces;
     for (std::size_t path = 0; path < pathCylinders.size(); ++path) {
         if (pathCylinders[path] == 0) continue;
@@ -454,6 +512,13 @@ struct TurbineFace final {
                 / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, pathCylinders[path] });
             found = true;
         }
+        // The face found must carry all of the path's gas: a junction every
+        // cylinder reaches can still be one side of an H or X (the merge of
+        // an H on one bank's pipe), which the other side's gas bypasses.
+        if (found && !faces.empty() && escapes(pathPorts(path), faces.back().interfaceIndex)) {
+            faces.pop_back();
+            found = false;
+        }
         // No junction: every port of the path opens into one pipe (a single,
         // or a path a cylinder has to itself). Its turbine is bolted where
         // that primary ends, into the duct that follows -- where the 3-D view
@@ -482,6 +547,67 @@ struct TurbineFace final {
                 && layout.interfaces()[outgoingIndex].downstream.type != ExhaustEndpointType::junction) {
                 faces.push_back({ outgoingIndex, static_cast<double>(pathCylinders[path])
                     / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, pathCylinders[path] });
+                found = true;
+            }
+        }
+        // No such face: a path whose banks meet only through an H or an X
+        // (each bank's collector, then the balance pipe in the downpipes).
+        // Each turbine goes on a junction's single face out that every route
+        // from its cylinders to the tailpipes crosses, the junctions reaching
+        // the most cylinders first, until every cylinder of the path has one.
+        if (!found) {
+            const auto members = pathPorts(path);
+            struct Candidate final {
+                std::size_t interfaceIndex;
+                std::size_t junction;
+                std::size_t count;
+            };
+            std::vector<Candidate> candidates;
+            for (std::size_t junction = 0; junction < layout.junctions().size(); ++junction) {
+                if (layout.junctions()[junction].pathIndex != path) continue;
+                const auto& reached = reach[ductCount + junction];
+                const auto count = static_cast<std::size_t>(std::count(reached.begin(), reached.end(), char { 1 }));
+                if (count == 0) continue;
+                std::size_t outgoing = 0;
+                std::size_t outgoingIndex = 0;
+                auto sameUpstream = false;
+                for (std::size_t index = 0; index < layout.interfaces().size(); ++index) {
+                    const auto& connection = layout.interfaces()[index];
+                    if (connection.upstream.type == ExhaustEndpointType::junction
+                        && connection.upstream.elementIndex == junction) {
+                        ++outgoing;
+                        outgoingIndex = index;
+                    }
+                    if (connection.downstream.type == ExhaustEndpointType::junction
+                        && connection.downstream.elementIndex == junction
+                        && reach[slot(connection.upstream)] == reached)
+                        sameUpstream = true;
+                }
+                if (sameUpstream || outgoing != 1
+                    || layout.interfaces()[outgoingIndex].downstream.type == ExhaustEndpointType::junction)
+                    continue;
+                candidates.push_back({ outgoingIndex, junction, count });
+            }
+            std::stable_sort(candidates.begin(), candidates.end(),
+                [](const Candidate& a, const Candidate& b) { return a.count > b.count; });
+            std::vector<char> covered(portCount, 0);
+            std::vector<TurbineFace> bankFaces;
+            for (const auto& candidate : candidates) {
+                const auto& reached = reach[ductCount + candidate.junction];
+                auto overlaps = false;
+                for (std::size_t port = 0; port < portCount; ++port)
+                    overlaps = overlaps || (reached[port] != 0 && covered[port] != 0);
+                if (overlaps || escapes(reached, candidate.interfaceIndex)) continue;
+                std::uint32_t first = 0;
+                for (std::size_t port = portCount; port-- > 0;)
+                    if (reached[port] != 0) first = layout.cylinderPorts()[port].cylinderId;
+                for (std::size_t port = 0; port < portCount; ++port)
+                    if (reached[port] != 0) covered[port] = 1;
+                bankFaces.push_back({ candidate.interfaceIndex, static_cast<double>(candidate.count)
+                    / static_cast<double>(std::max<std::size_t>(1, totalCylinders)), path, candidate.count, first });
+            }
+            if (covered == members) {
+                faces.insert(faces.end(), bankFaces.begin(), bankFaces.end());
                 found = true;
             }
         }
@@ -1605,13 +1731,28 @@ void EngineSimulator::configurePhysicalExhaustNetwork() {
     const auto turbochargerCount = std::clamp<std::size_t>(
         config_.forcedInduction.turbochargerCount, 1, maximumTurbochargers);
     std::array<std::size_t, maximumTurbochargers> turbochargerCylinders {};
-    for (const auto& face : collectorTurbineFaces(layout)) {
+    const auto faces = collectorTurbineFaces(layout);
+    // A path with a face per bank (its banks joined by an H or an X after the
+    // turbines) gives its next faces the next units, in the order of their
+    // first cylinders in the path: joining two paths keeps each bank's unit.
+    const auto positionInPath = [this](std::size_t path, std::uint32_t cylinderId) {
+        if (path >= config_.exhaustPaths.size()) return std::size_t { 0 };
+        const auto& ids = config_.exhaustPaths[path].cylinderIds;
+        return static_cast<std::size_t>(std::find(ids.begin(), ids.end(), cylinderId) - ids.begin());
+    };
+    for (const auto& face : faces) {
         if (!layout.interfaces()[face.interfaceIndex].restriction) continue;
+        std::size_t ordinal = 0;
+        for (const auto& other : faces)
+            if (other.pathIndex == face.pathIndex
+                && positionInPath(other.pathIndex, other.firstCylinderId)
+                    < positionInPath(face.pathIndex, face.firstCylinderId))
+                ++ordinal;
         const auto authored = face.pathIndex < config_.exhaustPaths.size()
             ? config_.exhaustPaths[face.pathIndex].turbocharger : -1;
-        const auto turbocharger = authored >= 0
+        const auto turbocharger = ((authored >= 0
             ? std::min<std::size_t>(static_cast<std::size_t>(authored), turbochargerCount - 1)
-            : face.pathIndex % turbochargerCount;
+            : face.pathIndex % turbochargerCount) + ordinal) % turbochargerCount;
         turbochargerCylinders[turbocharger] += face.cylinders;
         exhaustTurbineFaces_.push_back(ExhaustTurbineFace { face.interfaceIndex, face.cylinderShare,
             turbocharger, static_cast<double>(face.cylinders) });

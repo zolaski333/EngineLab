@@ -913,8 +913,21 @@ now the knock control spends that margin and they land 7-13 % over (journal
 
 The turbine lives in the exhaust gas network, as a restriction face (the same
 primitive as an individual throttle) on the single outgoing face of the first
-junction where all of a path's cylinders have met. The face opens to the
-turbine plus open wastegate area, times the path's share of the cylinders.
+junction where all of a path's cylinders have met, when every route from them
+to the tailpipes crosses it. A path whose banks meet only through an H or an
+X (a twin-turbo V with a balance pipe) has no such face: each bank's collector
+gets one instead, the junctions that reach the most cylinders first, until
+each of the path's cylinders crosses exactly one, and the balance pipe sits in
+the downpipes after the turbines, where road twin-turbo engines carry it
+(Watson and Janota 8.6, figure 8.18: a turbine a bank is the ideal pulse
+system; joining the banks ahead of the turbine makes their pulses interfere).
+The path's first face drives its unit, the next faces the next units, in the
+order of their first cylinders in the path. A balance pipe ahead of the
+turbines (pulse sharing between the manifolds) is not modelled as such:
+where no single face carries a set of cylinders alone, the turbine falls
+back to the outlets as below (no such graph measured).
+The face opens to the turbine plus open wastegate area, times the face's
+share of its turbocharger's cylinders.
 Every pulse crosses it as an isentropic orifice fed by the collector's
 stagnation state; the turbine's share of the flow (its area over the total)
 gives up `eta * cp * T0 * (1 - (p_out/p0)^((gamma-1)/gamma))` per kilogram,
