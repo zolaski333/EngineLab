@@ -69,6 +69,8 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         log.shortcut = state.datalogKey;
         log.ticked = state.datalogRecording;
         log.separatorBefore = true;
+        // How close the catalogue is to its makers: read-only, from a file.
+        add("window.accuracy", utf8("Accuracy sheet…")).separatorBefore = true;
         break;
     }
     case TopMenu::listen: {

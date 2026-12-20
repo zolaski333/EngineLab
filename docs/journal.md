@@ -150,6 +150,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - `EngineLab.OffByDefaultFeatures`: across the catalogue, every boolean written false and every key the decoder reads but the encoder leaves out must be listed or a named design choice (22). Its first run found 8 unclassified, among them the valve's real path (`graph.components[].inlet_valve`, not `network`).
 - Fails without an entry: the Compressor surge entry removed, rebuilt (exe 18:55:38), FAIL on `engine.forced_induction.compressor_surge`; restored (18:55:46), PASS.
 - Physics and sound untouched: no file under the simulation, physics, audio or runtime changed (a header-only list, app and tests). Full ctest -j 4: 131/132, the failure my own AppLayout assertion (it counted the name row twice); fixed, `AppLayout` passes alone; rerun on c6f242c: 132/132 (1,642 s, 2026-12-20). Window seen in the test's snapshot, not in the running app.
+## 2026-12-19 — The accuracy sheet: the catalogue against its makers, in the app
+
+- New: Test > Accuracy sheet… reads `assets/accuracy-sheet.csv`, written by `scripts/accuracy-sheet.ps1` from three `DynoSweepHarness` runs on 2347d73 (default sweep for the peaks, 500 rpm grid; `--reference-file --report-only` for the makers' speeds). No physics or sound change: only `src/app`, tests, a script, data and docs changed.
+- Maker figures only from sourced points: the 12 gate engines, plus RD350LC and 13B (`accuracy-sheet-points.csv`, outside the gate). Merlin, radial, CP2 Full System, Audio Lab: "no maker figure".
+- Peak gaps (power / torque, %): K20A -8.5 / -0.4, 2JZ -4.2 / -2.8, LS3 +4.5 / +2.1, EJ25 -11.5 / -4.2, I5 -7.0 / -4.7, Hayabusa +3.3 / +1.7, Big Twin +0.8 / **+15.1**, flat-6 +13.6 / +12.5, CP2 -1.9 / +1.6, CP3 +2.4 / +2.6, CP4 +3.1 / -0.5, TDI -12.5 / -9.5, RD350 -3.5 / -11.9, 13B -15.8 / -0.4.
+- At the makers' speeds every point held (PASS); widest: RD350 torque -20.4 % at 8,000 (its peak sits at 9,000), 13B power -15.4 %, 2JZ torque -12.0 %, TDI power -12.2 %. RD350 and 13B power are labelled accepted exceptions.
+- Out of the envelope and not an accepted exception: the Big Twin's peak torque, 187.3 N.m at 3,500 against 162.7 J1349 at 2,500 (+15.1 %; +9.9 % at 2,500). Not investigated.
+- Peaks are on the 500 rpm grid and warm-started (K20A's torque peak sits at 3,000, 2JZ's at 2,000): a peak's speed is the grid's, not a refined maximum.
+- `EngineLab.AppLayout` checks the sheet against the catalogue and the sourced points; it fails without the sheet. It does not prove the sheet matches today's physics: `-Check` does, in ~8 min.
+- Without `assets/accuracy-sheet.csv` `AppLayout` fails (exit 1, "is missing"); with it, passes. VS build green; full ctest -j 4: 131/131 in 1,788 s, alone. Not done: `-Check`, the window seen in the running app.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

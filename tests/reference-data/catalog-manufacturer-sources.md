@@ -31,6 +31,17 @@ displacement, bore/stroke geometry and the explicitly modelled variant. The
 gate: the first is deliberately scaled down from the real 27-litre Merlin, and
 the second does not stand for any precise certified model.
 
+## Outside the gate: the accuracy sheet
+
+`accuracy-sheet-points.csv` holds sourced figures that the accuracy sheet
+(*Test > Accuracy sheet…*) shows but the `CatalogReference` gate does not
+hold, because both engines are accepted exceptions (`.claude/CLAUDE.md`):
+
+| Catalogue engine | Figures | Source |
+|---|---|---|
+| Yamaha RD350LC-like | 34.5 kW at 8,500 rpm, 40.2 Nm at 8,000 rpm (1980-81) | motorcyclespecs.co.za, as quoted in `engines/17_yamaha_rd350lc_like.engine.yaml` (a secondary listing; Wikipedia lists 37 kW, the Japanese market 37 Nm) |
+| 13B Renesis-like | 184 kW (250 PS) at 8,500 rpm, 211 Nm at 5,500 rpm | Mazda's RX-8 13B-MSP high-power figures, as quoted in `engines/18_mazda_13b_renesis_like.engine.yaml` and gated in `tests/RotaryTests.cpp` |
+
 ## Measured curves
 
 `measured-curves/` holds whole torque curves read off published dyno charts, for

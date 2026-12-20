@@ -25,6 +25,7 @@ target_sources(EngineLabApp PRIVATE
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp
     src/OffByDefaultWindow.cpp include/enginelab/app/OffByDefaultWindow.hpp
+    src/AccuracySheetWindow.cpp include/enginelab/app/AccuracySheetWindow.hpp
     include/enginelab/app/MainComponent.hpp include/enginelab/app/ActionMap.hpp
     include/enginelab/app/AudioWorkshopWindow.hpp
     include/enginelab/app/EcuTunerWindow.hpp
