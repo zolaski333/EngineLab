@@ -278,6 +278,7 @@ MainComponent::~MainComponent() {
     exhaustDesignerWindow_.reset();
     fuelWindow_.reset();
     equipmentWindow_.reset();
+    offByDefaultWindow_.reset();
     passByWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
@@ -1199,6 +1200,12 @@ void MainComponent::showEquipmentWindow() {
     equipmentWindow_->toFront(true);
 }
 
+void MainComponent::showOffByDefaultWindow() {
+    if (!offByDefaultWindow_) offByDefaultWindow_ = std::make_unique<OffByDefaultWindow>();
+    offByDefaultWindow_->setVisible(true);
+    offByDefaultWindow_->toFront(true);
+}
+
 void MainComponent::showPassByWindow() {
     if (!passByWindow_) {
         auto safe = juce::Component::SafePointer<MainComponent>(this);
@@ -1375,6 +1382,7 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "window.audio") showAudioWorkshop();
     else if (id == "window.passBy") showPassByWindow();
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
+    else if (id == "window.offByDefault") showOffByDefaultWindow();
     else if (id == "view.fullScreen") {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
             window->setFullScreen(!window->isFullScreen());
