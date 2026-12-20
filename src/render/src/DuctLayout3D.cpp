@@ -368,6 +368,26 @@ void buildNodes(PathLayout& layout) {
 [[nodiscard]] std::size_t throughIns(const Node& node) noexcept { return node.ins.size() - node.sideIns; }
 [[nodiscard]] std::size_t throughOuts(const Node& node) noexcept { return node.outs.size() - node.sideOuts; }
 
+/** The way across the trunk the branches leaving `node` spread. A turned
+    collector spreads its inputs along the trunk (zAxis), and what follows it
+    inherits that, which a lane (x, y) cannot hold: a one-bank dual's two
+    pipes and silencers were drawn in one place (I6 dual 114 mm deep). Square
+    to the turned mouth's axis instead. */
+[[nodiscard]] Vec3 laneSpread(const PathLayout& layout, const Node& node) {
+    const Node* n = &node;
+    for (std::size_t guard = 0; guard < layout.nodes.size(); ++guard) {
+        if (std::abs(n->spread.z) < 0.5F) return n->spread;
+        if (n->turned) {
+            const Vec3 across { -n->mouthAxis.y, n->mouthAxis.x, 0.0F };
+            if (length(across) > 1.0e-3F) return normalise(across);
+            break;
+        }
+        if (n->ins.empty()) break;
+        n = &layout.nodes[n->ins.front()];
+    }
+    return { 1.0F, 0.0F, 0.0F };
+}
+
 /** Lane of the `k`-th branch leaving `node`. An X (as many outputs as
     inputs) sends each output back to the side its input came from; a side
     branch leaves from the junction itself. */
@@ -375,10 +395,22 @@ void buildNodes(PathLayout& layout) {
     const auto n = throughOuts(node);
     if (k >= n) return node.lane;
     if (n <= 1U) return node.turbo ? node.exitLane : node.lane;
-    if (throughIns(node) == n) return layout.nodes[node.ins[k]].lane;
     float widest = node.body;
     for (std::size_t j = 0; j < n; ++j) widest = std::max(widest, layout.nodes[node.outs[j]].body);
-    return node.lane + node.spread * ((static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 1.9F * widest);
+    if (throughIns(node) == n) {
+        // Unless its inputs share a lane: a V4 motorcycle's two collectors
+        // stand one behind the other along the trunk, and its X sent both
+        // pipes and silencers down one lane (84 mm deep).
+        bool apart = true;
+        for (std::size_t a = 0; a < n && apart; ++a)
+            for (std::size_t b = a + 1U; b < n && apart; ++b) {
+                const auto gap = layout.nodes[node.ins[a]].lane - layout.nodes[node.ins[b]].lane;
+                apart = std::hypot(gap.x, gap.y) >= widest;
+            }
+        if (apart) return layout.nodes[node.ins[k]].lane;
+    }
+    return node.lane
+        + laneSpread(layout, node) * ((static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 1.9F * widest);
 }
 
 [[nodiscard]] Vec3 at(Vec3 lane, float z) noexcept { return { lane.x, lane.y, z }; }
@@ -463,7 +495,7 @@ void sizeSlots(PathLayout& layout, const std::vector<PortAnchor>& ports, float g
         const auto offset = Vec3 { target.x - node.lane.x, target.y - node.lane.y, 0.0F };
         return at(node.lane, node.zOut) + normalise(offset) * (length(offset) > 1.0e-3F ? 0.3F * node.body : 0.0F);
     }
-    return slot(at(node.lane, node.zOut), k, n, 0.3F * node.body, node.spread);
+    return slot(at(node.lane, node.zOut), k, n, 0.3F * node.body, laneSpread(layout, node));
 }
 
 /** Sizes of the turbocharger, from the configuration where it gives them. */
@@ -607,7 +639,7 @@ void placePath(PathLayout& layout, const std::vector<PortAnchor>& ports, float c
             } else {
                 const auto& parent = nodes[node.ins.front()];
                 node.lane = outLane(layout, parent, indexIn(parent.outs, i));
-                node.spread = parent.spread;
+                node.spread = laneSpread(layout, parent);
             }
             continue;
         }
@@ -649,7 +681,7 @@ void placePath(PathLayout& layout, const std::vector<PortAnchor>& ports, float c
                 laneSum += outLane(layout, upstream, indexIn(upstream.outs, i));
             }
             if (!spreadSet) {
-                node.spread = upstream.spread;
+                node.spread = laneSpread(layout, upstream);
                 spreadSet = true;
             }
             ++lanes;

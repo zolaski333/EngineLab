@@ -20,6 +20,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - What still holds the thread on a switch (temporary probes, not kept): 80-105 ms stopping the audio and freeing the old runtime, 75-90 ms reopening the audio device (`setAudioChannels`), 7 ms validation, 6-8 ms the new runtime. Not scene work; not changed.
 - Not measured: the V16 two-stroke (S12's file has 16 exhaust paths, past main's 8: no 3-D model on main), the owner's X16 save (designed X16s used), the GL upload's time. Relaxation itself (`keepLengths`, `keepBends`, 31 % after) not touched: faster would change the floats.
 - `EngineLab.SceneBuildQueue` fails with the build made synchronous, passes as built. VS build green; full ctest -j 4: 132/132 in 1,858 s, alone. Not pushed; not seen by the owner.
+## 2026-12-12 — 3-D pipe routing: twin pipes no longer drawn in one place (audit R01-R03)
+
+- Instrument: `EngineLabSceneExport --checksum on` (cherry-picked from S34's bfe3010) on the catalogue and `--designed all` (84 scenes); every issue listed by engine, duct and place. Before: catalogue 3 clashes, 0 self, 0 engine, 16 tight bends, 2 stretches; designed 133, 22, 0, 432, 227.
+- Cause 1: a turned collector spreads its inputs along the trunk (zAxis) and the junctions after it inherited that spread, which a lane (x, y) cannot hold. A one-bank dual or X drew both pipes and silencers in one place (designed I6, 114 mm deep); the Hayabusa-like 4-2-1 merge took its secondaries one behind the other (41 mm). Fixed (`laneSpread`): 10 of 102 scenes change, none with more clashes.
+- Cause 2: an X sends each output down its input's lane; a V4 motorcycle's two collectors share one lane, so both silencers coincided (84 mm). Inputs closer than the widest body now spread: 1 scene changes, 3 -> 1 clashes.
+- After: catalogue 2, 0, 0, 15, 2; designed 111, 22, 0, 424, 225; plausibility unchanged (1 of 18, 0 of 84). Every other scene checksum-identical. Scene build (one run each, not interleaved): catalogue 2,147 -> 2,073 ms, designed 64.9 -> 61.7 s: no slowdown seen.
+- Refuted: spreading a splitter's branches by the widest body downstream (the I4 H's silencers unchanged, one designed scene implausible, +2 bends).
+- Left, measured: LS3 211/212 drawn 2.25x their 140 mm (the collectors stand 143 mm across from the X's inlets: geometric, not a router fault); 2JZ two 4-5 mm primary grazes; the X8/X12/X16 upper primary through the lower one past its port (36 mm, relaxation); H-pipe silencers (I4 27 mm, V4 motorcycle collector 78 mm); every catalogue tight bend. Render library only: sound and physics untouched by construction (no harness links it). VS build green; ctest -j 4 131/131 in 1,989 s. Not seen in the app.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

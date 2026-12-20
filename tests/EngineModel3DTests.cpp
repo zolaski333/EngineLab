@@ -2171,6 +2171,74 @@ void checkOddVCentred() {
     }
 }
 
+/**
+ * What follows a turned collector spreads across the trunk: the turned mouth
+ * lays its inputs along the trunk, and the junctions after it inherited that
+ * spread, which a lane (across the trunk) cannot hold. A designed I6's dual
+ * and X drew both pipes and both silencers in one place (114 mm deep), and a
+ * Hayabusa-like 4-2-1's merge took its two secondaries one behind the other,
+ * one slot inside its own body (41 mm deep; audit R01, 2026-12-12).
+ */
+void checkSpreadAfterTurnedCollectors(const EngineCatalogLoadResult& catalogue) {
+    const auto silencerClashes = [](const EngineModel3D& model) {
+        std::size_t count = 0;
+        const auto& ducts = model.ducts();
+        const auto silencer = [&](int d) {
+            return d >= 0 && ducts[static_cast<std::size_t>(d)].kind == DuctKind::exhaustComponent
+                && ducts[static_cast<std::size_t>(d)].componentType == ExhaustComponentType::muffler;
+        };
+        for (const auto& issue : checkRoutes(model).issues)
+            if (issue.kind == RouteIssueKind::ductClash && silencer(issue.duct) && silencer(issue.other)) ++count;
+        return count;
+    };
+    for (const auto system : { ExhaustSystem::dual, ExhaustSystem::dualXPipe }) {
+        EngineSpec spec;
+        spec.name = "Designed I6";
+        spec.use = EngineUse::sportCar;
+        spec.layout = EngineLayout::inlineLayout;
+        spec.cylinderCount = 6;
+        spec.boreMm = 86.0;
+        spec.strokeMm = 86.0;
+        spec.exhaustSystem = system;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "an I6 designs with two pipes: " + designed.error);
+        const EngineModel3D model(*designed.config);
+        const auto clashes = silencerClashes(model);
+        std::cout << "EngineModel3D: I6 " << (system == ExhaustSystem::dual ? "dual" : "X-pipe") << ": " << clashes
+                  << " silencers through each other\n";
+        require(clashes == 0U, "a one-bank engine's two silencers stand apart");
+    }
+    // An X whose inputs share a lane spreads its outputs: a designed V4
+    // motorcycle's two collectors stand one behind the other along the
+    // trunk, and its X sent both pipes and silencers down one lane (84 mm).
+    {
+        EngineSpec spec;
+        spec.name = "Designed V4 motorcycle";
+        spec.use = EngineUse::sportMotorcycle;
+        spec.layout = EngineLayout::vLayout;
+        spec.cylinderCount = 4;
+        spec.bankAngleDegrees = 65.0;
+        spec.boreMm = 81.0;
+        spec.strokeMm = 53.5;
+        spec.exhaustSystem = ExhaustSystem::dualXPipe;
+        const auto designed = designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a V4 motorcycle designs with an X: " + designed.error);
+        const EngineModel3D model(*designed.config);
+        const auto clashes = silencerClashes(model);
+        std::cout << "EngineModel3D: V4 motorcycle X-pipe: " << clashes << " silencers through each other\n";
+        require(clashes == 0U, "an X fed down one lane sends its two silencers apart");
+    }
+    for (const auto& entry : catalogue.entries) {
+        if (entry.config.name.find("Hayabusa") == std::string::npos) continue;
+        const EngineModel3D model(entry.config);
+        const auto clashes = checkRoutes(model).count(RouteIssueKind::ductClash);
+        std::cout << "EngineModel3D: " << entry.config.name << ": " << clashes << " duct clashes\n";
+        require(clashes == 0U, "a 4-2-1's two secondaries come into their merge side by side");
+        return;
+    }
+    require(false, "the catalogue has its Hayabusa-like 4-2-1");
+}
+
 int main() {
     checkOddVCentred();
     checkValleyCarburettors();
@@ -2289,6 +2357,7 @@ int main() {
         require(chambers == 0, "a V4 two-stroke's expansion chambers clear each other");
     }
     checkEngineEnvelope();
+    checkSpreadAfterTurnedCollectors(catalogue);
     checkRotaryExhausts(catalogue);
     checkExhaustPortsMeetTheirPipes(catalogue);
     for (const auto& entry : catalogue.entries)
@@ -2531,7 +2600,10 @@ int main() {
     // the front (+1 clash), the I5's collector (+3 bends), the CP4's (+1);
     // the Hayabusa's and CP4's self-clashes gone (-2), the LS3's stretch
     // halved (-2).
-    const std::array<std::size_t, 5> measured { 3, 0, 0, 16, 2 };
+    // 2026-12-12 (audit R01): 2, 0, 0, 15, 2. What follows a turned
+    // collector spreads across the trunk, not along it: the Hayabusa's 4-2-1
+    // merge takes its secondaries side by side (1 clash, 1 bend fewer).
+    const std::array<std::size_t, 5> measured { 2, 0, 0, 15, 2 };
     const std::array<const char*, 5> names { "duct clashes", "self-clashes", "engine clashes", "tight bends",
                                              "stretched pipes" };
     for (std::size_t k = 0; k < measured.size(); ++k)
