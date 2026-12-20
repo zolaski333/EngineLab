@@ -137,6 +137,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - The target is the designer's limiter (3 % over the redline) and the export's showcase target; AbClipRenderer and `makeDefaultOfflineAudioScenario` share it. It sits above every catalogue engine's soft limiter start (cut - 220 rpm), so the brake lets go there: by 5-20 rpm only on the CP2 family and RD350.
 - `OfflineAudioExporter` stage speeds, limiter stage (max / mean against the cut): K20A 8,508 / 8,442 (8,700), LS3 6,499 / 6,474 (6,700), CP3 11,311 / 11,107 (11,500), Big Twin 5,701 / 5,498 (5,900): all hold in the soft band, none reaches the hard cut, the brake is off.
 - Not a bug; a comment says so at the factor. Following the ECU's own limit is S03's D04, which waits on the owner (it changes the export's sound). Not measured: the CP2 family and RD350 stages.
+## 2026-12-20 — The ECU tuner as a calibration tool (S21)
+
+- Built (7 commits on 2347d73): keyboard and clipboard, set to / add / scale, CSV, editable axes (re-interpolate by default, or keep the values), the operating-point trace, comparison with the original or a file, 2-D curve and 3-D surface views. Edits publish through the same `publishEdit` path as before.
+- Untouched physics: `DynoSweepHarness --step 1000` (K20A, 2JZ) CSV and stderr, and `AudioRenderHarness --catalogue-filter` (K20A, 2JZ) WAVs and reports, byte-identical to 2347d73 (base rebuilt, CalibrationEditing.cpp recompiled).
+- Each commit built and passed `EngineLab.CalibrationEditing` and `EngineLab.EcuTuner` alone. "Fails without it" holds at compile level only (each test calls its commit's new API); no behaviour was reverted under a test.
+- Screens checked on offscreen captures (`ENGINELAB_SNAPSHOT_DIR`), not in the running app; no keyboard or clipboard on a real desktop.
+- VS build green; full ctest -j 4: 132/132 in 2,062 s, alone.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

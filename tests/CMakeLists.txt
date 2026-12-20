@@ -609,6 +609,37 @@ enginelab_set_warnings(EngineLabSceneBuildQueueTests)
 add_test(NAME EngineLab.SceneBuildQueue COMMAND EngineLabSceneBuildQueueTests)
 set_tests_properties(EngineLab.SceneBuildQueue PROPERTIES TIMEOUT 120)
 
+# The ECU tuner's map editor on a catalogue engine's tables: keyboard,
+# clipboard, tools, CSV, axes, trace, comparison and views. Real JUCE
+# components, no window shown.
+add_executable(EngineLabEcuTunerTests
+    EcuTunerTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/EcuTunerWindow.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/Widgets.cpp")
+target_include_directories(EngineLabEcuTunerTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/app/include")
+target_link_libraries(EngineLabEcuTunerTests PRIVATE
+    EngineLab::Audio EngineLab::Catalog
+    EngineLabJuce EngineLabFonts
+    juce::juce_recommended_config_flags)
+target_compile_definitions(EngineLabEcuTunerTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}"
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+enginelab_set_warnings(EngineLabEcuTunerTests)
+set(enginelab_ecu_tuner_command EngineLabEcuTunerTests)
+if(UNIX AND NOT APPLE)
+    set(enginelab_ecu_tuner_command
+        "${CMAKE_SOURCE_DIR}/scripts/run-gui-test.sh"
+        "$<TARGET_FILE:EngineLabEcuTunerTests>")
+endif()
+add_test(NAME EngineLab.EcuTuner COMMAND ${enginelab_ecu_tuner_command})
+set_tests_properties(EngineLab.EcuTuner PROPERTIES TIMEOUT 120)
+if(MSVC)
+    target_link_options(EngineLabEcuTunerTests PRIVATE /STACK:8388608)
+endif()
+
 if(TARGET EngineLabComparisonHarness)
     add_test(NAME EngineLab.CatalogPhysics COMMAND EngineLabComparisonHarness
         --output "${CMAKE_BINARY_DIR}/catalog-physics-test"

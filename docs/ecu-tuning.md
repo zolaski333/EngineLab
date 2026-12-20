@@ -283,7 +283,11 @@ on the whole selection at once:
 - `Smooth`: each cell becomes the mean of itself and its four neighbours
   (selected or not), read before the pass so the order does not matter;
 - `Interpolate`: fills the selection's rectangle bilinearly from its four
-  corner cells (a curve: linearly between its two ends).
+  corner cells (a curve: linearly between its two ends);
+- a number in the field beside them, then `Set` (or Enter), `Add` or `%`:
+  the selection is set to it, raised by it, or scaled by it in percent. It
+  is typed as the cells read (a methanol AFR map in methanol AFR); a decimal
+  comma reads as a point.
 
 Results are clamped to the entry's hard limits. Every published change, typed
 or from a tool, goes on an undo stack (200 steps); `UNDO` and `REDO` publish
@@ -298,6 +302,108 @@ instead, *Anti-lag settings (antilag.*)*: one row each, its name and unit,
 its value, its description as the tooltip, the switch (`.enabled`) first. A
 row typed is published at once, and the tools act on the selected rows
 (`EcuTunerComponent::pagesOf`).
+
+### Keyboard and clipboard
+
+With a cell focused (or the tuner itself), the keys work as in a
+spreadsheet:
+
+| Key | Does |
+|---|---|
+| arrows | move the selected cell; with Shift, extend the block from the anchor |
+| Tab, Shift+Tab | the next or previous cell along the row, on to the next row |
+| Enter | takes the typed value (the cell stays selected) |
+| Escape | restores a cell being typed |
+| Page Up, Page Down | one step up or down on the selection (as `+` / `-`) |
+| Ctrl+C | copies the selection's block |
+| Ctrl+V | pastes a block at the selection's top-left cell |
+| Ctrl+A | selects every cell |
+| Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) | undo, redo |
+
+A typed cell is taken before any move. A copied block is the selection's
+bounding rectangle as a spreadsheet holds it: cells separated by tabs, rows
+by newlines, the values as shown. A paste reads tabs, semicolons or commas
+(with tabs or semicolons a decimal comma reads as a point, a French
+spreadsheet's `13,2`); it lands at the selection's top-left cell, clipped at
+the grid's edges, and becomes the selection. One value pasted on a larger
+selection fills it. On a page of single values a block's first column goes
+down the rows. Each paste is one live edit and one undo step
+(`calibration::copyCells`, `cellBlockToText`, `cellBlockFromText`,
+`pasteCells`). A locked tuner (a dyno run) pastes nothing.
+
+### CSV
+
+**CSV** beside *Reload* exports the shown table or curve, or reads a CSV into
+it. A table is a first row of its id then the X (speed) breakpoints, then
+one row a Y (load) breakpoint, that breakpoint first and then its values; a
+curve is its axis id and breakpoints, then its id and values. Numbers are
+written in their shortest exact form with a decimal point; the values as
+shown (a methanol AFR map in methanol AFR), the breakpoints as stored.
+Reading accepts commas, or a spreadsheet's semicolons or tabs with decimal
+commas; trailing empty cells are ignored. The CSV must be the map's size;
+its first cell (an id) is not checked, so one map's CSV can go into another
+of the same size. The breakpoints and the values are both read, as one live
+edit. A wrong size, a word, an axis that does not rise strictly, or a value
+outside the map's limits is refused, the row and cell named, and nothing
+changes (`calibration::entryToCsv`, `entryFromCsv`).
+
+### Axes
+
+A double-click on a speed or load breakpoint above or beside the grid moves
+it: it must stay strictly between its neighbours, and the ECU's own bounds
+(0 to 25,000 rpm, 0 to 4 load) are checked when it is published. *Axes:*
+beside the corner says what the cells do:
+
+- **interpolate** (the default): every cell becomes the old map read at its
+  new breakpoints, bilinearly and clamped at the ends as the ECU reads it.
+  A cell whose breakpoints did not move keeps its exact value; a moved
+  breakpoint's cells take what the engine was already running there. The
+  engine therefore runs exactly as before at every breakpoint; only between
+  them does the finer or coarser grid change anything. This is the default
+  because moving resolution to where it is needed should not retune the
+  engine by itself.
+- **keep values**: the cells keep their numbers and now stand at the new
+  speed or load (the moved row or column is retuned by the move).
+
+One live edit and one undo step (`calibration::setBreakpoint`).
+
+### Operating point trace
+
+The engine's speed and load are drawn on the map where the ECU reads it: a
+dot between the cells (the bilinear position, clamped at the map's ends) and
+a fading line of its last 90 moves. The nearest cell keeps its outline. It
+shows on a table on speed and load, and on a curve on either; not on a
+curve over another axis. *Trace on / Trace off* hides it
+(`calibration::operatingCell`).
+
+### Comparison
+
+**Compare** compares the map with **the original** (the tables as the tuner
+first opened them this session, or as last loaded from a file) or with
+**another calibration file** (`.ecu.json`). Each cell is tinted by its
+difference, warm above the reference and cool below, grey where equal, and
+shows the difference in its corner; the line above the grid counts the
+cells that differ and their range. A reference on other breakpoints is read
+at the map's own breakpoints, as the ECU reads it, so a re-interpolated axis
+compares equal where the engine runs (`calibration::differenceFrom`). A
+page of single values compares row by row. The comparison publishes nothing.
+
+### Views
+
+**View** shows the map as its cells (to edit), its **curves** or its
+**surface**. The curves are one line a load row against engine speed on a
+true speed scale (cool at low load, warm at high, each labelled at its right
+end), the value axis ticked, the selected cells marked, the comparison's
+reference dashed and the operating point on its line. The surface is the
+map as a shaded 3-D grid (one quad between four cells, drawn far to near),
+dragged to turn and double-clicked to reset, with the selection and the
+operating point on it. Both views draw the values the cells hold and edit
+nothing; the tool row and the keyboard still act on the selection. A page
+of single values keeps its rows.
+
+The editor is tested by `EngineLab.EcuTuner` (real components, no window
+shown, each edit through the live store); with `ENGINELAB_SNAPSHOT_DIR` set
+it writes a PNG of each screen it checks.
 
 ## Transactional publishing
 
@@ -424,9 +530,8 @@ interpolation, limits, revision conflicts and concurrent reads.
 
 ## Limitations and next extensions
 
-- no axis editing or visual comparison of two revisions yet;
-- the datalogger writes a CSV file but the tuner shows no history trace of
-  the active point, and there is no table auto-tune;
+- the operating point's trace is the last 90 moves, not a datalog played
+  back, and there is no table auto-tune;
 - no wastegate duty table: the boost target drives the controller, whose
   gains are fixed;
 - the per-cylinder lambda correction compensates for fuel transport, but there
