@@ -242,6 +242,54 @@ Decoding outside the callback is centralised in `ImpulseResponseLoader`. The
 tests open a shipped IR and explicitly reject the missing-file and corrupt-WAV
 cases.
 
+## Listening room
+
+`ListeningRoom` is an optional listening environment: the user's own room
+impulse response (a WAV, AIFF or FLAC file), convolved with the finished
+sound. VISION.md allows it as a generic element ("the response of a listening
+environment"); EngineLab ships no response and never synthesises one. It is
+unrelated to the per-path IRs above, which sit inside the exhaust mix.
+
+- **Where**: the last stage of `renderSynthesis`, after the radiation, the
+  pass-by propagation, the tone shelf, the DC blocker, the reconstruction
+  filter, the volume and the leveler; only the oversampled soft limiter and
+  the final clamp, which protect the device, follow it. The stems are taken
+  before it; a pass-by recording (the device's output) includes it, while the
+  offline exports and loop packs (their own renderer) are rendered without it.
+- **Off by default**. Off, or once a switch-off's 20 ms fade has ended,
+  `process()` returns without touching a sample: the AudioRenderHarness WAVs
+  are byte-identical to a build without it.
+- **Convolution**: `juce::dsp::Convolution`, zero latency, non-uniform
+  partitions with a 1,024-sample head, so dry and wet stay aligned. A mono
+  response is applied to both channels, a stereo one left to left and right to
+  right; JUCE resamples it to the processing rate. Up to 3 s: a longer tail
+  is cut with a 20 ms fade, and the interface says so.
+- **Cost**: a callback must finish every block, so the worst block counts,
+  not the mean. `EngineLabListeningRoomBench` times the stage alone: a
+  longer head lowers the mean but makes one block in each head-length pay the
+  tail's whole transform. With the 1,024 head, a 3 s stereo room costs 2.7 %
+  of a 256-sample block on average and 11 % at p99 (5.4 s: 4.2 and 20 %;
+  a 4,096 head: 2.5 and 29 %), on the reference PC (journal 2026-12-20).
+- **Level**: a response is normalised to unit energy (its loudest channel's
+  sum of squares is 1), so white noise keeps its level through the room. JUCE
+  scales a response by 0.125 / sqrt(energy); the stage undoes it with a gain
+  of 8, so a delta is exactly a wire. Wet/dry is linear (25, 50, 75 or 100 %
+  wet in the menu), ramped over 20 ms, as are switching on and off.
+- **Threads**: the file is decoded and checked off the audio thread
+  (`ListeningRoom::decode`: missing, unreadable, empty, silent or non-finite
+  files are refused with their reason, and the room heard stays). The decoded
+  response reaches the audio thread through a one-slot mailbox and is handed
+  to JUCE's wait-free `loadImpulseResponse` from the audio thread, as JUCE
+  requires; JUCE builds the new engine on its own thread and crossfades over
+  50 ms. Memory is freed by the loading side only. `EngineLab.ListeningRoom`
+  checks that a file changed while playing, from another thread, allocates
+  nothing on the audio thread and does not click.
+- **Interface**: More (⋯) > *Listening room*: Off, On, *Load impulse
+  response…*, the mix. The entry reads "Listening room: off" or the file and
+  its mix. The choice is saved in `listening-room.json` beside `units.json`
+  and restored at start-up; a file that no longer loads leaves the room off
+  and the menu says why.
+
 ## Other layers
 
 `AcousticIntakeNetwork` propagates the valve flows through the runners, the

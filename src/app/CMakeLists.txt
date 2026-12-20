@@ -23,6 +23,7 @@ target_sources(EngineLabApp PRIVATE
     src/Theme.cpp src/Widgets.cpp src/DashboardModel.cpp src/TopBar.cpp src/ControlPanel.cpp
     src/EngineViewport.cpp src/SceneBuildQueue.cpp src/EngineScene.cpp src/ReadoutStrip.cpp src/DynoPanel.cpp src/SidePanel.cpp src/StatusBar.cpp
     src/UnitFormat.cpp include/enginelab/app/UnitFormat.hpp
+    src/ListeningRoomSettings.cpp include/enginelab/app/ListeningRoomSettings.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp
     src/OffByDefaultWindow.cpp include/enginelab/app/OffByDefaultWindow.hpp

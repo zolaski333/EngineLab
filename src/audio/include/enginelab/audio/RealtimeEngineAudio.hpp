@@ -4,6 +4,7 @@
 #include <enginelab/audio/ForcedInductionAcoustics.hpp>
 #include <enginelab/audio/IAudioRenderer.hpp>
 #include <enginelab/audio/IntegerUpsampler.hpp>
+#include <enginelab/audio/ListeningRoom.hpp>
 #include <enginelab/audio/PassByMicrophone.hpp>
 #include <enginelab/audio/PipeRadiationModel.hpp>
 #include <enginelab/audio/BoundaryReconstructionFilter.hpp>
@@ -203,6 +204,11 @@ public:
     void setImpulseResponse(juce::AudioBuffer<float>&& samples,
                             double sourceSampleRate,
                             std::size_t pathIndex);
+    /** The listening environment: the user's room impulse response, the last
+        stage of the chain (before the output safety limiter). Off by default;
+        off, the sound is bit-identical to a build without it. */
+    [[nodiscard]] ListeningRoom& listeningRoom() noexcept { return listeningRoom_; }
+    [[nodiscard]] const ListeningRoom& listeningRoom() const noexcept { return listeningRoom_; }
     [[nodiscard]] std::uint64_t lateEventCount() const noexcept { return lateEvents_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::uint64_t stolenVoiceCount() const noexcept { return stolenVoices_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::uint64_t droppedPendingEventCount() const noexcept { return droppedPendingEvents_.load(std::memory_order_relaxed); }
@@ -860,6 +866,7 @@ private:
     std::size_t allocatedPaths_ { 0 };
     std::array<std::size_t, 4> fdnDelaySamples_ { 1, 1, 1, 1 };
     RealtimeConvolutionBank convolutionBank_;
+    ListeningRoom listeningRoom_;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler_;
     int maximumBlockSize_ { 1 };
     int activeExhaustPreset_ { -1 };

@@ -196,6 +196,10 @@ target_link_libraries(EngineLabRealtimeBudgetHarness PRIVATE
 target_compile_definitions(EngineLabRealtimeBudgetHarness PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
 enginelab_set_warnings(EngineLabRealtimeBudgetHarness)
 
+add_executable(EngineLabListeningRoomBench ListeningRoomBench.cpp)
+target_link_libraries(EngineLabListeningRoomBench PRIVATE EngineLab::Audio)
+enginelab_set_warnings(EngineLabListeningRoomBench)
+
 add_executable(EngineLabAbClipRenderer AbClipRenderer.cpp)
 target_link_libraries(EngineLabAbClipRenderer PRIVATE
     EngineLab::Audio EngineLab::Simulation EngineLab::Foundation EngineLab::Physics

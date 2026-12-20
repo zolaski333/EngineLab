@@ -27,6 +27,7 @@
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
+#include <enginelab/audio/ListeningRoom.hpp>
 #include <enginelab/audio/RealtimeConvolutionBank.hpp>
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/diagnostics/EngineDiagnostics.hpp>
@@ -215,6 +216,10 @@ struct AudioProbeDelta final {
 
 /** --native-rate-audio: synthesise at the probe's rate, as before 2026-10-23. */
 bool nativeRateAudio = false;
+/** --room-ir <file>: the listening room on, with this impulse response
+    (ListeningRoom), at --room-mix (default 1, the room only). */
+std::filesystem::path roomImpulseFile;
+float roomWetMix = 1.0F;
 
 /**
  * Real-wall-clock consumer for the same renderer and SPSC queues used by the
@@ -265,6 +270,17 @@ public:
         if (!nativeRateAudio)
             renderer_.setReferenceSynthesisRate(
                 enginelab::RealtimeEngineAudio::voicedSampleRateHz);
+        if (!roomImpulseFile.empty()) {
+            const auto roomText = roomImpulseFile.string();
+            const auto room = enginelab::ListeningRoom::decode(
+                juce::File(juce::String::fromUTF8(roomText.c_str())));
+            if (!room.ok())
+                throw std::runtime_error("audio probe could not load the room: " + roomText
+                    + " (" + enginelab::describe(room.error).toStdString() + ")");
+            (void)renderer_.listeningRoom().setImpulseResponse(room);
+            renderer_.listeningRoom().setWetMix(roomWetMix);
+            renderer_.listeningRoom().setEnabled(true);
+        }
         renderer_.prepare(sampleRate_, blockSize_);
     }
 
@@ -1084,6 +1100,8 @@ int main(int argc, char** argv) {
         else if (argument == "--audio-rate" && index + 1 < argc)
             audioSampleRate = std::stod(argv[++index]);
         else if (argument == "--native-rate-audio") nativeRateAudio = true;
+        else if (argument == "--room-ir" && index + 1 < argc) roomImpulseFile = argv[++index];
+        else if (argument == "--room-mix" && index + 1 < argc) roomWetMix = std::stof(argv[++index]);
         else if (argument == "--audio-block" && index + 1 < argc)
             audioBlockSize = std::stoi(argv[++index]);
         else if (argument == "--well-mixed-junctions")
@@ -1238,6 +1256,9 @@ int main(int argc, char** argv) {
                   << (forcedInductionPowerNormalisationEnabled
                       ? ", FI band power ON"
                       : ", FI band power OFF")
+                  << (roomImpulseFile.empty() ? std::string {}
+                      : ", listening room ON (" + roomImpulseFile.filename().string()
+                          + ", wet " + std::to_string(roomWetMix) + ")")
                   << (freeRun
                       ? ", paced by accelerated simulated time.\n"
                       : ", paced by wall-clock deadlines.\n")

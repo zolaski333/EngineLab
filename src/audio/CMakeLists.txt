@@ -7,6 +7,7 @@ add_library(EngineLabAudio STATIC
     src/ForcedInductionAcoustics.cpp
     src/FreeFieldObserver.cpp
     src/ImpulseResponseLoader.cpp
+    src/ListeningRoom.cpp
     src/LoopPackExporter.cpp
     src/OfflineAudioExporter.cpp
     src/OfflineRenderChain.cpp

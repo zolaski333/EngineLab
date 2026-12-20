@@ -509,6 +509,13 @@ add_test(NAME EngineLab.PassByMicrophone
     COMMAND EngineLabPassByMicrophoneTests)
 set_tests_properties(EngineLab.PassByMicrophone PROPERTIES TIMEOUT 120)
 
+add_executable(EngineLabListeningRoomTests ListeningRoomTests.cpp)
+target_link_libraries(EngineLabListeningRoomTests PRIVATE EngineLab::Audio)
+enginelab_set_warnings(EngineLabListeningRoomTests)
+add_test(NAME EngineLab.ListeningRoom
+    COMMAND EngineLabListeningRoomTests)
+set_tests_properties(EngineLab.ListeningRoom PROPERTIES TIMEOUT 120)
+
 add_executable(EngineLabAudioWorkshopTests
     AudioWorkshopTests.cpp
     "${CMAKE_SOURCE_DIR}/src/app/src/AudioWorkshopWindow.cpp"
@@ -567,6 +574,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"

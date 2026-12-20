@@ -113,6 +113,9 @@ MainComponent::MainComponent() {
     setOpaque(true);
     setWantsKeyboardFocus(true);
     model_.units.load();
+    listeningRoom_.load();
+    if (listeningRoom_.file.isNotEmpty())
+        (void)loadListeningRoomFile(juce::File(listeningRoom_.file));
 
     refreshEngineChoices();
     topBar_.onEngineSelected = [this](int presetIndex) { selectEngine(presetIndex); };
@@ -517,6 +520,7 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     runtime_->setExhaustPreset(static_cast<AudioExhaustPreset>(exhaustPresetIndex_));
     updateAudioControlAvailability();
     configureImpulseResponse();
+    applyListeningRoom(true);
     if (audioWorkshopWindow_) {
         audioWorkshopWindow_->setEngine(
             config_, catalogRoot_, physicalExhaustTopology_,
@@ -1347,6 +1351,7 @@ ui::MenuState MainComponent::menuState() const {
     state.abKey = actionMap_.shortcut(AppAction::abSwitch);
     state.dynoKey = actionMap_.shortcut(AppAction::dyno);
     state.fullScreenKey = actionMap_.shortcut(AppAction::fullscreen);
+    state.listeningRoom = ui::listeningRoomLabel(listeningRoom_, listeningRoomImpulse_.has_value());
     return state;
 }
 
@@ -1357,9 +1362,10 @@ void MainComponent::showTopMenu(ui::TopMenu which, juce::Component& anchor) {
         if (entry.separatorBefore) menu.addSeparator();
         if (entry.heading.isNotEmpty()) menu.addSectionHeader(entry.heading);
         if (entry.subMenu) {
-            juce::PopupMenu units;
-            model_.units.addMenu(units, [safe] { if (safe) safe->unitsChanged(); });
-            menu.addSubMenu(entry.label, units, entry.enabled);
+            juce::PopupMenu items;
+            if (entry.id == "settings.listeningRoom") addListeningRoomMenu(items);
+            else model_.units.addMenu(items, [safe] { if (safe) safe->unitsChanged(); });
+            menu.addSubMenu(entry.label, items, entry.enabled);
             continue;
         }
         juce::PopupMenu::Item item(entry.label);
@@ -1406,6 +1412,95 @@ void MainComponent::runMenuCommand(const juce::String& id) {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
             window->setFullScreen(!window->isFullScreen());
     } else jassertfalse; // an entry TopMenus lists and nothing runs
+}
+
+bool MainComponent::loadListeningRoomFile(const juce::File& file) {
+    auto decoded = ListeningRoom::decode(file);
+    if (!decoded.ok()) {
+        listeningRoomError_ = describe(decoded.error);
+        return false;
+    }
+    listeningRoomImpulse_ = std::move(decoded);
+    listeningRoomError_ = {};
+    return true;
+}
+
+void MainComponent::applyListeningRoom(bool withImpulse) {
+    if (!audio_) return;
+    auto& room = audio_->listeningRoom();
+    if (withImpulse && listeningRoomImpulse_) (void)room.setImpulseResponse(*listeningRoomImpulse_);
+    room.setWetMix(listeningRoom_.wetMix);
+    room.setEnabled(listeningRoom_.enabled && listeningRoomImpulse_.has_value());
+}
+
+void MainComponent::addListeningRoomMenu(juce::PopupMenu& menu) {
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    const auto loaded = listeningRoomImpulse_.has_value();
+    const auto on = listeningRoom_.enabled && loaded;
+    const auto change = [safe](auto edit) {
+        return [safe, edit] {
+            if (!safe) return;
+            edit(safe->listeningRoom_);
+            safe->listeningRoom_.save();
+            safe->applyListeningRoom(false);
+        };
+    };
+    juce::PopupMenu::Item off(utf8("Off (the engine as recorded at its microphones)"));
+    off.isTicked = !on;
+    off.action = change([](ui::ListeningRoomSettings& settings) { settings.enabled = false; });
+    menu.addItem(std::move(off));
+    const auto name = juce::File(listeningRoom_.file).getFileName();
+    juce::PopupMenu::Item room(name.isEmpty() ? utf8("On (load an impulse response first)")
+                                              : utf8("On: ") + name);
+    room.isEnabled = loaded;
+    room.isTicked = on;
+    room.action = change([](ui::ListeningRoomSettings& settings) { settings.enabled = true; });
+    menu.addItem(std::move(room));
+    if (listeningRoomError_.isNotEmpty())
+        menu.addItem(juce::PopupMenu::Item(utf8("Not loaded: ") + listeningRoomError_).setEnabled(false));
+    juce::PopupMenu::Item choose(utf8("Load impulse response…"));
+    choose.action = [safe] { if (safe) safe->chooseListeningRoomFile(); };
+    menu.addSeparator();
+    menu.addItem(std::move(choose));
+    menu.addSectionHeader(utf8("Wet / dry mix"));
+    for (const auto mix : ui::ListeningRoomSettings::mixChoices) {
+        juce::PopupMenu::Item item(juce::String(juce::roundToInt(mix * 100.0F)) + utf8(" % wet"));
+        item.isTicked = std::abs(listeningRoom_.wetMix - mix) < 1.0e-3F;
+        item.action = change([mix](ui::ListeningRoomSettings& settings) { settings.wetMix = mix; });
+        menu.addItem(std::move(item));
+    }
+}
+
+void MainComponent::chooseListeningRoomFile() {
+    const auto current = juce::File(listeningRoom_.file);
+    fileChooser_ = std::make_unique<juce::FileChooser>(utf8("Load a room impulse response"),
+        current.existsAsFile() ? current : juce::File {}, "*.wav;*.aif;*.aiff;*.flac");
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe](const juce::FileChooser& chooser) {
+            if (!safe) return;
+            const auto file = chooser.getResult();
+            safe->fileChooser_.reset();
+            if (file == juce::File {}) return;
+            // A refused file changes nothing: the room heard stays.
+            auto decoded = ListeningRoom::decode(file);
+            if (!decoded.ok()) {
+                safe->showError(utf8("Impulse response refused"),
+                                file.getFullPathName() + "\n\n" + describe(decoded.error) + ".");
+                return;
+            }
+            safe->listeningRoomImpulse_ = std::move(decoded);
+            safe->listeningRoomError_ = {};
+            safe->listeningRoom_.file = file.getFullPathName();
+            safe->listeningRoom_.enabled = true;
+            safe->listeningRoom_.save();
+            safe->applyListeningRoom(true);
+            if (safe->listeningRoomImpulse_->truncated)
+                safe->showError(utf8("Impulse response shortened"),
+                    file.getFileName() + utf8(" rings longer than ")
+                        + juce::String(ListeningRoom::maximumImpulseSeconds, 0)
+                        + utf8(" s: its tail was cut there (with a short fade), to keep the sound in real time."));
+        });
 }
 
 void MainComponent::unitsChanged() {
