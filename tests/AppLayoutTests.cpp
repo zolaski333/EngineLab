@@ -548,6 +548,8 @@ void checkDataLogViewer() {
               << " ms, whole-log paint " << paintThree << " ms (3 lanes) / " << paintAll
               << " ms (" << channels << " lanes), min of 5\n";
     (void)file.deleteFile();
+}
+
 // The engine plate counts a rotary in rotors, not in faces: the 13B read
 // "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders.
 void checkEnginePlate(const enginelab::EngineCatalogLoadResult& catalog) {
