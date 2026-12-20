@@ -762,10 +762,13 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--trace") {
-        // Measurement only: a lift every 50 ms, at a braking kept (argv[2]).
-        auto rig = std::make_unique<Rig>(catalogueEngine("2JZ"));
-        rig->arm();
-        if (argc > 2) rig->set(calibration::keys::antiLagBrakingKept, std::atof(argv[2]));
+        // Measurement only: a lift every 50 ms, at a braking kept (argv[2]),
+        // an exhaust limit (argv[3]), an aggressiveness (argv[4]), on an
+        // engine (argv[5], 2JZ by default).
+        // A negative braking kept leaves anti-lag off: the plain lift.
+        auto rig = std::make_unique<Rig>(catalogueEngine(argc > 5 ? argv[5] : "2JZ"));
+        if (!(argc > 2 && std::atof(argv[2]) < 0.0)) rig->arm();
+        if (argc > 2 && std::atof(argv[2]) >= 0.0) rig->set(calibration::keys::antiLagBrakingKept, std::atof(argv[2]));
         if (argc > 3) rig->set(calibration::keys::antiLagExhaustLimit, std::atof(argv[3]));
         if (argc > 4) rig->set(calibration::keys::antiLagAggressiveness, std::atof(argv[4]));
         LiftOptions options;

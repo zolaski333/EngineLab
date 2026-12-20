@@ -90,6 +90,53 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Sound, `AbClipRenderer --compare` (each segment levelled), fine minus coarse: rev segments within 1.4 dB a band (K20A 0.4, Hayabusa 0.2); idles up to 4.6 dB (Hayabusa +4.5 at 2 kHz, sport 125 -9.5 at 2 kHz). Clips in `EngineLab-essais/s11`, not listened to.
 - `EngineLab.OutletRefinement` fails with the pass dropped (sport 125 "the outlet ends gain cells") and passes with it. Not measured: part load, the app, a recording.
 - Full `ctest -j 4`: 131/132, `EngineFileVersion` failed (schema-9 files must write back unchanged; the key was always written). Now written only when set: full `ctest -j 4` then 132/132 (1,932 s).
+## 2026-12-20 — Small leads: build and ctest
+
+- VS build green; full ctest -j 4: 131/131 in 1,808 s, alone under the lock. Catalogue `DynoSweepHarness --step 1000`, same binary, old and new `direct_injection` part: byte-identical (SHA-256 7B1CC788...).
+
+## 2026-12-20 — The Big Twin's +15.1 %: a level at the maker's point times a VE hump
+
+- The figure compares the sweep's peak (187.3 N.m at 3,500) with H-D's quoted point (162.7 at 2,500, US J1349, 117 Classic; 156 at 2,750 under EC 134/2014). `DynoSweepHarness --step 250`: 177.2 at 2,500 (+8.9 %), and the peak is 5.7 % over it: 1.089 x 1.057 = 1.151.
+- Torque per unit of air is flat (gross IMEP / delivered VE 12.9-13.1 from 2,000 to 3,500): the hump is breathing, delivered VE 0.988 at 2,500 -> 1.057 at 3,500.
+- One factor each (`--catalog-root` copies, not committed): runner 390 -> 507 mm, primaries 880 -> 1,144 mm, intake centreline 104 -> 94 deg (IVC 10 deg earlier), silencer restriction 0.18 -> 0.50. Peak stays at 3,250-3,500 (a pipe tune would move as 1/L, to ~2,700); level within -1.1 / +3.0 %.
+- Cycle World's measured M8 117 (`measured-curves/`, rear wheel) peaks at 3,000 and rises 3 % from 2,500: the shape matches within 6.3 % RMS (normalised). The level is the open part, +9-11 % against both makers' figures; it is not the pipes, the cam's closing or the silencer. No value retuned.
+
+## 2026-12-20 — The I5's 7,012 rpm on an anti-lag lift is the plain lift, not anti-lag
+
+- `EngineLabAntiLagTests --trace <kept> <limit> <aggr> <engine>` (engine argument new; a negative kept leaves it unarmed). I5 at 1,050 C: the turbine inlet reads 1,073 C at the lift, so anti-lag is held off ("exhaust too hot") from the first frame.
+- Unarmed, the same unloaded lift from 5,000 rpm at full boost: I5 7,044, 2JZ 6,504, EJ25 6,589 rpm. The fuel stays on until the plate, closing with a 0.1 s lag, is under 2 % (0.40 s): +250 to +700 N.m a frame, fuel cut at 0.40 s in every trace.
+- The EJ25's 92,200 rpm shaft (S30) is anti-lag letting go at its heat limit after 1.7 s: the shaft slows from 128,866, it does not overspeed (110,874 on main today).
+- Not changed: cutting the overrun fuel on the pedal instead of the plate (as anti-lag's exit already does, journal 2026-11-14) would change every catalogue lift and its sound: the owner's call.
+
+## 2026-12-20 — The truck's engine brake at 0.57 x: within the sourced range, not boost or timing
+
+- The test's 32 kW/L (416 kW, 13 L, 2,100 rpm) is unsourced and near Jacobs' HPD brake (~28 kW/L at 1,500, ~37 at 2,200; HPD claims 1.5 x a conventional brake). Jacobs' conventional figure: ~20 kW/L at 1,500 rpm by the late 1990s (Kendall, SAE Mobility Engineering, 2016-08-01).
+- `EngineLabEngineBrakeTests --timing` (new, measurement only), designed 12.78 L six: 10.9 kW/L at 1,500 (0.55 x that 20), 18.4 at 2,100 (0.74 x the ~25 a conventional brake gives there if HPD's ~37 is 1.5 x it). Manifold under braking 201 / 279 kPa: the turbo already boosts it.
+- One factor at 2,100: the event's peak -40 / -30 / -20 / -10 / 0 / +10 deg ATDC gives 52 / 92 / 154 / 218 / 235 / 237 kW at 2 mm; 3 mm adds 8-11 % from -10 on. Neither boost nor timing hides a 1.8 x.
+- Left as is (inside the test's 0.5-1.5). Untried lead: brake gas recirculation (a small exhaust lift near intake BDC that refills the cylinder from the pressurised manifold), which production brakes use. Not compared with a measured cylinder pressure.
+
+## 2026-12-20 — The direct-injection part's window: late compression, now the intake stroke
+
+- The DSG session's lead (2026-11-06): an Audi I5 copy naming `injection: direct_injection` misfired at 6,100 rpm WOT. `DynoSweepHarness --catalog-root` copy, `--step 500`: fuel flat at 16.3 g/s from 4,500 rpm, lambda 0.84 -> 0.95 / 1.08 / 1.17 / 1.21 (4,500-6,000), torque 341 N.m at 6,000 against the port I5's 435.
+- Cause: the part's window was 570-690 deg (late compression, a stratified timing); 120 of 720 deg caps five 20 g/s injectors at 16.7 g/s. The designer already replaces it by the intake stroke, 420-600 (Zhao, Lai and Harrington 1999), and sizes the flow.
+- Fixed in the part (no catalogue engine names it; every designed engine sets its own angles): lambda 0.81-0.84 to 6,500, torque 503 / 505 / 442 N.m at 2,000 / 3,500 / 6,000 (port 474 / 477 / 435: charge cooling, as the designed K20's +5.6 %). Fuel tops at 24.9 g/s: a 2.5 L at 2.5 bar fills this part's 20 g/s near 6,000 rpm (the real EA855 adds port injection).
+- `EngineLab.EngineDesign` checks the part's window; it fails with the old part (runtime file, same binary). Not measured: the app, a two-stroke.
+
+## 2026-12-20 — The gas-dynamics test's 0xC0000005 after "passed": not reproduced on main
+
+- `EngineLabGasDynamicsTests` run 30 times on main (2347d73), alone under the lock: 30 exits 0. The gas-dynamics library starts no thread, so nothing outlives `main`.
+- The one crash (S14's branch) came while that session killed a lingering `vctip.exe` during a `Start-Process -Wait`; five reruns there exited 0. Left as an environment event; reopen on a second sighting.
+
+## 2026-12-20 — AudioAbHarness's 0xC0000409: gone since UA-08; its RT60 reads silence
+
+- On main the harness runs the whole catalogue, 18 engines, exit 0. The abort was audit UA-08's full thermoacoustic queue (no consumer), fixed 2026-11-16; the entries of 2026-11-02 and 2026-11-05 predate it.
+- Found, not fixed: `audio-ab-rt60.csv` reads 0.000 s, peak 0.0000 on every engine. Its decay probe feeds a pulse through `exhaustRunnerPressureKpa`, which the renderer's thermoacoustic path no longer voices; the column has measured nothing since (journal 2026-11-16's "UNMEASURABLE" on the K20A).
+
+## 2026-12-20 — AbClipRenderer's redline x 1.03: intended
+
+- The target is the designer's limiter (3 % over the redline) and the export's showcase target; AbClipRenderer and `makeDefaultOfflineAudioScenario` share it. It sits above every catalogue engine's soft limiter start (cut - 220 rpm), so the brake lets go there: by 5-20 rpm only on the CP2 family and RD350.
+- `OfflineAudioExporter` stage speeds, limiter stage (max / mean against the cut): K20A 8,508 / 8,442 (8,700), LS3 6,499 / 6,474 (6,700), CP3 11,311 / 11,107 (11,500), Big Twin 5,701 / 5,498 (5,900): all hold in the soft band, none reaches the hard cut, the brake is off.
+- Not a bug; a comment says so at the factor. Following the ECU's own limit is S03's D04, which waits on the owner (it changes the export's sound). Not measured: the CP2 family and RD350 stages.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

@@ -698,8 +698,17 @@ Clip renderTrajectory(const EngineConfig& baseConfig, double sampleRate,
     // listening pass reported the idle as unrecognisable; it was never an idle.
     // See `makeDefaultOfflineAudioScenario` for the measured settle figures.
     const auto idleRpm = std::max(300.0, config.idleRpm);
-
-    // Phase timing comes from the caller so the segment table and the render
+    // The rev-up and limiter target, redline x 1.03, is meant to sit above
+    // the ECU's limiter so the brake lets go there: it is the designer's own
+    // limiter (`rev_limit_rpm`, 3 % over the redline) and the export's
+    // showcase target (`makeDefaultOfflineAudioScenario`). Measured on the
+    // export (journal 2026-12-20): every catalogue engine's target is above
+    // its soft limiter's start (cut - 220 rpm), and in the limiter stage the
+    // K20A, LS3, CP3 and Big Twin hold in that band (max 8,508 / 6,499 /
+    // 11,311 / 5,701 rpm against cuts at 8,700 / 6,700 / 11,500 / 5,900) with
+    // the brake off. The CP2 family and RD350 targets sit only 5-20 rpm into
+    // the band. Following the ECU's limit instead waits on the owner's call
+    // for the export (S03's D04), which this tool would follow. so the segment table and the render
     // cannot drift apart; see `TrajectoryTiming`.
     const auto crank = timing.crankSeconds;
     const auto idleHold = timing.idleHoldSeconds;
