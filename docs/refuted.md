@@ -67,6 +67,16 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   plates' WOT loss (it was the orifice damping the ram wave, journal
   2026-11-22); Mazda's published 13B port areas as its
   high-rpm gap (+0.4 % at 8,500), or its VDI (no fixed runner passes +1.6 %).
+  A generic full-load filling deficit (journal 2026-10-30: VE 1.07-1.13
+  implied for the K20 at 7,000 rpm, the model 1.00): it was inferred from
+  the constant-gamma gas's BSFC of 209-233 g/kWh. Under today's gas the
+  model burns 248-289 g/kWh at the makers' points and, holding its own
+  efficiency, pumping and friction, the makers' torque at their rating air
+  (99 kPa dry, 25 C) needs a delivered VE 0-5 % above the model's (LS3,
+  Hayabusa, CP2, CP3, CP4); the K20A's 10 % is its unsourced cam phaser
+  map, not the gas exchange. The intake port plateau at 0.65 moves the
+  others 0-2 %; the WOT residual (1.5-4.9 %) leaves no room (journal
+  2026-12-06).
 - **Backfire** (journal 2026-10-24/25): "1-D cannot carry a front" (it rises in
   0.2-0.8 ms); "the heat is too slow to become a wave"; the EVO timing as
   what silences a pop (the 100 kPa source bound did clip it: now 1 MPa); slugs collecting in the muffler (phi
