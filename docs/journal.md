@@ -5,10 +5,17 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-20 — The I5's 7,012 rpm on an anti-lag lift is the plain lift, not anti-lag
+
+- `EngineLabAntiLagTests --trace <kept> <limit> <aggr> <engine>` (engine argument new; a negative kept leaves it unarmed). I5 at 1,050 C: the turbine inlet reads 1,073 C at the lift, so anti-lag is held off ("exhaust too hot") from the first frame.
+- Unarmed, the same unloaded lift from 5,000 rpm at full boost: I5 7,044, 2JZ 6,504, EJ25 6,589 rpm. The fuel stays on until the plate, closing with a 0.1 s lag, is under 2 % (0.40 s): +250 to +700 N.m a frame, fuel cut at 0.40 s in every trace.
+- The EJ25's 92,200 rpm shaft (S30) is anti-lag letting go at its heat limit after 1.7 s: the shaft slows from 128,866, it does not overspeed (110,874 on main today).
+- Not changed: cutting the overrun fuel on the pedal instead of the plate (as anti-lag's exit already does, journal 2026-11-14) would change every catalogue lift and its sound: the owner's call.
+
 ## 2026-12-20 — The truck's engine brake at 0.57 x: within the sourced range, not boost or timing
 
 - The test's 32 kW/L (416 kW, 13 L, 2,100 rpm) is unsourced and near Jacobs' HPD brake (~28 kW/L at 1,500, ~37 at 2,200; HPD claims 1.5 x a conventional brake). Jacobs' conventional figure: ~20 kW/L at 1,500 rpm by the late 1990s (Kendall, SAE Mobility Engineering, 2016-08-01).
-- `EngineLabEngineBrakeTests --timing` (new, measurement only), designed 12.78 L six: 10.9 kW/L at 1,500 (0.55 x that 20), 18.4 at 2,100 (0.74 x 1.5 x HPD-scaled ~25). Manifold under braking 201 / 279 kPa: the turbo already boosts it.
+- `EngineLabEngineBrakeTests --timing` (new, measurement only), designed 12.78 L six: 10.9 kW/L at 1,500 (0.55 x that 20), 18.4 at 2,100 (0.74 x the ~25 a conventional brake gives there if HPD's ~37 is 1.5 x it). Manifold under braking 201 / 279 kPa: the turbo already boosts it.
 - One factor at 2,100: the event's peak -40 / -30 / -20 / -10 / 0 / +10 deg ATDC gives 52 / 92 / 154 / 218 / 235 / 237 kW at 2 mm; 3 mm adds 8-11 % from -10 on. Neither boost nor timing hides a 1.8 x.
 - Left as is (inside the test's 0.5-1.5). Untried lead: brake gas recirculation (a small exhaust lift near intake BDC that refills the cylinder from the pressurised manifold), which production brakes use. Not compared with a measured cylinder pressure.
 
