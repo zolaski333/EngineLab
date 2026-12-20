@@ -1,6 +1,7 @@
 // The main window's own components, built for real (audit lot 7): the key
 // map's conflicts and reserved chords, the top bar at the narrowest window,
-// the telemetry tab's height with VTEC, the readout strip at its narrowest.
+// the telemetry tab's height with VTEC, the readout strip at its narrowest,
+// the engine plate's line (a rotary counted in rotors).
 // ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each layout checked.
 
 #include <enginelab/app/ActionMap.hpp>
@@ -346,6 +347,34 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+// The engine plate counts a rotary in rotors, not in faces: the 13B read
+// "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders.
+void checkEnginePlate(const enginelab::EngineCatalogLoadResult& catalog) {
+    const auto find = [&catalog](std::string_view name) {
+        const auto entry = std::find_if(catalog.entries.begin(), catalog.entries.end(),
+            [name](const auto& candidate) { return candidate.config.name.find(name) != std::string::npos; });
+        require(entry != catalog.entries.end(), "catalog has " + std::string(name));
+        return entry->config;
+    };
+    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
+    const auto thinSpace = juce::String::fromUTF8("\xe2\x80\x89");
+    const auto cubic = juce::String::fromUTF8(" cm\xc2\xb3");
+    auto rotary = find("13B");
+    require(rotary.cycle == enginelab::EngineCycle::rotary && rotary.rotary.rotorCount == 2U,
+            "the 13B is a two-rotor rotary");
+    // R 105, e 15, b 80 mm: 3 sqrt(3) R e b = 654.7 cc a face, 1,309 cc in all
+    // (Mazda's 654 cc is the same figure, rounded down).
+    const auto plate = enginelab::ui::engineSpecLine(rotary);
+    require(plate == "Rotary, 2 rotors" + dot + "1" + thinSpace + "309" + cubic,
+            "the 13B's plate gives rotors and their displacement: " + plate.toStdString());
+    rotary.forcedInduction.enabled = true;
+    rotary.forcedInduction.type = enginelab::ForcedInductionType::turbocharger;
+    require(enginelab::ui::engineSpecLine(rotary).endsWith(dot + "turbo"), "a turbo rotary's plate says turbo");
+    const auto k20 = enginelab::ui::engineSpecLine(find("K20"));
+    require(k20.startsWith("Inline-4" + dot) && k20.contains(juce::String::fromUTF8("86 \xc3\x97 86 mm")),
+            "a piston engine's plate keeps its layout, bore and stroke: " + k20.toStdString());
+}
+
 } // namespace
 
 int main() {
@@ -364,7 +393,8 @@ int main() {
     checkTelemetry(catalog);
     checkLayoutSummary(catalog);
     checkReadouts(catalog);
-    std::cout << "App layout: theme, key map, top bar, telemetry and readouts PASS\n";
+    checkEnginePlate(catalog);
+    std::cout << "App layout: theme, key map, top bar, telemetry, readouts and engine plate PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     return 0;
 }

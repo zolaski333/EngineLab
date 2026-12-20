@@ -48,13 +48,16 @@ figure measured on one platform is not comparable with the other.
 Then:
 
 1. pick an engine in the selector at the top of the window;
-2. hold `A` to switch the ignition on, then hold `S` to crank;
+2. press `A` to switch the ignition on (it toggles), then hold `S` to crank;
 3. throttle with `Q` (1 %), `W` (10 %), `E` (20 %) and `R` (100 %);
 4. press `D` for an automatic dyno run, `Tab` to cycle the side panel
    (dyno, telemetry, audio, diagnostics).
 
 Large engines (V8, V12) can fall below real time on a modest CPU; the realtime
 factor is shown in the diagnostics.
+
+New to EngineLab? The [user guide](docs/user-guide.md) walks through every
+window, from the first start to the designer, the ECU tables and sound export.
 
 ---
 
@@ -149,7 +152,7 @@ are off by default; an engine without them sounds and runs as before.
   4,000 rpm on the tachometer is 4,000 rpm on screen. X-ray or solid block,
   layers (all, combustion, mechanical, gas flow), front / side / three-quarter
   views, a 0.25x or 0.5x simulation speed (the sound slows too) and a 1:50 or
-  1:250 stroboscope (the picture only), motion blur and a frame-rate cap from 30
+  1:250 stroboscope or a freeze (the picture only), motion blur and a frame-rate cap from 30
   fps to unlimited. The exhaust and intake are laid out from the engine's own
   configuration — the component graph with its real lengths, diameters and
   volumes (4-2-1, X-pipe, twin mufflers…), runners, plenum, throttle bores,
@@ -257,10 +260,10 @@ under **Units** in the same menu.
 
 | Input | Default action |
 |---|---|
-| hold `A` / `S` | ignition / starter |
+| `A` / hold `S` | ignition on / off / starter |
 | `Q`, `W`, `E`, `R` | throttle 1 %, 10 %, 20 %, 100 % |
 | `D` / `H` | automatic dyno / hold engine speed |
-| `6` | dyno: continuous ramp instead of steps, on / off |
+| `6` | dyno: 250 rpm steps instead of the continuous 500 rpm/s ramp (the default), on / off |
 | `F` | full screen |
 | `7` | A/B: switch between the two kept versions of the engine |
 | `P` / `Tab` | pause / next side-panel tab |
@@ -351,6 +354,7 @@ never from the simulator's own output.
 The [documentation index](docs/README.md) lists every guide. The main entry
 points:
 
+- [User guide](docs/user-guide.md) — using the application, end to end;
 - [VISION.md](VISION.md) — what EngineLab is for and how success is judged;
 - [Architecture](docs/architecture.md) and
   [simulation model](docs/simulation-model.md);

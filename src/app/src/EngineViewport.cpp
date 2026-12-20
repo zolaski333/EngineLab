@@ -413,7 +413,8 @@ void CyclePanel::paint(juce::Graphics& g) {
         const auto stroke = strokeIndexOf(cycle_, phase);
         g.setFont(monoFont(11.0F));
         g.setColour(colours::muted);
-        g.drawText(labels_[i], row.removeFromLeft(28.0F), juce::Justification::centredLeft, false);
+        g.drawText(labels_[i], row.removeFromLeft(cycle_ == EngineCycle::rotary ? 40.0F : 28.0F),
+                   juce::Justification::centredLeft, false);
         g.setColour(strokeColour(stroke));
         g.drawText(strokeNames[stroke], row.removeFromRight(78.0F), juce::Justification::centredRight, false);
         const auto track = row.withSizeKeepingCentre(row.getWidth() - 8.0F, 6.0F);
@@ -436,7 +437,8 @@ void CyclePanel::paint(juce::Graphics& g) {
     if (labels_.size() > cycleMaximumRows) {
         g.setFont(uiFont(11.5F));
         g.setColour(colours::label);
-        g.drawText("+" + juce::String(static_cast<int>(labels_.size() - cycleMaximumRows)) + " more cylinders",
+        g.drawText("+" + juce::String(static_cast<int>(labels_.size() - cycleMaximumRows))
+                       + (cycle_ == EngineCycle::rotary ? " more faces" : " more cylinders"),
                    area.removeFromTop(cycleRowHeight), juce::Justification::centredLeft, false);
     }
 }
@@ -1415,8 +1417,14 @@ void EngineViewport::showScene(std::shared_ptr<const render::EngineModel3D> scen
                                     authored.rightMicrophoneM.y - authored.leftMicrophoneM.y,
                                     authored.rightMicrophoneM.z - authored.leftMicrophoneM.z);
     microphoneSpacingM_ = std::isfinite(spacing) && spacing > 0.01 && spacing < 2.0 ? spacing : 0.36;
+    // A rotary's rows are its rotors' faces, three a rotor in the order the
+    // file lists them: named as the exhaust designer names them ("Rotor 1,
+    // face 2"), shortened to fit the row.
     std::vector<juce::String> labels;
-    for (const auto& cylinder : config.cylinders) labels.push_back("C" + juce::String(cylinder.id));
+    for (std::size_t index = 0; index < config.cylinders.size(); ++index)
+        labels.push_back(config.cycle == EngineCycle::rotary
+            ? "R" + juce::String(static_cast<int>(index / 3) + 1) + " F" + juce::String(static_cast<int>(index % 3) + 1)
+            : "C" + juce::String(config.cylinders[index].id));
     cycle_.setCylinders(std::move(labels), config.cycle);
     {
         const std::lock_guard lock(sharedMutex_);
