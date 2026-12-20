@@ -1357,52 +1357,31 @@ void EngineViewport::applyExhaustEdit(double lengthMm, double diameterMm) {
     }
 }
 
+namespace {
+/** Shown before the view's hints while a loaded engine's scene is built. */
+[[nodiscard]] juce::String buildingPrefix() { return juce::String::fromUTF8("building the 3-D view\xe2\x80\xa6  \xc2\xb7  "); }
+} // namespace
+
 void EngineViewport::setEngine(const EngineConfig& config) {
-    // A build still running for an earlier engine is dropped when it ends.
-    ++sceneGeneration_;
-    queuedScene_.reset();
-    std::shared_ptr<const render::EngineModel3D> scene;
-    try {
-        scene = std::make_shared<const render::EngineModel3D>(config);
-    } catch (const std::exception&) {
-        scene.reset();
-    }
-    showScene(std::move(scene), config);
+    // Nothing of the engine before is drawn, inspected or edited while this
+    // one's scene is built: an edit there would apply that engine's config.
+    reselect_.reset();
+    showScene(nullptr, config);
+    scenes_.request(config);
+    if (!infoText_.startsWith(buildingPrefix())) infoText_ = buildingPrefix() + infoText_;
+    repaint(infoArea());
 }
 
-void EngineViewport::updateEngine(const EngineConfig& config) {
-    ++sceneGeneration_;
-    if (sceneBuild_.valid()) {
-        // The running build ends on an older engine: this one waits behind it.
-        queuedScene_ = config;
-        return;
-    }
-    startSceneBuild(config);
-}
-
-void EngineViewport::startSceneBuild(EngineConfig config) {
-    sceneBuild_ = std::async(std::launch::async, [config = std::move(config), generation = sceneGeneration_]() {
-        BuiltScene built { nullptr, config, generation };
-        try {
-            built.scene = std::make_shared<const render::EngineModel3D>(built.config);
-        } catch (const std::exception&) {
-            built.scene.reset();
-        }
-        return built;
-    });
-}
+void EngineViewport::updateEngine(const EngineConfig& config) { scenes_.request(config); }
 
 void EngineViewport::takeBuiltScene() {
-    if (!sceneBuild_.valid()
-        || sceneBuild_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        return;
-    auto built = sceneBuild_.get();
-    if (queuedScene_) {
-        startSceneBuild(std::move(*queuedScene_));
-        queuedScene_.reset();
-        return;
+    auto built = scenes_.take();
+    if (!built) return;
+    showScene(std::move(built->scene), built->config);
+    if (infoText_.startsWith(buildingPrefix())) {
+        infoText_ = infoText_.fromFirstOccurrenceOf(buildingPrefix(), false, false);
+        repaint(infoArea());
     }
-    if (built.generation == sceneGeneration_) showScene(std::move(built.scene), built.config);
 }
 
 void EngineViewport::showScene(std::shared_ptr<const render::EngineModel3D> scene, const EngineConfig& config) {
@@ -3661,6 +3640,7 @@ void EngineViewport::refresh() {
         } else {
             text = utf8("2-D cutaway  \xc2\xb7  wheel to zoom, drag to pan, double-click to recentre");
         }
+        if (scenes_.pending() && !scene_) text = buildingPrefix() + text;
         if (text != infoText_) {
             infoText_ = text;
             repaint(infoArea());

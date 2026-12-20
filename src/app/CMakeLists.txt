@@ -20,7 +20,7 @@ target_sources(EngineLabApp PRIVATE
     src/FuelEditing.cpp src/FuelWindow.cpp src/EquipmentWindow.cpp src/PassByWindow.cpp src/WavRecorder.cpp
     src/EngineDesignerWindow.cpp src/ExhaustDesignerWindow.cpp
     src/Theme.cpp src/Widgets.cpp src/DashboardModel.cpp src/TopBar.cpp src/ControlPanel.cpp
-    src/EngineViewport.cpp src/EngineScene.cpp src/ReadoutStrip.cpp src/DynoPanel.cpp src/SidePanel.cpp src/StatusBar.cpp
+    src/EngineViewport.cpp src/SceneBuildQueue.cpp src/EngineScene.cpp src/ReadoutStrip.cpp src/DynoPanel.cpp src/SidePanel.cpp src/StatusBar.cpp
     src/UnitFormat.cpp include/enginelab/app/UnitFormat.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp

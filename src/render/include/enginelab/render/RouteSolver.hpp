@@ -51,6 +51,15 @@ struct TubeContact final {
                                       const std::vector<float>* radii, float radius = 0.0F,
                                       std::size_t skipFrom = 0, std::size_t skipTo = 0);
 
+/**
+ * Whether tubeContact(q, reach, tube.points, &tube.radii).depth exceeds
+ * `allowance` (>= 0), with the same answer bit for bit: a point farther from
+ * the tube's bounding box than any overlap allows is answered without the
+ * contact. The exhaust layout asks this of every candidate place's every
+ * point against every other tube (most of an X16's 2.4 s scene).
+ */
+[[nodiscard]] bool tubeOverlapExceeds(Vec3 q, float reach, const RouteTube& tube, float allowance);
+
 /** A pipe whose path the router chooses. */
 struct RoutedPipe final {
     /** In: a first guess from the start to the end. Out: the route, in

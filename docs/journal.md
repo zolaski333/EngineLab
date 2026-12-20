@@ -12,6 +12,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Doubts, not fixed: viewport hint ellipsised at 1,440 px; dyno peak power below the live reading during a run; odd dyno axis ticks; Diagnostics' fixed Nm / kPa; "m2" in two unit strings; the ECU scalar page's raw unit tokens; piston-speed rows on a rotary or two-stroke; "Fit VTEC cams" offered on the 2JZ.
 - Not checked: the 13B and RD350 running (the bench's 5 s crank leaves them at 0 rpm), a W12/X16 or two-stroke single (not in the catalogue), real 4K, menus other than Design, the key-binding / units / save / JSON / anti-lag Advanced dialogs, the Vehicle window at 150 %. S33's engine plate and S25's ECU page are on unmerged branches.
 - VS build green at d95d29e; full ctest -j 4: 131/131 in 1,874 s, alone. Not seen by the owner in the app.
+## 2026-12-10 — Loading an engine: the 3-D scene off the message thread (S34)
+
+- Where it went (`SamplingProfiler` on `SceneExport`, designed X16): 89 % in `EngineModel3D`'s exhaust layout; 62 % in `tubeContact`, of it 36 % the collector placement's clear-of test (every candidate place's every point against every other tube), 19 % the route relaxation; the GL upload runs on the OpenGL thread (not timed).
+- Scene build (`SceneExport --time-pose 1`, one run each, reference PC) before -> after two exact culls (a tube's bounding box; a segment out of reach): X16 automatic 2,432 -> 1,110 ms, W12 automatic 1,754 -> 973, LS3 434 -> 287; designed 84 engines 61.6 -> 37.3 s, catalogue 2.15 -> 1.47 s. Mean by shape after: I4 108, V8 195, V12 389, X12 746, W12 902, X16 962 ms (~cylinders^1.7). `--checksum on`: all 102 scenes bit-identical.
+- `setEngine` now builds on a worker too (`SceneBuildQueue`). `--ui-bench --switch-to`, K20A -> LS3, 3 interleaved rounds: message thread 467-489 ms with the old synchronous build (298-305 ms of it the scene) -> 164-203 ms (scene 0.7-1.2 ms); the scene shows 0.47-0.51 s after the switch either way. EJ25: 223-234 -> 157-179 ms.
+- What still holds the thread on a switch (temporary probes, not kept): 80-105 ms stopping the audio and freeing the old runtime, 75-90 ms reopening the audio device (`setAudioChannels`), 7 ms validation, 6-8 ms the new runtime. Not scene work; not changed.
+- Not measured: the V16 two-stroke (S12's file has 16 exhaust paths, past main's 8: no 3-D model on main), the owner's X16 save (designed X16s used), the GL upload's time. Relaxation itself (`keepLengths`, `keepBends`, 31 % after) not touched: faster would change the floats.
+- `EngineLab.SceneBuildQueue` fails with the build made synchronous, passes as built. VS build green; full ctest -j 4: 132/132 in 1,858 s, alone. Not pushed; not seen by the owner.
 
 ## 2026-12-05 — main after merging the Blair, S29 and S18 branches
 

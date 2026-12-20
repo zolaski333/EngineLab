@@ -2,6 +2,7 @@
 
 #include <enginelab/app/DashboardModel.hpp>
 #include <enginelab/app/EngineScene.hpp>
+#include <enginelab/app/SceneBuildQueue.hpp>
 #include <enginelab/app/Widgets.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/foundation/GasFieldSnapshot.hpp>
@@ -319,14 +320,18 @@ public:
     /** Asks the runtime to simulate at this pace: physics and sound slow
         down together, unlike the stroboscope, which only slows the picture. */
     std::function<void(double timeScale)> onTimeScaleRequested;
-    /** Rebuilds the 3-D model; call after every engine change. */
+    /** Another engine: the old scene goes at once, and the new one is
+     *  built on a worker; refresh() shows it once it is ready. Built here,
+     *  a scene held the whole window 0.1-0.7 s for a catalogue engine,
+     *  2.3 s for an X16, 12.6 s for a V16 two-stroke (S12, 2026-12-06). */
     void setEngine(const EngineConfig&);
-    /** The same for an edit the running engine takes live: the model is
-     *  built on a worker and refresh() shows it once it is ready, the old
-     *  one drawn meanwhile. Built here, a scene took 15-420 ms of the message
+    /** The same for an edit the running engine takes live, the old scene
+     *  drawn meanwhile. Built here, a scene took 15-420 ms of the message
      *  thread, twice for an edit touching two groups, and the view froze on
      *  every edit (owner 2026-11-27). */
     void updateEngine(const EngineConfig&);
+    /** Whether a scene asked for is still being built. */
+    [[nodiscard]] bool scenePending() const noexcept { return scenes_.pending(); }
     void stepLayer(int delta);
     /** Shows the 2-D cutaway for this session without touching the saved
         renderer setting (the interface bench's `--renderer 2d`). */
@@ -470,24 +475,11 @@ private:
         std::optional<render::PartRole> role {};
     };
     std::optional<Reselect> reselect_;
-    /** A scene and the engine it was built from. */
-    struct BuiltScene final {
-        std::shared_ptr<const render::EngineModel3D> scene;
-        EngineConfig config;
-        std::uint64_t generation { 0 };
-    };
     void showScene(std::shared_ptr<const render::EngineModel3D>, const EngineConfig&);
-    void startSceneBuild(EngineConfig);
-    /** Shows the worker's scene when it is ready and the latest asked for;
-     *  starts the one queued behind it. */
+    /** Shows the worker's scene when it is ready and the latest asked for. */
     void takeBuiltScene();
-    /** At most one build runs: a std::future from std::async waits for its
-     *  work when it is destroyed, so one is never dropped while running. */
-    std::future<BuiltScene> sceneBuild_;
-    std::optional<EngineConfig> queuedScene_;
-    /** Counts every engine asked for, so that a build overtaken by a later
-     *  one is dropped. */
-    std::uint64_t sceneGeneration_ { 0 };
+    /** Every scene, a loaded engine's as an edited one's, is built here. */
+    SceneBuildQueue scenes_;
     GasProbeTrace gasProbe_;
     /** Where along the selected duct the click landed, 0..1 from its inlet. */
     float probeStation_ { 0.5F };

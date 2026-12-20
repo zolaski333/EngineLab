@@ -566,6 +566,20 @@ if(MSVC)
     target_link_options(EngineLabAppLayoutTests PRIVATE /STACK:8388608)
 endif()
 
+# The engine view's scenes are built off the thread that asks (S12 2026-12-06:
+# a loaded engine froze the window up to 12.6 s); no JUCE needed.
+add_executable(EngineLabSceneBuildQueueTests
+    SceneBuildQueueTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/app/src/SceneBuildQueue.cpp")
+target_include_directories(EngineLabSceneBuildQueueTests PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/app/include")
+target_link_libraries(EngineLabSceneBuildQueueTests PRIVATE EngineLab::Render EngineLab::Catalog)
+target_compile_definitions(EngineLabSceneBuildQueueTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabSceneBuildQueueTests)
+add_test(NAME EngineLab.SceneBuildQueue COMMAND EngineLabSceneBuildQueueTests)
+set_tests_properties(EngineLab.SceneBuildQueue PROPERTIES TIMEOUT 120)
+
 if(TARGET EngineLabComparisonHarness)
     add_test(NAME EngineLab.CatalogPhysics COMMAND EngineLabComparisonHarness
         --output "${CMAKE_BINARY_DIR}/catalog-physics-test"

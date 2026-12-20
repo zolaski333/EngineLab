@@ -202,7 +202,19 @@ private:
         double lastThreadCpu { 0.0 };
         double lastProcessCpu { 0.0 };
         std::vector<ui::UiBenchSample> samples;
+        /** --switch-to: wall ms the switch held the message thread, of it the
+            new runtime's construction, and from the switch to the new scene
+            shown; negative until measured. */
+        double switchMs { -1.0 };
+        double switchRuntimeMs { -1.0 };
+        double switchViewMs { -1.0 };
+        double switchSceneShownMs { -1.0 };
+        double switchWall { 0.0 };
     } benchRun_;
+    /** Wall ms the last engine load spent building its runtime and handing
+        the engine to the 3-D view (read by --ui-bench --switch-to). */
+    double lastLoadRuntimeMs_ { 0.0 };
+    double lastLoadViewMs_ { 0.0 };
     /** Repaints every panel after the display units changed. */
     void unitsChanged();
     void startEngineScriptWatcher(const std::filesystem::path&);
