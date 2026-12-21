@@ -216,6 +216,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - What still holds the thread on a switch (temporary probes, not kept): 80-105 ms stopping the audio and freeing the old runtime, 75-90 ms reopening the audio device (`setAudioChannels`), 7 ms validation, 6-8 ms the new runtime. Not scene work; not changed.
 - Not measured: the V16 two-stroke (S12's file has 16 exhaust paths, past main's 8: no 3-D model on main), the owner's X16 save (designed X16s used), the GL upload's time. Relaxation itself (`keepLengths`, `keepBends`, 31 % after) not touched: faster would change the floats.
 - `EngineLab.SceneBuildQueue` fails with the build made synchronous, passes as built. VS build green; full ctest -j 4: 132/132 in 1,858 s, alone. Not pushed; not seen by the owner.
+
 ## 2026-12-06 — Three or four valves a side (review D06, D07; owner's notes N15, N16)
 
 - No catalogue or reference piston engine has three or four valves a side (the 13B's three "intakes" are ports, written). Heywood Table 6.1 stops at two a side; the rule beyond (`ValveSizing.hpp`) shares a two-valve side's head area, d = d2 x sqrt(2/n): 0.327 B for three intakes, against 0.311 (YZF-R1 1998, 23.0/74) and 0.332 (VW/Audi 1.8T 20V, 26.9/81). Four a side has no round-bore engine to check: extrapolated.
@@ -225,6 +226,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - 3-D: up to four a side at the simulator's diameters; three or four on an arc inside the bore. SceneExport: only the valve parts of engines without written diameters change. Two a side keep their row: at 0.40 B the intakes reach 0.504 B (not moved); one a side, intake and exhaust overlap by 1.5 % of the bore (as the catalogue LS3's written valves already did).
 - Not measured: sound of a 3- or 4-valve engine, any engine at real time, a 5-valve recording. Images: `EngineLab-essais/s04-soupapes/`.
 - Merged onto `claude/integration-group1` (2026-12-21): main's valve-area signature kept, the share applied to its two-valve ratio. DynoSweep `--step 1000` and the 24 AudioRender WAVs byte-identical to it; ValveSizing fails on its sources. ctest -j 4: 140/141, AudioRender's runtime check (Merlin on the safety limiter, physics overruns under load) failed, passed alone.
+
 ## 2026-12-06 — Full-load filling (S20): no generic air deficit; the K20A's gap is its cam phaser map
 
 - Claim tested: journal 2026-10-30's VE 1.07-1.13 implied for the K20 at 7,000 rpm. It came from the constant-gamma gas's BSFC (209-233 g/kWh); today the model burns 248-289 g/kWh at the makers' points (lambda 0.88-0.90). Heywood's figs. 6-8/6-10/6-11 read 0.80-0.95 for older two-valve engines; no public WOT airflow exists for any catalogue engine.
@@ -235,19 +237,6 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - A/B clips (AbClipRenderer, -20 LUFS a segment) in `EngineLab-essais/s20-remplissage/ab-phaseur-k20a`, not listened to: rev-up +0.6 dB before normalisation, octave bands -0.7..-1.3 dB at 63-250 Hz, +0.8..+1.3 dB at 4-16 kHz; idle within 0.2 dB.
 - Refuted (`refuted.md`, Intake). Not measured: turbo engines at rating air, AudioRenderHarness, real time (no physics change by default). No new test (no fix). VS build green; full ctest -j 4: 131/131 in 1,681 s, alone.
 
-## 2026-12-05 — main after merging the Blair, S29 and S18 branches
-
-- Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
-- The owner listened to S18's A/B (`ab-delai-allumage`) and accepted all three.
-- VS build green; full ctest -j 4: 131/131 in 1,697 s, no rerun.
-- Not pushed, not released; not seen in the app.
-## 2026-12-05 — The RC8's lean BSFC is its spark map and its turbine, not the combustion (S19)
-
-- Owner's RC8 (`DynoSweepHarness --saved-engine --saved-ecu --energy-balance`, main 7ddf8b9): its own map (lambda 0.905) 230-305 g/kWh, heavy knock on 100 % of cycles at 4,000-7,000 (knock control off). `--lambda 1.4`, 3.5 bar: 215-312 g/kWh, completeness 0.96-0.97 (no misfire, no partial burn), CA50 24-32 deg ATDC: every boosted cell sparks at 10 deg BTDC, where the knock-limit curve (measured at build at 196-198 kPa; the boost is now 354) holds it.
-- Spark sweeps on a scratch copy without the curve (`--advance-offset` 0-20): lambda 1.4 at its best knock-free spark (+5 to +15 deg, CA50 15-22 ATDC) 196 / 207 / 211 / 215 / 215 g/kWh at 2,000-6,000 rpm, the ~212 of 610 hp on the 95 kg/h fuel-flow limit. 8,000-9,000 stays 250-282: pumping 5-7 % of the fuel (exhaust 450-550 kPa against 352, the turbo at 1.30-1.33 x its design speed: the owner's turbine, full boost at 4,500) and friction 4-5 %; more spark knocks. An intercooler (0.7, scratch) moves the knock but not that: pumping 9-11 %, 253-282 g/kWh at +25 deg.
-- Against Quader SAE 760760 fig. 14 (CFR, CR 8.3, MBT): ISFC at phi 0.7 about 0.96 x phi 1.0's, rising a few % only at the lean limit. The model, indicated at the best spark, lambda 1.4 over 1.0: K20A WOT 0.950-0.957, K20A at 60 kPa 0.948-0.972, RC8 at 100 kPa 0.948-0.972. MBT moves +5 to +15 deg from 1.0 to 1.4 (Quader figs. 15-16: about +15-20 on the slower CFR). Heywood 9.4.3: lean, the MBT line needs more advance; partial burns come first from a retarded spark.
-- No term responsible: nothing changed. Automatic spark calibration is refused; the map, the knock-limit curve and the turbine are the owner's. The lean misfire knee (lambda 1.60, no CR term, where Quader 741055 moves the limit phi 0.82 -> 0.69 for CR 6 -> 10) is not reached at 1.4 and stays (EJ25 tip-in untouched).
-- Not measured: the real engine's map, turbo or BSFC point (212 g/kWh is a derived figure); sound, idles, real time, ctest (no code changed). Boosted sweeps with +10 deg or more do not start below 5,000-6,000 rpm (the harness's free-rev start): those rows are not results.
 ## 2026-12-06 — Limits on the pops-and-bangs map (S25)
 
 - Built, off by default: four ECU table settings on the existing late-spark overrun map, `afterfire.max_time_s`, `decay_s`, `max_rpm`, `min_coolant_c` (petrol four-strokes and rotaries; none on a two-stroke or a diesel). They decide only when the ECU keeps the fuel and the late spark; the decay uses the upshift's injection cut. No new physics.
@@ -257,6 +246,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - `EngineLab.AfterfireStrategy` fails (7 checks) with the ECU reading every limit as zero; `EngineLab.AfterfirePopsLimits` fails on main's harness. VS build green; full ctest -j 4: 133/133 in 1,693 s, alone.
 - Clips (`EngineLab-essais/s25-strategie-detonations/clips`, 4 settings against the Lab Twin without them): not listened to.
 - Not measured: real time with backfires on (4 table lookups a step, only then; the timing runs shared the machine), any engine but the Lab Twin with limits, a real tuner's values.
+
 ## 2026-12-06 — Exports follow the ECU (N03); each turbo jet in its own gas (N13)
 
 - N03: the offline export and the loop pack now take the ECU's idle target and, once tuned (|active - authored| >= 0.5 rpm), its rev limit. Untuned keeps redline x 1.03: all 18 catalogue default exports byte-identical to 7ddf8b9 (master.wav), K20A and 2JZ loop packs 0 files differ. No catalogue engine authors its limiter at 1.03 x redline (2JZ 7,000 vs 7,416, Merlin 3,200 vs 3,914, CP2 10,500 vs 10,300...).
@@ -265,6 +255,21 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Rendered (`AudioRenderHarness --turbo-jet-media`): forced-induction stem +7.0-11.1 dB hold-lift, +2.8-8.6 WOT, up to +26 dB at 8 kHz; master >= 0.1 dB only from 2-4 kHz up: 8 kHz +2.3 (I5) to +23.2 dB (TDI) hold-lift, +1-3 dB WOT; master total +0.01 dB. Not refuted; behind `setTurboJetOwnMediaEnabled`, off (off = byte-identical masters and stems, 2JZ, EJ25, I5, TDI). A/B clips (level per segment) in `EngineLab-essais/ab-jets-turbo`, not listened to.
 - Real time (`RealtimeBudgetHarness --free-run --with-audio --relative-rpm 0.8`, new `--turbo-jet-media`; main 7ddf8b9 / off / on, 6 interleaved rounds, order alternated, round 0 dropped; control K20A): factor min 2JZ 1.351 / 1.364 / 1.360, TDI 1.933 / 1.977 / 1.992, K20A 1.271 / 1.294 / 1.301. Audio thread (audMean, % of a 256-sample block) min 2JZ 31.1 / 32.1 / 31.5, TDI 25.6 / 25.7 / 25.6, K20A 23.3 / 24.1 / 23.8: on costs nothing measurable; off vs main +0.8-1 point on the turbo-free control too, so not attributable at this resolution (bound: ~1 point).
 - Fail without the fix (old behaviour emulated in the new code, test targets rebuilt, not committed): own gas ignored by `setOwnJetMediaEnabled` -> `EngineLab.Core` fails "on, the turbine's jet in its own hot gas is more than 20 dB louder"; limiter forced to redline x 1.03 / the loop pack's old ceiling -> OfflineAudioExport and LoopPackExport fail on the tuned limiter; restored, all three pass. D04's tests cannot run on the old code itself: `makeDefaultOfflineAudioScenario` and `loopPackPoints` had no calibration parameter. VS build green; full ctest -j 4: 131/131 in 1,682 s, alone.
+
+## 2026-12-05 — main after merging the Blair, S29 and S18 branches
+
+- Merged into main: two-stroke against Blair, the radial turbine and unequal turbos (S29), the lean ignition delay (S18). Only this journal conflicted; the code auto-merged.
+- The owner listened to S18's A/B (`ab-delai-allumage`) and accepted all three.
+- VS build green; full ctest -j 4: 131/131 in 1,697 s, no rerun.
+- Not pushed, not released; not seen in the app.
+
+## 2026-12-05 — The RC8's lean BSFC is its spark map and its turbine, not the combustion (S19)
+
+- Owner's RC8 (`DynoSweepHarness --saved-engine --saved-ecu --energy-balance`, main 7ddf8b9): its own map (lambda 0.905) 230-305 g/kWh, heavy knock on 100 % of cycles at 4,000-7,000 (knock control off). `--lambda 1.4`, 3.5 bar: 215-312 g/kWh, completeness 0.96-0.97 (no misfire, no partial burn), CA50 24-32 deg ATDC: every boosted cell sparks at 10 deg BTDC, where the knock-limit curve (measured at build at 196-198 kPa; the boost is now 354) holds it.
+- Spark sweeps on a scratch copy without the curve (`--advance-offset` 0-20): lambda 1.4 at its best knock-free spark (+5 to +15 deg, CA50 15-22 ATDC) 196 / 207 / 211 / 215 / 215 g/kWh at 2,000-6,000 rpm, the ~212 of 610 hp on the 95 kg/h fuel-flow limit. 8,000-9,000 stays 250-282: pumping 5-7 % of the fuel (exhaust 450-550 kPa against 352, the turbo at 1.30-1.33 x its design speed: the owner's turbine, full boost at 4,500) and friction 4-5 %; more spark knocks. An intercooler (0.7, scratch) moves the knock but not that: pumping 9-11 %, 253-282 g/kWh at +25 deg.
+- Against Quader SAE 760760 fig. 14 (CFR, CR 8.3, MBT): ISFC at phi 0.7 about 0.96 x phi 1.0's, rising a few % only at the lean limit. The model, indicated at the best spark, lambda 1.4 over 1.0: K20A WOT 0.950-0.957, K20A at 60 kPa 0.948-0.972, RC8 at 100 kPa 0.948-0.972. MBT moves +5 to +15 deg from 1.0 to 1.4 (Quader figs. 15-16: about +15-20 on the slower CFR). Heywood 9.4.3: lean, the MBT line needs more advance; partial burns come first from a retarded spark.
+- No term responsible: nothing changed. Automatic spark calibration is refused; the map, the knock-limit curve and the turbine are the owner's. The lean misfire knee (lambda 1.60, no CR term, where Quader 741055 moves the limit phi 0.82 -> 0.69 for CR 6 -> 10) is not reached at 1.4 and stays (EJ25 tip-in untouched).
+- Not measured: the real engine's map, turbo or BSFC point (212 g/kWh is a derived figure); sound, idles, real time, ctest (no code changed). Boosted sweeps with +10 deg or more do not start below 5,000-6,000 rpm (the harness's free-rev start): those rows are not results.
 
 ## 2026-12-05 — The spark ignition delay: its level stays, its lean term follows Quader
 
