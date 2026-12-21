@@ -490,13 +490,16 @@ void exitsLetItGo() {
                 "the turbine inlet over its limit lets it go");
     }
     {
-        // Letting go on boost, at the default limit with no braking kept:
+        // Letting go on boost, at the limit with no braking kept:
         // the engine speed while it is let go, up to 0.4 s after each exit,
         // against its speed then. The plate it held closes over ~0.3 s, and the boosted
         // manifold fired normal charges until it had: the 2JZ gained 530 rpm
-        // (journal 2026-11-14).
+        // (journal 2026-11-14). The limit is 1,030 C, not the default 1,050:
+        // GCC's turbine inlet peaks at 1,038 C on this lift (CI 2026-12-21),
+        // MSVC's over 1,050; both start it near 1,020 C.
         auto rig = std::make_unique<Rig>(jz);
         rig->arm();
+        rig->set(calibration::keys::antiLagExhaustLimit, 1'030.0);
         rig->set(calibration::keys::antiLagBrakingKept, 0.0);
         rig->set(calibration::keys::antiLagAggressiveness, 100.0);
         auto exits = 0;
@@ -517,10 +520,10 @@ void exitsLetItGo() {
             wasActive = state.antiLagActive;
         };
         const auto run = liftOff(*rig, options);
-        print("default exhaust limit, 0 % kept", run);
-        std::cout << "default exhaust limit, 0 % kept: " << exits << " exits, the engine up at most " << surgeRpm
+        print("exhaust limit 1,030 C, 0 % kept", run);
+        std::cout << "exhaust limit 1,030 C, 0 % kept: " << exits << " exits, the engine up at most " << surgeRpm
                   << " rpm while let go" << std::endl;
-        require(exits > 0, "on boost with no braking kept, the turbine inlet reaches the default limit");
+        require(exits > 0, "on boost with no braking kept, the turbine inlet reaches its limit");
         require(surgeRpm < 50.0, "letting go adds no speed: the overrun fuel cut starts at once");
     }
     {
