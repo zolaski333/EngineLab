@@ -1124,6 +1124,22 @@ tapping manifold; the cell right behind the plate reads the jet's low pressure
 and costs 10-19 % torque through a false load reading. A small 0-D
 cell per cylinder was tried first and refuted (`.claude/CLAUDE.md`).
 
+The plate follows the ECU's throttle command (the driver's, the idle
+governor's, anti-lag's) through a first-order lag of 0.1 s both ways, there
+since the first commit and not sourced. On a lift it is under 2 % only after
+0.39 s, and the overrun fuel cut waits for the plate under 2 %
+(`SimpleEcuModel`), so a lift from full load keeps fuelling for that long.
+`intake.throttle_closing_time_constant_s` (unset by default; in the engine
+file and in scripts; the THROTTLES inspector's *Own closing lag* and *Instant*) sets the
+lag of a closing plate only: a time constant in seconds (0 to 2), or 0 to
+shut it at once. Opening keeps the 0.1 s. It is engine-wide, stored beside
+`throttleDiameterMm` and not in an intake path, and a change is taken live as
+an intake edit. Bosch's DV-E/RKL-E electronic throttle valves quote an
+actuation time t90 under 100 ms (data sheet 292000P1GO-2015-DS, direction
+not stated): a first-order lag reaches 90 % at 2.3 time constants, so under
+0.043 s; the default reaches it at 0.23 s. A real body is a position servo,
+not a first-order lag.
+
 An active exhaust valve (`inlet_valve` on a pipe, `exhaust_valve` for its
 actuator; `custom-exhaust.md`) is a face, not a duct. `exhaustValveInterfaces`
 lists the faces whose downstream end is a valved pipe's inlet, for both the

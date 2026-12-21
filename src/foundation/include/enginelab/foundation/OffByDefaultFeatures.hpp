@@ -243,6 +243,14 @@ inline constexpr std::array offByDefaultFeatures {
         "-8 %), the sport 125's real time 2.17 -> 1.54, idle bands up to -9.5 dB.",
         "journal 2026-12-19", FeatureSwitch::engineFile,
         { "engine.solver.exhaust_outlet_refinement_mm", "", "" } },
+    OffByDefaultFeature {
+        "Throttle closing time",
+        "The plate's own closing lag (a time constant, or instant) instead of the 0.1 s lag it opens with.",
+        "Design > Equipment > THROTTLES: Own closing lag or Instant, or an engine file's intake block",
+        "Off is byte-identical (dyno, idles, 24 WAVs). On, an unloaded lift from 5,000 rpm at full boost peaks "
+        "I5 7,044 -> 6,319 (0.05 s) -> 4,999 rpm (instant), 2JZ 6,504 -> 5,963 -> 5,024. Real time not measured.",
+        "journal 2026-12-21", FeatureSwitch::engineFile,
+        { "engine.intake.throttle_closing_time_constant_s", "", "" } },
     // ---- App settings ----
     OffByDefaultFeature {
         "Listening room",

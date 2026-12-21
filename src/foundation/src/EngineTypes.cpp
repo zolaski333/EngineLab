@@ -1344,7 +1344,9 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("solver.maximumMechanicalFrequencyHz", config.solver.maximumMechanicalFrequencyHz, config.solver.mechanicalFrequencyHz, 100'000.0)
         || outOfRange("solver.maximumCrankDegreesPerStep", config.solver.maximumCrankDegreesPerStep, 0.1, 30.0)
         || config.solver.gasSubsteps < 1 || config.solver.gasSubsteps > 32
-        || outOfRange("solver.exhaustOutletRefinementMm", config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0))
+        || outOfRange("solver.exhaustOutletRefinementMm", config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0)
+        || (config.throttleClosingTimeConstantS
+            && outOfRange("throttleClosingTimeConstantS", *config.throttleClosingTimeConstantS, 0.0, 2.0)))
         return rangeFailure.empty() ? std::string("Engine configuration contains non-finite or physically invalid values")
                                     : "Engine value out of range: " + rangeFailure;
     if (config.injection.fullLoadFuelLimit.size() > 64

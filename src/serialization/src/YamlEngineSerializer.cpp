@@ -619,8 +619,11 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "accelerator_pump_stroke_cc" << YAML::Value << config.intake.carburettor.acceleratorPumpStrokeCc
         << YAML::Key << "accelerator_pump_time_constant_s" << YAML::Value << config.intake.carburettor.acceleratorPumpTimeConstantSeconds
         << YAML::Key << "starter_jet_flow_number" << YAML::Value << config.intake.carburettor.starterJetFlowNumber
-        << YAML::EndMap
-        << YAML::EndMap
+        << YAML::EndMap;
+    // Written only when set, so an engine without it saves as it always did.
+    if (config.throttleClosingTimeConstantS)
+        out << YAML::Key << "throttle_closing_time_constant_s" << YAML::Value << *config.throttleClosingTimeConstantS;
+    out << YAML::EndMap
         << YAML::Key << "intake_paths" << YAML::Value << YAML::BeginSeq;
     for (const auto& path : config.intakePaths)
         out << YAML::BeginMap << YAML::Key << "id" << YAML::Value << path.id
@@ -1469,6 +1472,8 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.intake.idleBypassAreaMm2 = intake["idle_bypass_area_mm2"].as<double>(config.intake.idleBypassAreaMm2);
             config.intake.closedThrottleLeakageAreaMm2 = intake["closed_throttle_leak_mm2"].as<double>(config.intake.closedThrottleLeakageAreaMm2);
             config.intake.throttleGamma = intake["throttle_gamma"].as<double>(config.intake.throttleGamma);
+            if (intake["throttle_closing_time_constant_s"])
+                config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
         }
         if (const auto paths = engine["intake_paths"]) {
             for (const auto& item : paths) {

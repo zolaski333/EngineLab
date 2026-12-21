@@ -708,6 +708,7 @@ bool MainComponent::applyIntakeEdit(const EngineConfig& edited) {
     config_.intakePaths = running.intakePaths;
     config_.plenumVolumeLitres = running.plenumVolumeLitres;
     config_.throttleDiameterMm = running.throttleDiameterMm;
+    config_.throttleClosingTimeConstantS = running.throttleClosingTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size() && index < running.cylinders.size(); ++index) {
         config_.cylinders[index].intakeRunnerLengthMm = running.cylinders[index].intakeRunnerLengthMm;
         config_.cylinders[index].intakeRunnerDiameterMm = running.cylinders[index].intakeRunnerDiameterMm;

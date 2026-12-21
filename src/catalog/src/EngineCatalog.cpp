@@ -1020,6 +1020,8 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(intake, "idle_bypass_area_mm2", config.intake.idleBypassAreaMm2);
         assignIfPresent(intake, "closed_throttle_leak_mm2", config.intake.closedThrottleLeakageAreaMm2);
         assignIfPresent(intake, "throttle_gamma", config.intake.throttleGamma);
+        if (intake["throttle_closing_time_constant_s"])
+            config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
         config.plenumVolumeLitres = config.intake.plenumVolumeLitres;
         config.throttleDiameterMm = config.intake.throttleDiameterMm;
     }

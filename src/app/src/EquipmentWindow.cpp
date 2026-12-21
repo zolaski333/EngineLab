@@ -565,11 +565,19 @@ private:
 // --------------------------------------------------------------------------
 
 /** One throttle body for the engine, or one plate in each cylinder's runner
- *  (withThrottleLayout): a four-stroke spark engine's, and a restart. */
+ *  (withThrottleLayout): a four-stroke spark engine's, and a restart. Under
+ *  it, how fast the plate closes (EngineConfig::throttleClosingTimeConstantS):
+ *  every engine with a plate. */
 class ThrottleSection final : public Section {
 public:
     explicit ThrottleSection(EquipmentWindow::Callbacks& callbacks)
-        : Section(utf8("THROTTLES")), callbacks_(callbacks) {
+        : Section(utf8("THROTTLES")), callbacks_(callbacks),
+          closingTime_(*this, {
+            { "Closing lag", " s", 0.005, 2.0, 0.005, 3,
+              "The time constant of the plate's closing: it covers 90 % of its travel in 2.3 times this. "
+              "Bosch's DV-E electronic throttle bodies quote a 90 % actuation time under 100 ms (under "
+              "0.043 s here); the default 0.1 s lag is not sourced." },
+          }) {
         layout_.setOptionTooltip(0, utf8("One throttle body ahead of the plenum, the plates' area kept."));
         layout_.setOptionTooltip(1, utf8("One body a cylinder, side by side ahead of the plenum (a sport "
                                          "motorcycle's), the plates' area kept."));
@@ -577,33 +585,73 @@ public:
                                          "sharpest response. Wide open each runner is as if it had no plate."));
         layout_.onChange = [this](int index) { choose(index); };
         addAndMakeVisible(layout_);
+        closing_.setOptionTooltip(0, utf8("The plate closes as it opens, through a 0.1 s lag: it is under 2 % "
+                                          "0.39 s after a lift, and the overrun fuel cut waits for that."));
+        closing_.setOptionTooltip(1, utf8("The plate closes through its own lag, set below."));
+        closing_.setOptionTooltip(2, utf8("The plate shuts the moment the pedal or the ECU asks: the overrun "
+                                          "fuel cut follows at once."));
+        closing_.onChange = [this](int index) { chooseClosing(index); };
+        addAndMakeVisible(closing_);
+        closingTime_.onEdited = [this](std::size_t) {
+            if (locked_) return;
+            auto edited = config_;
+            edited.throttleClosingTimeConstantS = closingTime_.value(0);
+            commit(edited);
+        };
     }
 
-    [[nodiscard]] int preferredHeight() const override { return headerHeight + 34; }
+    [[nodiscard]] int preferredHeight() const override {
+        return headerHeight + (layoutShown_ ? 34 + rowGap : 0) + 34 + (ownLag_ ? rowGap + closingTime_.height() : 0);
+    }
 
     void setEngine(const EngineConfig& config, const std::shared_ptr<calibration::CalibrationStore>&) override {
         config_ = config;
-        setVisible(config.cycle == EngineCycle::fourStroke && config.fuel != FuelType::diesel);
+        // Every engine with a plate: a diesel has none.
+        setVisible(config.fuel != FuelType::diesel);
         const auto& intake = config.intakePaths.empty() ? config.intake : config.intakePaths.front().geometry;
         const auto layout = throttleLayoutOf(config);
         const auto individual = layout == ThrottleLayout::individual;
         layout_.setSelected(indexOf(layout));
+        const auto& closing = config.throttleClosingTimeConstantS;
+        closing_.setSelected(!closing ? 0 : *closing > 0.0 ? 1 : 2);
+        if (closing && *closing > 0.0) closingTime_.setValues({ *closing });
         const auto bore = ui::fixed(intake.throttleDiameterMm, 0) + utf8(" mm");
-        setStatus(individual ? juce::String(intake.throttleCount) + utf8(" plates of ") + bore
+        const auto fourStroke = config.cycle == EngineCycle::fourStroke;
+        setStatus(!fourStroke ? utf8("How fast the plate closes when the pedal is let go.")
+                  : individual ? juce::String(intake.throttleCount) + utf8(" plates of ") + bore
                                    + utf8(", one in each runner. The engine restarts on a change.")
                              : (intake.throttleCount > 1 ? juce::String(intake.throttleCount) + utf8(" bodies of ")
                                                          : utf8("One body of "))
                                    + bore + utf8(" ahead of the plenum. The engine restarts on a change."));
+        const auto ownLag = closing && *closing > 0.0;
+        if (fourStroke == layoutShown_ && ownLag == ownLag_ && shown_) return;
+        shown_ = true;
+        layoutShown_ = fourStroke;
+        ownLag_ = ownLag;
+        layout_.setVisible(layoutShown_);
+        closingTime_.setVisible(ownLag_);
+        layoutChanged();
     }
 
     void setLocked(bool locked) override {
         Section::setLocked(locked);
         layout_.setEnabled(!locked);
+        closing_.setEnabled(!locked);
+        closingTime_.setEnabled(!locked);
     }
 
     void resized() override {
-        auto row = body().removeFromTop(34);
-        layout_.setBounds(row.removeFromLeft(layout_.idealWidth()).withSizeKeepingCentre(layout_.idealWidth(), 30));
+        auto area = body();
+        if (layoutShown_) {
+            auto row = area.removeFromTop(34);
+            layout_.setBounds(
+                row.removeFromLeft(layout_.idealWidth()).withSizeKeepingCentre(layout_.idealWidth(), 30));
+            area.removeFromTop(rowGap);
+        }
+        auto row = area.removeFromTop(34);
+        closing_.setBounds(row.removeFromLeft(closing_.idealWidth()).withSizeKeepingCentre(closing_.idealWidth(), 30));
+        area.removeFromTop(rowGap);
+        if (ownLag_) closingTime_.layout(area);
     }
 
 private:
@@ -623,14 +671,38 @@ private:
         }
     }
 
+    /** The default lag, the engine's own (0.05 s when first chosen), or none. */
+    void chooseClosing(int index) {
+        if (locked_) return;
+        auto edited = config_;
+        if (index == 0) edited.throttleClosingTimeConstantS.reset();
+        else if (index == 2) edited.throttleClosingTimeConstantS = 0.0;
+        else if (!edited.throttleClosingTimeConstantS || *edited.throttleClosingTimeConstantS <= 0.0)
+            edited.throttleClosingTimeConstantS = 0.05;
+        commit(edited);
+    }
+
+    /** A setting the engine refuses is shown back as it was. */
+    void commit(const EngineConfig& edited) {
+        if (!callbacks_.applyEngine || !callbacks_.applyEngine(edited)) {
+            setEngine(config_, {});
+            setStatus(utf8("The engine did not take the closing time."));
+        }
+    }
+
     [[nodiscard]] static int indexOf(ThrottleLayout layout) noexcept {
         return layout == ThrottleLayout::individual ? 2 : layout == ThrottleLayout::plenumBodies ? 1 : 0;
     }
 
     EquipmentWindow::Callbacks& callbacks_;
     EngineConfig config_ {};
+    bool layoutShown_ { false };
+    bool ownLag_ { false };
+    bool shown_ { false };
     ui::SegmentedControl layout_ {
         juce::StringArray { "One for the engine", "One per cylinder, plenum", "One in each runner" } };
+    ui::SegmentedControl closing_ { juce::StringArray { "Closes as it opens", "Own closing lag", "Instant" } };
+    FieldGrid closingTime_;
 };
 
 /** A section over scalar settings of the ECU's tables (VTEC, launch

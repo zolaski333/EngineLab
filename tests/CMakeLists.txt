@@ -476,6 +476,19 @@ add_test(NAME EngineLab.OutletLowBand
     COMMAND EngineLabOutletLowBandTests)
 set_tests_properties(EngineLab.OutletLowBand PROPERTIES TIMEOUT 300)
 
+add_executable(EngineLabThrottleClosingTests ThrottleClosingTests.cpp)
+target_link_libraries(EngineLabThrottleClosingTests PRIVATE
+    EngineLab::Catalog EngineLab::Simulation EngineLab::Ecu EngineLab::Events EngineLab::Physics
+    EngineLab::Exhaust EngineLab::Serialization)
+target_compile_definitions(EngineLabThrottleClosingTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabThrottleClosingTests)
+add_test(NAME EngineLab.ThrottleClosing COMMAND EngineLabThrottleClosingTests)
+set_tests_properties(EngineLab.ThrottleClosing PROPERTIES TIMEOUT 600)
+if(MSVC)
+    target_link_options(EngineLabThrottleClosingTests PRIVATE /STACK:8388608)
+endif()
+
 add_executable(EngineLabAntiLagTests AntiLagTests.cpp)
 target_link_libraries(EngineLabAntiLagTests PRIVATE
     EngineLab::Catalog EngineLab::Calibration EngineLab::Simulation EngineLab::Ecu

@@ -432,6 +432,9 @@ const GlobalNumericProperty* findGlobalNumericProperty(std::string_view path) no
         { "intake.runner_plenum_diameter_mm", Dimension::length, setIntakeRunnerPlenumDiameter },
         { "intake.airbox_volume_l", Dimension::volume, setIntakeAirboxVolume },
         { "intake.inlet_duct_length_mm", Dimension::length, setIntakeInletLength },
+        // Zero: the plate shuts at once.
+        { "intake.throttle_closing_time_constant_s", Dimension::time,
+          [](auto& c, double v) { c.throttleClosingTimeConstantS = v; } },
         { "intake.inlet_duct_diameter_mm", Dimension::length, setIntakeInletDiameter },
         { "intake.bellmouth_diameter_mm", Dimension::length, setIntakeBellmouthDiameter },
         { "intake.idle_bypass_area_mm2", Dimension::area, setIntakeIdleArea },

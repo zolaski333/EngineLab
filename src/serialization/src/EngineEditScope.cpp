@@ -55,6 +55,7 @@ bool takeIntake(EngineConfig& probe, const EngineConfig& edited) {
     probe.intakePaths = edited.intakePaths;
     probe.plenumVolumeLitres = edited.plenumVolumeLitres;
     probe.throttleDiameterMm = edited.throttleDiameterMm;
+    probe.throttleClosingTimeConstantS = edited.throttleClosingTimeConstantS;
     return true;
 }
 
