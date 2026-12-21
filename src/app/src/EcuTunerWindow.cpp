@@ -442,18 +442,18 @@ void EcuTunerComponent::rebuildCells() {
 
     // A breakpoint is moved by a double-click on it (axisEditKeepsValues_
     // says what the cells do).
-    const auto addAxisLabel = [this](double breakpoint, bool yAxis, std::size_t index) {
+    const auto addAxisLabel = [this](double breakpoint, bool onYAxis, std::size_t index) {
         auto label = std::make_unique<juce::Label>();
-        label->setText(number(breakpoint, yAxis ? 2 : 0), juce::dontSendNotification);
-        label->setJustificationType(yAxis ? juce::Justification::centredRight : juce::Justification::centred);
+        label->setText(number(breakpoint, onYAxis ? 2 : 0), juce::dontSendNotification);
+        label->setJustificationType(onYAxis ? juce::Justification::centredRight : juce::Justification::centred);
         label->setColour(juce::Label::textColourId, ui::colours::label);
-        label->setComponentID(juce::String(yAxis ? "y-breakpoint-" : "x-breakpoint-") + juce::String(static_cast<int>(index)));
+        label->setComponentID(juce::String(onYAxis ? "y-breakpoint-" : "x-breakpoint-") + juce::String(static_cast<int>(index)));
         label->setEditable(false, !sessionLocked_, false);
         label->setTooltip("Double-click to move this breakpoint; it must stay between its neighbours.");
         auto* raw = label.get();
-        label->onTextChange = [this, raw, yAxis, index] { commitBreakpoint(yAxis, index, raw->getText()); };
+        label->onTextChange = [this, raw, onYAxis, index] { commitBreakpoint(onYAxis, index, raw->getText()); };
         addAndMakeVisible(*label);
-        (yAxis ? yLabels_ : xLabels_).push_back(std::move(label));
+        (onYAxis ? yLabels_ : xLabels_).push_back(std::move(label));
     };
     if (xAxis != nullptr)
         for (std::size_t index = 0; index < xAxis->breakpoints.size(); ++index)

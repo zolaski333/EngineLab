@@ -30,8 +30,8 @@ jobs:
         shell: pwsh
         run: |
           cmake --build --preset windows-release -- /m:2 /nologo /verbosity:minimal *>&1 | Tee-Object -FilePath build.log
-          if ($LASTEXITCODE -ne 0 -and (Select-String -Path build.log -Pattern 'C1060' -Quiet)) {
-            Write-Output "::warning::C1060 (compiler out of heap) on two nodes; resuming on one."
+          if ($LASTEXITCODE -ne 0 -and (Select-String -Path build.log -Pattern 'C1060|OutOfMemoryException' -Quiet)) {
+            Write-Output "::warning::Out of memory (C1060 or MSBuild's OutOfMemoryException) on two nodes; resuming on one."
             cmake --build --preset windows-release -- /m:1 /nologo /verbosity:minimal *>&1 | Tee-Object -FilePath build.log
           }
           if ($LASTEXITCODE -ne 0) {

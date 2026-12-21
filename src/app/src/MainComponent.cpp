@@ -1693,9 +1693,9 @@ void MainComponent::openEngineFile(const juce::File& file) {
             showError(utf8("Voicing not found"), utf8(*error));
         auto store = storeFor(Preset { engine.config, engine.calibration, engine.file });
         if (!store) engine.calibration.reset();
-        const auto file = fileOf(engine.file).getFileName();
+        const auto fileName = fileOf(engine.file).getFileName();
         if (switchEngine(engine.config, std::move(store), engine.calibration) && !notice.empty())
-            showError(file + utf8(": loaded, not as written"), utf8(notice));
+            showError(fileName + utf8(": loaded, not as written"), utf8(notice));
     });
 }
 

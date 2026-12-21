@@ -2516,14 +2516,14 @@ void EngineViewport::updateInspector() {
                     if (error.empty() && values.size() > radius && values[radius] != radiusNow
                             && !edited.cylinders.empty()) {
                         auto& group = edited.twoStroke;
-                        const auto& cylinder = edited.cylinders.front();
+                        const auto& firstCylinder = edited.cylinders.front();
                         if (intake)
                             setPortGroupCornerRadius(group.transferWindows, group.transferPortWidthMm,
-                                group.transferPortOpenDegrees, transferPortWidthMm(group, cylinder), false,
+                                group.transferPortOpenDegrees, transferPortWidthMm(group, firstCylinder), false,
                                 values[radius]);
                         else
                             setPortGroupCornerRadius(group.exhaustWindows, group.exhaustPortWidthMm,
-                                group.exhaustPortOpenDegrees, exhaustPortWidthMm(group, cylinder),
+                                group.exhaustPortOpenDegrees, exhaustPortWidthMm(group, firstCylinder),
                                 hasPowerValve(group), values[radius]);
                     }
                     return error;

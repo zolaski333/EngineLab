@@ -34,6 +34,12 @@ void noteAllocation() noexcept {
 }
 } // namespace
 
+// GCC pairs these replaced operators with the library's own and reads every
+// free() below as a mismatch (-Wmismatched-new-delete): both sides are ours.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 void* operator new(std::size_t size) {
     noteAllocation();
     if (auto* memory = std::malloc(size == 0 ? 1 : size)) return memory;
@@ -48,6 +54,9 @@ void operator delete(void* memory) noexcept { std::free(memory); }
 void operator delete[](void* memory) noexcept { std::free(memory); }
 void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace {
 

@@ -232,7 +232,8 @@ void checkSetTo(const enginelab::EngineConfig& config) {
     tuner.setSessionLocked(false);
     tuner.setSize(720 - 16, 520 - 30);
     for (const auto* name : { "Set", "Add", "%", "Undo", "Redo" }) {
-        const auto& tool = button(tuner, name);
+        const juce::String text { name };
+        const auto& tool = button(tuner, text);
         require(tool.getRight() <= tuner.getWidth() - 12, std::string("at the narrowest window ") + name + " fits");
     }
     snapshot(tuner, "ecu-tuner-set-to.png");
