@@ -11,6 +11,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - `EngineLabThrottleClosingTests --measure`, unloaded lift from 5,000 rpm at full boost: I5 peak 7,044 / 6,319 / 4,999 rpm (default / 0.05 s / instant), fuel cut at 0.392 / 0.196 / 0.004 s; 2JZ 6,504 / 5,963 / 5,024. One fuel cut each; the idle 3 s after: I5 734 / 750 / 761 rpm (sd 40 / 25 / 9), 2JZ 744 / 749 / 749 (sd 11 / 7 / 7).
 - `--idle --settle 20`: 2JZ 759.72 rpm sd 0.040 in all three; I5 779.82 / 779.82 / 779.83 (sd 0.169 / 0.169 / 0.173). The default `--idle` window (on the post-start flare) reads sd 78 -> 107 instant: the flare falls faster, it does not hunt.
 - Source: Bosch DV-E/RKL-E data sheet (292000P1GO-2015-DS): actuation time t90 < 100 ms, 32-82 mm bores, direction not stated; a first-order lag reaches 90 % at 2.3 tau, so tau < 0.043 s (the default: t90 0.23 s). Default not changed: the owner's call after the clips (`EngineLab-essais/papillon`).
+- `EngineLab.ThrottleClosing` (new) fails three checks with the simulator change taken out. VS build green; full ctest -j 4: 139/139 in 1,760 s, alone under the lock.
 - Not measured: real time, the app on screen, a loaded overrun (in gear), a two-stroke or a rotary.
 
 ## 2026-12-20 — Integration of the review's group 1 (17 branches), on its own branch
