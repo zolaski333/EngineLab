@@ -7,6 +7,8 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-21
+
 ### Added
 
 - **A datalog viewer** (Test > Open a datalog): opens a CSV the datalogger

@@ -16,9 +16,10 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-05**: `main` holds all finished work (petrol efficiency 1-5b,
-the December review's sessions), not pushed, not released: the owner checks it
-in the app first; a release is the owner's call. Old experiments are
+**State 2026-12-21**: 0.16.0 released (the December review's sessions, the
+throttle closing time). Held out: the two-stage intake runner (S28,
+`claude/hungry-burnell-06ae8e`: its switched curve still reads under both
+fixed paths, journal). A release is the owner's call. Old experiments are
 `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
 
 **Next, in order (owner 2026-11-27)**: (1) petrol efficiency, one step at a
