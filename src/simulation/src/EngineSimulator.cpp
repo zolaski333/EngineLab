@@ -2,6 +2,7 @@
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/simulation/EngineThermalModel.hpp>
 #include <enginelab/simulation/TransientChargeEstimator.hpp>
@@ -821,7 +822,12 @@ struct ParallelSubstepState final {
     // 0.44-0.48 intake and 0.38-0.42 exhaust for a two-valve head, against
     // 0.37-0.40 and 0.30-0.34 for a four-valve one. The ordering is what buys
     // a four-valve head its extra total area despite the smaller valves.
-    const auto derivedRatio = valveCount == 1 ? singleValveBoreRatio : multiValveBoreRatio;
+    // Three or four a side share a two-valve side's head area
+    // (ValveSizing.hpp: `multiValveShare`, the rule `defaultValveBoreRatio`
+    // gives the designer, the 3-D view and the exhaust's port).
+    const auto derivedRatio = valveCount == 1 ? singleValveBoreRatio
+        : valveCount <= 2 ? multiValveBoreRatio
+        : multiValveBoreRatio * multiValveShare(valveCount);
     const auto diameterMm = configuredDiameterMm > 0.0
         ? configuredDiameterMm : std::clamp(boreMm * derivedRatio, 12.0, 80.0);
     const auto coefficient = std::max(0.0, dischargeCoefficient);

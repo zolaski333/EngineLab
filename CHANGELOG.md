@@ -258,6 +258,16 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **Three or four valves a side, no diameter written.** Each valve kept a
+  two-valve side's diameter, so the side's head area grew 1.5 or 2 times.
+  Beyond two a side the valves now share that area out (0.327 of the bore
+  for three intakes, as on production five-valve heads), and the designer
+  lifts them as their diameter. Engines with one or two valves a side, every
+  catalogue engine among them, are unchanged.
+- **The 3-D view draws the valves the engine runs.** A fourth valve a side
+  was not drawn, and the view used its own, smaller, default diameters. It
+  now draws up to four a side at the simulator's diameters; three or four
+  stand on an arc inside the bore, their stems leaning to the camshaft.
 - **Screen fixes from a tour of every window.** VTEC's "Engages at" read
   5,799 rpm for 5,800 and stepped to 5,849; it now steps on whole 50 rpm.
   The exhaust designer's flow view no longer stacks a V8's eight primaries

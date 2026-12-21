@@ -7,6 +7,7 @@
 #include <enginelab/foundation/IntakeResize.hpp>
 #include <enginelab/foundation/TurboSizing.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/render/ListenerFrame.hpp>
 #include <enginelab/simulation/SimulationAccuracy.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
@@ -2560,13 +2561,13 @@ void EngineViewport::updateInspector() {
             }
             // The valves themselves, every cylinder's on this side. A
             // diameter left as shown stays derived from the bore (and
-            // follows the count: one valve is larger).
+            // follows the count: each valve is smaller the more there are).
             const auto* valved = cylinder != nullptr ? cylinder : &config.cylinders.front();
             const auto valveCountNow = static_cast<double>(intake ? valved->intakeValveCount : valved->exhaustValveCount);
             const auto authoredDiameter = intake ? valved->intakeValveDiameterMm : valved->exhaustValveDiameterMm;
-            const auto derivedRatio = intake ? (valveCountNow == 1.0 ? 0.50 : 0.40) : (valveCountNow == 1.0 ? 0.41 : 0.34);
-            const auto valveDiameterNow = authoredDiameter > 0.0
-                ? authoredDiameter : std::clamp(valved->boreMm * derivedRatio, 12.0, 80.0);
+            const auto valveDiameterNow = authoredDiameter > 0.0 ? authoredDiameter
+                : defaultValveDiameterMm(valved->boreMm, intake ? valved->intakeValveCount : valved->exhaustValveCount,
+                                         intake);
             camEdit.value("Valves", valveCountNow, "", 0, 1.0, 1.0, 1.0, 4.0);
             camEdit.length("Valve diameter", valveDiameterNow, 1.0, 0.1, 2.5, 400.0).decimals = 1;
             camEdit.secondChoice = PartInspector::Edit::Choice {

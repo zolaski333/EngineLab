@@ -253,6 +253,9 @@ public:
         return index < cylinders_.size() ? cylinders_[index].flamePart : std::uint16_t { 0xFFFFU };
     }
     /** Cylinder `index`'s exhaust valve; 0xFFFF past the end. */
+    [[nodiscard]] std::uint16_t intakeValvePart(std::size_t index) const noexcept {
+        return index < cylinders_.size() ? cylinders_[index].intakeValvePart : std::uint16_t { 0xFFFFU };
+    }
     [[nodiscard]] std::uint16_t exhaustValvePart(std::size_t index) const noexcept {
         return index < cylinders_.size() ? cylinders_[index].exhaustValvePart : std::uint16_t { 0xFFFFU };
     }

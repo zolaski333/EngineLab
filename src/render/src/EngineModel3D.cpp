@@ -1,6 +1,7 @@
 #include <enginelab/render/EngineModel3D.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
+#include <enginelab/foundation/ValveSizing.hpp>
 
 #include <algorithm>
 #include <array>
@@ -151,12 +152,35 @@ void appendShaft(Mesh& mesh, Vec3 centreXY, float zStart, float length, float ra
     return hull;
 }
 
-[[nodiscard]] std::vector<float> zOffsets(std::uint32_t count, float bore) {
-    switch (std::clamp<std::uint32_t>(count, 1U, 3U)) {
-    case 1U: return { 0.0F };
-    case 2U: return { -0.21F * bore, 0.21F * bore };
-    default: return { -0.27F * bore, 0.0F, 0.27F * bore };
+/** Where one side's valve heads sit on the deck: `out` from the bore's axis
+ *  towards that side, `along` the crank, in mm. One or two a side keep their
+ *  row, 0.22 bore out and 0.42 bore apart. Three or four do not fit in a
+ *  row at the simulator's diameters (four 0.28-bore intakes span 1.13 bores):
+ *  they stand on an arc just inside the bore, each head 1 % of the bore from
+ *  the wall and from its neighbours, as on a five-valve head. Up to four, all
+ *  an engine file allows. */
+struct ValveSeat final {
+    float out {};
+    float along {};
+};
+[[nodiscard]] std::vector<ValveSeat> valveSeats(std::uint32_t count, float bore, float diameter) {
+    const auto n = std::clamp<std::uint32_t>(count, 1U, 4U);
+    if (n == 1U) return { { 0.22F * bore, 0.0F } };
+    if (n == 2U) return { { 0.22F * bore, -0.21F * bore }, { 0.22F * bore, 0.21F * bore } };
+    const auto radius = 0.5F * diameter;
+    const auto ring = std::max(0.5F * bore - radius - 0.01F * bore, radius);
+    const auto half = std::asin(std::min(1.0F, (radius + 0.005F * bore) / ring));
+    std::vector<ValveSeat> arc;
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const auto angle = (static_cast<float>(k) - 0.5F * static_cast<float>(n - 1U)) * 2.0F * half;
+        arc.push_back({ ring * std::cos(angle), ring * std::sin(angle) });
     }
+    return arc;
+}
+
+/** The valve diameter a cylinder runs, as the simulator does. */
+[[nodiscard]] float valveDiameterMm(const CylinderConfig& cylinder, bool intake) {
+    return static_cast<float>(intake ? intakeValveDiameterMm(cylinder) : exhaustValveDiameterMm(cylinder));
 }
 
 /** A port's anchor, its members set by name: the two-stroke ones keep their
@@ -538,18 +562,26 @@ void EngineModel3D::buildCylinders() {
         cylinder.rodPart = addPart(std::move(rod), SceneMaterial::forged, layerMechanism);
 
         // Valves at rest, in world space: lifting only translates them.
-        const auto valves = [&](std::uint32_t valveCount, double diameterMm, Vec3 valveAxis, float sideSign, bool intake) {
-            const auto n = std::clamp<std::uint32_t>(valveCount, 1U, 3U);
-            const auto diameter = diameterMm > 0.0 ? static_cast<float>(diameterMm)
-                : b * (n == 1U ? (intake ? 0.46F : 0.40F) : n == 2U ? (intake ? 0.36F : 0.31F) : 0.30F);
+        // The diameters are the simulator's, written or derived (ValveSizing).
+        const auto valves = [&](std::uint32_t valveCount, float diameter, Vec3 valveAxis, float sideSign) {
+            const auto n = std::clamp<std::uint32_t>(valveCount, 1U, 4U);
             Mesh mesh;
-            for (const auto offset : zOffsets(n, b)) {
-                const auto seat = cylinder.deckCentre + side * (sideSign * 0.22F * b) + lateral * offset + axis * 0.6F;
-                const auto frame = Mat4::frameAlongY(seat, valveAxis);
+            for (const auto& at : valveSeats(n, b, diameter)) {
+                const auto seat = cylinder.deckCentre + side * (sideSign * at.out) + lateral * at.along + axis * 0.6F;
+                // A valve off the row leans so its stem ends under its cam
+                // lobe, the row's 0.76 bore up its axis: a five-valve head's
+                // fan. Lifting still moves the side's valves together, along
+                // the row's axis.
+                const auto row = cylinder.deckCentre + side * (sideSign * 0.22F * b) + lateral * at.along + axis * 0.6F;
+                const auto tip = row + valveAxis * (0.76F * b) - seat;
+                const auto stem = n <= 2U ? valveAxis : normalise(tip);
+                const auto stretch = n <= 2U ? 1.0F : length(tip) / (0.76F * b);
+                const auto frame = Mat4::frameAlongY(seat, stem);
                 appendCylinder(mesh, frame, diameter * 0.5F, 0.06F * b, 0.07F * b, 24);
-                appendCylinder(mesh, frame * Mat4::translation({ 0, 0.06F * b, 0 }), 0.028F * b, 0.028F * b, 0.7F * b, 8);
-                appendCylinder(mesh, frame * Mat4::translation({ 0, 0.62F * b, 0 }), diameter * 0.3F, diameter * 0.3F,
-                               0.04F * b, 16);
+                appendCylinder(mesh, frame * Mat4::translation({ 0, 0.06F * b, 0 }), 0.028F * b, 0.028F * b,
+                               0.7F * b * stretch, 8);
+                appendCylinder(mesh, frame * Mat4::translation({ 0, 0.62F * b * stretch, 0 }), diameter * 0.3F,
+                               diameter * 0.3F, 0.04F * b, 16);
             }
             return mesh;
         };
@@ -619,10 +651,10 @@ void EngineModel3D::buildCylinders() {
             crankcaseRadius_ = std::max(crankcaseRadius_, std::max(counterweight, throwRadius + 0.27F * b) + 0.1F * b);
             cylinder.barrelRadius = 0.70F * b;
         } else {
-            cylinder.intakeValvePart = addPart(valves(config.intakeValveCount, config.intakeValveDiameterMm,
-                cylinder.intakeValveAxis, -1.0F, true), SceneMaterial::intakeValve, layerValves);
-            cylinder.exhaustValvePart = addPart(valves(config.exhaustValveCount, config.exhaustValveDiameterMm,
-                cylinder.exhaustValveAxis, 1.0F, false), SceneMaterial::exhaustValve, layerValves);
+            cylinder.intakeValvePart = addPart(valves(config.intakeValveCount, valveDiameterMm(config, true),
+                cylinder.intakeValveAxis, -1.0F), SceneMaterial::intakeValve, layerValves);
+            cylinder.exhaustValvePart = addPart(valves(config.exhaustValveCount, valveDiameterMm(config, false),
+                cylinder.exhaustValveAxis, 1.0F), SceneMaterial::exhaustValve, layerValves);
         }
 
         Mesh flame;
@@ -1952,11 +1984,13 @@ void EngineModel3D::buildValvetrain() {
                 const auto& cams = *c.cams;
                 const auto& cylinderConfig = config_.cylinders[index];
                 const auto count = std::clamp<std::uint32_t>(
-                    exhaust ? cylinderConfig.exhaustValveCount : cylinderConfig.intakeValveCount, 1U, 3U);
+                    exhaust ? cylinderConfig.exhaustValveCount : cylinderConfig.intakeValveCount, 1U, 4U);
                 const auto peak = exhaust ? 360.0 - cams.exhaustCenterlineDegrees : 360.0 + cams.intakeCenterlineDegrees;
                 const auto lateral = normalise(cross(c.axis, c.exhaustSide));
-                for (const auto offset : zOffsets(count, c.bore))
-                    lobe(index, c.z + lateral.z * offset, peak,
+                // A lobe over each valve's stem (valveSeats: the stems end in
+                // the row, each at its valve's place along the crank).
+                for (const auto& at : valveSeats(count, c.bore, valveDiameterMm(cylinderConfig, !exhaust)))
+                    lobe(index, c.z + lateral.z * at.along, peak,
                          exhaust ? cams.exhaustDurationDegrees : cams.intakeDurationDegrees,
                          exhaust ? cams.exhaustLiftMm : cams.intakeLiftMm, 0.11F * c.bore);
                 // VTEC: the high lobe between a pair of valves, its middle
