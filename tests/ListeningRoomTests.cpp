@@ -341,8 +341,11 @@ void checkLiveChangesNeitherClickNorAllocate() {
     float loudest = 0.0F;
     bool finite = true;
     long sampleIndex = 0;
+    // At least 3 s of sound, and on until the loader has changed the room
+    // 20 times: Windows' sleeps round up to its timer, Linux's do not (the
+    // 3 s ran in 0.4 s there, under 20 changes).
     const auto blocks = static_cast<int>(3.0 * rate) / block;
-    for (int index = 0; index < blocks; ++index) {
+    for (int index = 0; index < blocks || (loads.load() < 20 && index < 100 * blocks); ++index) {
         // On and off now and then, mid-change.
         if (index % 97 == 50) room.setEnabled(!room.enabled());
         for (int sample = 0; sample < block; ++sample, ++sampleIndex) {

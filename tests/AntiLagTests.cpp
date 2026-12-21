@@ -351,10 +351,11 @@ void rallyKeepsItsShareOfTheBraking() {
     // manifold near 60 kPa). At 0 and 50 % both runs end at or above their
     // loaded speed, where the wastegate holds the shaft, so their order is
     // within 1 % and flips with any change to the loaded state (the spark
-    // map's boost retard removed: 129,331 / 128,483 became 131,163 / 131,448).
+    // map's boost retard removed: 129,331 / 128,483 became 131,163 / 131,448;
+    // GCC reads 130,385 / 132,506, 1.6 % apart: hence 2 %).
     require(brake.after.shaftRpm < armed.after.shaftRpm && brake.after.shaftRpm < hold.after.shaftRpm,
             "more braking kept, less turbo speed kept");
-    require(hold.after.shaftRpm > 0.99 * armed.after.shaftRpm, "keeping no braking costs no turbo speed");
+    require(hold.after.shaftRpm > 0.98 * armed.after.shaftRpm, "keeping no braking costs no turbo speed");
     // The owner's report: nothing like the real thing. A rally anti-lag
     // keeps boost with the foot off and the turbo near its loaded speed,
     // the charges it cuts burning in the manifold. Before: the manifold

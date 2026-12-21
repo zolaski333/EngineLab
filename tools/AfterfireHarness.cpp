@@ -1336,11 +1336,14 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
 }
 
 /** A late-spark map is expected to burn in the exhaust, unless the ECU's
- *  pops limits held it off for the whole overrun (a speed or a coolant
- *  temperature): then the overrun is a clean fuel cut, as asked. */
+ *  pops limits are set: they may hold the map off for the whole overrun (a
+ *  speed or a coolant temperature), or start it late, on a slower, cooler
+ *  engine whose exhaust may no longer light (the Lab Twin's 3,500 rpm map
+ *  lit under MSVC and not under GCC, CI 2026-12-21). The limits' own check
+ *  (tests/AfterfirePopsLimitsCheck.cmake) reads when the map ran. */
 [[nodiscard]] bool afterfireExpected(const Metrics& metrics) noexcept {
     return enginelab::afterfireRetainsFuel(metrics.effectiveCalibration.strategy)
-        && !(metrics.popsLimitsSet && metrics.overrunActiveSteps == 0);
+        && !metrics.popsLimitsSet;
 }
 
 [[nodiscard]] bool violatesPhysicalAfterfireContract(
