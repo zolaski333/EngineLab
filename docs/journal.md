@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-21 — A throttle closing time per engine; the lift overshoot measured
+
+- Origin: `EngineSimulator` lags the plate behind the ECU's command, `smooth(..., 10.0)` (0.1 s both ways), since the first commit, unsourced. New `intake.throttle_closing_time_constant_s` (unset; 0 = instant) sets the closing lag only. Unset: catalogue `DynoSweepHarness` sweep and `--idle`, and the 24 `AudioRenderHarness` WAVs, byte-identical to acdee4c's binaries.
+- `EngineLabThrottleClosingTests --measure`, unloaded lift from 5,000 rpm at full boost: I5 peak 7,044 / 6,319 / 4,999 rpm (default / 0.05 s / instant), fuel cut at 0.392 / 0.196 / 0.004 s; 2JZ 6,504 / 5,963 / 5,024. One fuel cut each; the idle 3 s after: I5 734 / 750 / 761 rpm (sd 40 / 25 / 9), 2JZ 744 / 749 / 749 (sd 11 / 7 / 7).
+- `--idle --settle 20`: 2JZ 759.72 rpm sd 0.040 in all three; I5 779.82 / 779.82 / 779.83 (sd 0.169 / 0.169 / 0.173). The default `--idle` window (on the post-start flare) reads sd 78 -> 107 instant: the flare falls faster, it does not hunt.
+- Source: Bosch DV-E/RKL-E data sheet (292000P1GO-2015-DS): actuation time t90 < 100 ms, 32-82 mm bores, direction not stated; a first-order lag reaches 90 % at 2.3 tau, so tau < 0.043 s (the default: t90 0.23 s). Default not changed: the owner's call after the clips (`EngineLab-essais/papillon`).
+- Not measured: real time, the app on screen, a loaded overrun (in gear), a two-stroke or a rotary.
+
 ## 2026-12-20 — Integration of the review's group 1 (17 branches), on its own branch
 
 - Merged onto main 2347d73 in order: S07, S33, S34, S31, S26, S30, S13, S29b, S12, S27, S11, small leads, S21, S24, S35, S40, S39. Resolved by hand: menus and windows (all kept), the path editor (S12's cap lifted, S13's turbo split kept), S27's transfer-duct mean on S12's per-lane telemetry, S21's tuner layout with S07's number format, S30's turbine inlet with S07's format; journal sorted by date, one CHANGELOG section a heading.
