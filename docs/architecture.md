@@ -164,6 +164,19 @@ published, and, with Record WAV, `WavRecorder` writes what
 `getNextAudioBlock` plays (a background thread, 24-bit) until the end's
 sound has reached the microphone.
 
+`DataLogViewerWindow` (Test > Open a datalog) reads a CSV the datalogger
+wrote back and plots its channels against time, one lane each: a list of
+boxes picks the channels, the wheel zooms about the mouse, a drag pans, a
+double click fits, and the cursor's line reads every plotted channel and the
+`limits` text at the nearest row. It is read-only and never reaches the
+runtime: `DataLogReader` (runtime, no JUCE) parses the file on a loader
+thread of its own and hands the result over through an `AsyncUpdater`; a bad
+row is skipped and reported by line, a file that is no log is refused with a
+reason. Each numeric channel carries a min/max pyramid (buckets of 4^k rows)
+built at load, so a paint reads a few buckets a level per pixel column
+whatever the log's length; under one sample a column the rows are drawn as a
+line instead. `layoutDataLogViewer` is the window's geometry alone, checked
+by `EngineLab.AppLayout`.
 `WhySoundWindow` (Listen > Why this sound) says in words what shapes the
 running engine's sound. It is read-only and reads nothing the simulation does
 not already publish: `analyseSoundGeometry` (diagnostics,

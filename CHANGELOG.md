@@ -9,6 +9,13 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **A datalog viewer** (Test > Open a datalog): opens a CSV the datalogger
+  (key 9) wrote and plots the chosen channels against time, one lane each.
+  The wheel zooms about the mouse, a drag pans, a double click or Fit shows
+  the whole log, and the cursor reads every plotted channel and the active
+  limits. *Last log* opens the one just recorded. Read-only, on its own
+  thread: an hour-long log opens without stopping the interface, and the
+  engine and its sound are untouched. A damaged row is skipped and counted.
 - **A fine outlet mesh, per engine, off by default.** The exhaust designer's
   *Fine outlet mesh* switch (`solver.exhaust_outlet_refinement_mm` in the
   engine file and in scripts) cuts the last 0.3 m before each outlet into

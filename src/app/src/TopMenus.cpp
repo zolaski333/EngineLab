@@ -59,7 +59,7 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         break;
     }
     case TopMenu::test: {
-        // Measuring it: the dyno, the datalog.
+        // Measuring it: the dyno, the datalog and its viewer.
         auto& dyno = add("dyno.toggle", state.dynoRunning ? utf8("Cancel dyno run") : utf8("Start dyno run"));
         dyno.shortcut = state.dynoKey;
         dyno.enabled = loaded;
@@ -69,6 +69,7 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         log.shortcut = state.datalogKey;
         log.ticked = state.datalogRecording;
         log.separatorBefore = true;
+        add("datalog.view", utf8("Open a datalog\xE2\x80\xA6"));
         // How close the catalogue is to its makers: read-only, from a file.
         add("window.accuracy", utf8("Accuracy sheet…")).separatorBefore = true;
         break;

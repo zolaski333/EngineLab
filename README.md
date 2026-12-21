@@ -119,7 +119,9 @@ window, from the first start to the designer, the ECU tables and sound export.
 - A **Drive** section with speedometer, gear, consumption and a trip computer;
   a progressive brake, cruise control, launch control and an automatic
   gearbox for any engine.
-- A **datalogger** records the main channels and the active limits to CSV.
+- A **datalogger** records the main channels and the active limits to CSV,
+  and a **datalog viewer** (Test > Open a datalog) plots them against time:
+  pick the channels, zoom, pan and read them at the cursor.
 - Display **units** chosen per quantity or from a preset (metric, US, UK).
 - A **Vehicle** window (mass, drag, tyres, grip, wheelbase, brakes, driven
   axles) and a **Fuel** window (the fuel, its octane, stoichiometric ratio and

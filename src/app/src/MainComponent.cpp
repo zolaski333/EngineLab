@@ -283,6 +283,7 @@ MainComponent::~MainComponent() {
     equipmentWindow_.reset();
     offByDefaultWindow_.reset();
     passByWindow_.reset();
+    dataLogViewerWindow_.reset();
     accuracySheetWindow_.reset();
     whySoundWindow_.reset();
     vehicleWindow_.reset();
@@ -576,6 +577,7 @@ void MainComponent::toggleDatalog() {
         dataLogger_.stop();
         datalogTooltip_ = utf8("Datalogger: last log ") + fileOf(dataLogger_.file()).getFullPathName()
             + " (" + juce::String(static_cast<juce::int64>(dataLogger_.rows())) + " rows). Key 9 starts another.";
+        if (dataLogViewerWindow_) dataLogViewerWindow_->viewer().setLastLog(fileOf(dataLogger_.file()));
         return;
     }
     auto name = juce::File::createLegalFileName(utf8(config_.name)).replaceCharacter(' ', '-');
@@ -589,6 +591,15 @@ void MainComponent::toggleDatalog() {
         return;
     }
     datalogTooltip_ = utf8("Recording to ") + file.getFullPathName() + utf8(" (key 9 stops)");
+}
+
+void MainComponent::showDataLogViewer() {
+    // Read-only and on its own thread: it never reaches the runtime.
+    if (!dataLogViewerWindow_) dataLogViewerWindow_ = std::make_unique<ui::DataLogViewerWindow>();
+    const auto last = dataLogger_.file().empty() ? juce::File() : fileOf(dataLogger_.file());
+    dataLogViewerWindow_->viewer().setLastLog(dataLogger_.recording() ? juce::File() : last);
+    dataLogViewerWindow_->setVisible(true);
+    dataLogViewerWindow_->toFront(true);
 }
 
 bool MainComponent::applyEngineEdit(const EngineConfig& requested) {
@@ -1397,6 +1408,7 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "dyno.toggle") toggleDyno();
     else if (id == "dyno.exportCsv") exportDynoCsv();
     else if (id == "datalog.toggle") toggleDatalog();
+    else if (id == "datalog.view") showDataLogViewer();
     else if (id == "window.audio") showAudioWorkshop();
     else if (id == "window.passBy") showPassByWindow();
     else if (id == "window.accuracy") showAccuracySheet();

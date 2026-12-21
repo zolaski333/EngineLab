@@ -587,6 +587,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/AccuracySheetWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ActionMap.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/DataLogViewerWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
@@ -601,7 +602,7 @@ add_executable(EngineLabAppLayoutTests
 target_include_directories(EngineLabAppLayoutTests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/app/include")
 target_link_libraries(EngineLabAppLayoutTests PRIVATE
-    EngineLab::Audio EngineLab::Catalog EngineLab::Diagnostics EngineLab::Render
+    EngineLab::Audio EngineLab::Catalog EngineLab::Diagnostics EngineLab::Render EngineLab::Runtime
     EngineLabJuce EngineLabFonts
     juce::juce_recommended_config_flags)
 target_compile_definitions(EngineLabAppLayoutTests PRIVATE
@@ -1123,6 +1124,11 @@ add_executable(EngineLabDataLoggerTests DataLoggerTests.cpp)
 target_link_libraries(EngineLabDataLoggerTests PRIVATE EngineLab::Foundation EngineLab::Runtime)
 enginelab_set_warnings(EngineLabDataLoggerTests)
 add_test(NAME EngineLab.DataLogger COMMAND EngineLabDataLoggerTests)
+
+add_executable(EngineLabDataLogReaderTests DataLogReaderTests.cpp)
+target_link_libraries(EngineLabDataLogReaderTests PRIVATE EngineLab::Foundation EngineLab::Runtime)
+enginelab_set_warnings(EngineLabDataLogReaderTests)
+add_test(NAME EngineLab.DataLogReader COMMAND EngineLabDataLogReaderTests)
 
 add_executable(EngineLabCalibrationEditingTests CalibrationEditingTests.cpp)
 target_link_libraries(EngineLabCalibrationEditingTests PRIVATE EngineLab::Calibration)

@@ -577,7 +577,7 @@ interpolation, limits, revision conflicts and concurrent reads.
 ## Limitations and next extensions
 
 - the operating point's trace is the last 90 moves, not a datalog played
-  back, and there is no table auto-tune;
+  back (the datalog viewer plots a log apart), and there is no table auto-tune;
 - no wastegate duty table: the boost target drives the controller, whose
   gains are fixed;
 - the per-cylinder lambda correction compensates for fuel transport, but there

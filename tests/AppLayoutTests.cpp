@@ -1,12 +1,14 @@
 // The main window's own components, built for real (audit lot 7): the key
 // map's conflicts and reserved chords, the top bar at the narrowest window,
 // the telemetry tab's height with VTEC, the readout strip at its narrowest,
-// the engine plate's line (a rotary counted in rotors).
+// the engine plate's line (a rotary counted in rotors),
+// the datalog viewer's layout and its reading of a long log.
 // ENGINELAB_SNAPSHOT_DIR, when set, receives a PNG of each layout checked.
 
 #include <enginelab/app/AccuracySheetWindow.hpp>
 #include <enginelab/app/ActionMap.hpp>
 #include <enginelab/app/DashboardModel.hpp>
+#include <enginelab/app/DataLogViewerWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/ReadoutStrip.hpp>
@@ -15,6 +17,8 @@
 #include <enginelab/app/TopBar.hpp>
 #include <enginelab/app/TopMenus.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/runtime/DataLogReader.hpp>
+#include <enginelab/runtime/DataLogger.hpp>
 #include <enginelab/foundation/OffByDefaultFeatures.hpp>
 #include <enginelab/app/WhySoundWindow.hpp>
 #include <enginelab/diagnostics/SoundExplanation.hpp>
@@ -22,13 +26,16 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -382,6 +389,167 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+// The datalog viewer: its geometry at the smallest and larger windows, with
+// none, some and every channel plotted; the real component on a logger's
+// CSV (default channels, the cursor's readout, a malformed file's report);
+// and a long log read on the loader thread while the message thread goes on,
+// with the paint of the whole log timed (printed, not asserted).
+void checkDataLogViewer() {
+    using namespace enginelab::ui;
+    const auto inside = [](juce::Rectangle<int> outer, juce::Rectangle<int> inner) {
+        return !inner.isEmpty() && outer.contains(inner);
+    };
+    // Every header field but the time and the limits is a numeric channel.
+    const auto header = enginelab::DataLogger::header();
+    const auto channels = static_cast<int>(std::count(header.begin(), header.end(), ',')) - 1;
+    for (const auto& size : { juce::Point<int>(dataLogViewerMinimumWidth, dataLogViewerMinimumHeight),
+                              juce::Point<int>(1'100, 640), juce::Point<int>(1'920, 1'080) }) {
+        const juce::Rectangle<int> bounds(0, 0, size.x, size.y);
+        for (const auto selected : { 0, 1, 3, channels }) {
+            const auto where = " at " + std::to_string(size.x) + " x " + std::to_string(size.y) + ", "
+                + std::to_string(selected) + " plotted";
+            const auto layout = layoutDataLogViewer(bounds, channels, selected);
+            const std::vector<juce::Rectangle<int>> parts { layout.openButton, layout.lastButton, layout.fitButton,
+                                                            layout.fileLabel, layout.channelList, layout.plot,
+                                                            layout.readout };
+            for (std::size_t a = 0; a < parts.size(); ++a) {
+                require(inside(bounds, parts[a]), "a viewer part is on screen" + where);
+                for (std::size_t b = a + 1; b < parts.size(); ++b)
+                    require(!parts[a].intersects(parts[b]), "two viewer parts do not overlap" + where);
+            }
+            require(layout.fileLabel.getWidth() >= 200, "the file's summary has room" + where);
+            require(layout.plot.getWidth() >= 2 * layout.channelList.getWidth(), "the plot is the widest part" + where);
+            require(inside(layout.plot, layout.timeAxis) && layout.timeAxis.getBottom() == layout.plot.getBottom(),
+                    "the time axis is the plot's bottom" + where);
+            require(static_cast<int>(layout.channelRows.size()) == channels, "one row a channel" + where);
+            for (std::size_t row = 0; row < layout.channelRows.size(); ++row) {
+                const auto& r = layout.channelRows[row];
+                require(r.getX() == 0 && r.getWidth() == layout.channelList.getWidth()
+                            && r.getHeight() == dataLogChannelRowHeight
+                            && r.getY() == static_cast<int>(row) * dataLogChannelRowHeight,
+                        "the channel rows stack in the list" + where);
+            }
+            require(static_cast<int>(layout.lanes.size()) == selected, "one lane a plotted channel" + where);
+            for (std::size_t lane = 0; lane < layout.lanes.size(); ++lane) {
+                const auto& l = layout.lanes[lane];
+                require(inside(layout.plot, l) && !l.intersects(layout.timeAxis), "a lane is in the plot" + where);
+                require(l.getHeight() >= 12, "a lane is at least 12 px high" + where);
+                if (lane > 0) require(l.getY() > layout.lanes[lane - 1].getBottom(), "lanes stack apart" + where);
+            }
+            if (selected > 0) {
+                require(layout.lanes.front().getY() == layout.plot.getY()
+                            && layout.lanes.back().getBottom() == layout.timeAxis.getY(),
+                        "the lanes fill the plot" + where);
+                const auto [shortest, tallest] = std::minmax_element(
+                    layout.lanes.begin(), layout.lanes.end(),
+                    [](const auto& a, const auto& b) { return a.getHeight() < b.getHeight(); });
+                require(tallest->getHeight() - shortest->getHeight() <= 1, "the lanes share the height" + where);
+            }
+        }
+    }
+
+    // The component, on a logger's CSV.
+    std::string csv = enginelab::DataLogger::header() + '\n';
+    for (int row = 0; row < 500; ++row) {
+        enginelab::EngineState state;
+        state.rpm = 1'000.0 + 10.0 * row;
+        state.throttle = 0.5;
+        state.torqueNm = 120.0;
+        csv += enginelab::DataLogger::row(state, 0.02 * row) + '\n';
+    }
+    csv += "12.0,oops\n"; // a cut row
+    std::istringstream stream(csv);
+    auto logged = std::make_shared<enginelab::DataLog>(enginelab::parseDataLog(stream));
+    require(logged->ok() && logged->rows() == 500, "the viewer's log parses");
+    DataLogViewer viewer;
+    viewer.setSize(dataLogViewerMinimumWidth, dataLogViewerMinimumHeight);
+    viewer.setLog(logged, juce::File::getCurrentWorkingDirectory().getChildFile("test-log.csv"));
+    require(viewer.selection().size() == static_cast<std::size_t>(channels), "a box a channel");
+    require(std::count(viewer.selection().begin(), viewer.selection().end(), true) == 3,
+            "rpm, throttle and torque are plotted first");
+    require(viewer.layout().lanes.size() == 3, "three lanes");
+    require(viewer.statusText().contains("500 rows") && viewer.statusText().contains("1 row skipped")
+                && viewer.statusText().contains("line 502"),
+            "the summary counts the rows and names the bad line: " + viewer.statusText().toStdString());
+    for (int channel = 0; channel < channels; ++channel) {
+        auto& button = viewer.channelButton(channel);
+        require(button.isVisible() && button.getWidth() > 100 && button.getHeight() > 0, "a channel's box is shown");
+    }
+    viewer.setSelected(channels - 1, true);
+    require(viewer.layout().lanes.size() == 4, "ticking a channel adds its lane");
+    viewer.setSelected(0, false);
+    require(viewer.layout().lanes.size() == 3, "unticking a channel takes its lane away");
+    viewer.setCursorSeconds(2.009);
+    const auto readout = viewer.readoutText();
+    require(readout.contains("t 2.000 s") && readout.contains("limits none"),
+            "the cursor reads the nearest row and the limits: " + readout.toStdString());
+    viewer.setWindow({ 4.0, 5.0 });
+    require(std::abs(viewer.window().start - 4.0) < 1.0e-9 && std::abs(viewer.window().span() - 1.0) < 1.0e-9,
+            "a window inside the log is kept");
+    viewer.setWindow({ 9.0, 19.0 });
+    require(viewer.window().end <= logged->endSeconds() + 1.0e-9, "a window past the log's end is brought back");
+    snapshot(viewer, "datalog-viewer-760.png");
+
+    // A file that is no log: refused, with its reason shown.
+    std::istringstream bad("1,2,3\n4,5,6\n");
+    viewer.setLog(std::make_shared<enginelab::DataLog>(enginelab::parseDataLog(bad)), juce::File());
+    require(viewer.statusText().contains("not a header"), "a refused file says why: " + viewer.statusText().toStdString());
+    require(viewer.layout().lanes.empty(), "a refused file plots nothing");
+
+    // A long log: one hour at the logger's 50 rows a second, read off the
+    // message thread.
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("enginelab-viewer-long.csv");
+    {
+        (void)file.deleteFile();
+        juce::FileOutputStream out(file);
+        require(out.openedOk(), "the long log is written");
+        out << enginelab::DataLogger::header().c_str() << "\n";
+        enginelab::EngineState state;
+        for (int row = 0; row < 180'000; ++row) {
+            state.rpm = 3'000.0 + 2'500.0 * std::sin(row * 0.002);
+            state.throttle = 0.5 + 0.5 * std::sin(row * 0.0007);
+            state.torqueNm = 150.0 + 40.0 * std::cos(row * 0.003);
+            out << enginelab::DataLogger::row(state, 0.02 * row).c_str() << "\n";
+        }
+    }
+    viewer.setSize(1'100, 640);
+    using clock = std::chrono::steady_clock;
+    const auto opened = clock::now();
+    viewer.open(file);
+    const auto openMs = std::chrono::duration<double, std::milli>(clock::now() - opened).count();
+    require(viewer.loading(), "open() returns while the log is still being read");
+    while (viewer.loading() && clock::now() - opened < std::chrono::seconds(60))
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto readSeconds = std::chrono::duration<double>(clock::now() - opened).count();
+    require(!viewer.loading(), "the long log is read within a minute");
+    const auto handed = clock::now();
+    viewer.collectLoaded();
+    const auto handOverMs = std::chrono::duration<double, std::milli>(clock::now() - handed).count();
+    require(viewer.log() != nullptr && viewer.log()->rows() == 180'000, "the long log is shown whole");
+    juce::Image canvas(juce::Image::ARGB, viewer.getWidth(), viewer.getHeight(), true);
+    double paintThree = 1.0e9;
+    double paintAll = 1.0e9;
+    for (int repeat = 0; repeat < 5; ++repeat) {
+        juce::Graphics g(canvas);
+        const auto start = clock::now();
+        viewer.paintEntireComponent(g, false);
+        paintThree = std::min(paintThree, std::chrono::duration<double, std::milli>(clock::now() - start).count());
+    }
+    for (int channel = 0; channel < channels; ++channel) viewer.setSelected(channel, true);
+    for (int repeat = 0; repeat < 5; ++repeat) {
+        juce::Graphics g(canvas);
+        const auto start = clock::now();
+        viewer.paintEntireComponent(g, false);
+        paintAll = std::min(paintAll, std::chrono::duration<double, std::milli>(clock::now() - start).count());
+    }
+    snapshot(viewer, "datalog-viewer-long.png");
+    std::cout << "Datalog viewer, 1 h log (180,000 rows, " << file.getSize() / 1'000'000 << " MB): open() "
+              << openMs << " ms, read " << readSeconds << " s on the loader thread, hand-over " << handOverMs
+              << " ms, whole-log paint " << paintThree << " ms (3 lanes) / " << paintAll
+              << " ms (" << channels << " lanes), min of 5\n";
+    (void)file.deleteFile();
+}
+
 // The engine plate counts a rotary in rotors, not in faces: the 13B read
 // "Inline-6 · 3 928 cm³ · 121.2 × 56.7 mm", its six faces as cylinders.
 void checkEnginePlate(const enginelab::EngineCatalogLoadResult& catalog) {
@@ -631,7 +799,8 @@ int main() {
     checkOffByDefaultWindow();
     checkAccuracySheet(catalog);
     checkWhySound(catalog);
-    std::cout << "App layout: theme, key map, top bar, telemetry, readouts and every window PASS\n";
+    checkDataLogViewer();
+    std::cout << "App layout: theme, key map, top bar, telemetry, readouts, the datalog viewer and every window PASS\n";
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     return 0;
 }
