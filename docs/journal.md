@@ -5,14 +5,6 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
-## 2026-12-19 — The datalog viewer on a long log
-
-- Test > Open a datalog plots a datalogger CSV (`DataLogReader`, `DataLogViewerWindow`). Read on a loader thread; a paint reads the min/max pyramid (buckets of 4^k rows), at most columns x (6 x levels + 4) reads (`EngineLab.DataLogReader`, a million rows).
-- `EngineLabDataLogReaderTests --hours H`, reference PC under the lock: 1 h (180,000 rows, 18.6 MB) reads in 0.42 s, 10 h (1.8 M rows, 187.5 MB) in 3.69 s; every channel's envelope (19) at 1,200 columns 3.4 ms (1 h) and 5.3 ms (10 h), min of 5.
-- The component (`EngineLab.AppLayout`, 1 h log, 1,100 x 640): `open()` returns in 0.06 ms with the read still running, hand-over 0.06 ms, whole-log paint 2.9 ms with 3 lanes, 13.4 ms with 19 (software renderer, min of 5). Printed, not asserted.
-- Memory not measured: computed ~240 MB for the 10 h log (values 137, pyramid ~91, time 14).
-- No physics or audio source changed; the runtime library gains an object nothing in the engine calls. No harness checksum run. Not seen in the running app's window.
-- Full `ctest -j 4` on 41dd920 (127 tests, 39.6 min, alone under the lock): 125 pass, `DataLogReader` and `AppLayout` included; `AudioRender` (known) and `LoadedAccelerationCatalogDfcoResume` time out, both pass alone (133 s, 216 s). The new tests fail with the time-goes-back check removed and with the lanes' leftover pixels dropped.
 ## 2026-12-20 — Integration of the review's group 1 (17 branches), on its own branch
 
 - Merged onto main 2347d73 in order: S07, S33, S34, S31, S26, S30, S13, S29b, S12, S27, S11, small leads, S21, S24, S35, S40, S39. Resolved by hand: menus and windows (all kept), the path editor (S12's cap lifted, S13's turbo split kept), S27's transfer-duct mean on S12's per-lane telemetry, S21's tuner layout with S07's number format, S30's turbine inlet with S07's format; journal sorted by date, one CHANGELOG section a heading.
@@ -92,6 +84,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - In the runtime (`RealtimeBudgetHarness --with-audio --free-run`, room off / 3 s / 5.4 s cut to 3 s, 5 interleaved rounds after a discarded one): K20A audio mean 24.4 -> 28.0 %, p99 38 -> 46-52 %; LS3 41.3 -> 45.3 %, p99 61 -> 75 %; no block over budget, physics factor unchanged (1.47-1.52). Paced by the wall clock both hold at 1.000.
 - The first try (head 512, no cap, a 5.4 s room) put LS3 over budget in 2 of 5 rounds; the Merlin V12 misses blocks at 256 samples with the room off already (8-26 a run), not measured further.
 - Not measured: the room heard against a real room; block sizes other than 256 in the runtime.
+
+## 2026-12-19 — The datalog viewer on a long log
+
+- Test > Open a datalog plots a datalogger CSV (`DataLogReader`, `DataLogViewerWindow`). Read on a loader thread; a paint reads the min/max pyramid (buckets of 4^k rows), at most columns x (6 x levels + 4) reads (`EngineLab.DataLogReader`, a million rows).
+- `EngineLabDataLogReaderTests --hours H`, reference PC under the lock: 1 h (180,000 rows, 18.6 MB) reads in 0.42 s, 10 h (1.8 M rows, 187.5 MB) in 3.69 s; every channel's envelope (19) at 1,200 columns 3.4 ms (1 h) and 5.3 ms (10 h), min of 5.
+- The component (`EngineLab.AppLayout`, 1 h log, 1,100 x 640): `open()` returns in 0.06 ms with the read still running, hand-over 0.06 ms, whole-log paint 2.9 ms with 3 lanes, 13.4 ms with 19 (software renderer, min of 5). Printed, not asserted.
+- Memory not measured: computed ~240 MB for the 10 h log (values 137, pyramid ~91, time 14).
+- No physics or audio source changed; the runtime library gains an object nothing in the engine calls. No harness checksum run. Not seen in the running app's window.
+- Full `ctest -j 4` on 41dd920 (127 tests, 39.6 min, alone under the lock): 125 pass, `DataLogReader` and `AppLayout` included; `AudioRender` (known) and `LoadedAccelerationCatalogDfcoResume` time out, both pass alone (133 s, 216 s). The new tests fail with the time-goes-back check removed and with the lanes' leftover pixels dropped.
+- Merged onto `claude/integration-group1` (ce11070) as 532d7a0: the logger's new `turbine_inlet_c` makes 20 numeric channels, so the tests count them from the header. Build green; `DataLogReader`, `DataLogger`, `AppLayout` pass; full `ctest -j 4` 141/141 in 29.8 min, alone under the lock.
 
 ## 2026-12-19 — More than eight exhaust paths (S12, started 2026-12-06)
 
