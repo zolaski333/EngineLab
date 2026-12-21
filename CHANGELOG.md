@@ -9,6 +9,14 @@ file formats, always with an in-memory migration).
 
 ### Added
 
+- **A throttle closing time, per engine, off by default.** The THROTTLES
+  inspector (Design > Equipment) gains *Closing*: *Closes as it opens* (the
+  0.1 s lag every engine has had), *Own closing lag* (a time constant in
+  seconds) or *Instant*; `intake.throttle_closing_time_constant_s` in the
+  engine file and in scripts. A faster plate cuts the fuel sooner on a lift,
+  so a turbo engine let go from full boost overshoots less. Engines without
+  it run and sound exactly as before.
+
 - **A fine outlet mesh, per engine, off by default.** The exhaust designer's
   *Fine outlet mesh* switch (`solver.exhaust_outlet_refinement_mm` in the
   engine file and in scripts) cuts the last 0.3 m before each outlet into

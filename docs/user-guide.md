@@ -333,7 +333,7 @@ these parts runs and sounds as before.
 | Nitrous | *Fit a kit...* (100 hp wet shot, 10 lb bottle, disarmed) | arm it with *Nitrous* in Drive; with *Push button* on, it sprays only while `=` is held |
 | Active exhaust valve | *Fit a bypass valve* | *Automatic / Shut / Open* here, in Drive, or `-` |
 | Engine brake | *Fit an engine brake* (four-stroke) | `0` steps through its stages, then off |
-| Throttles | one for the engine, one per cylinder on the plenum, one in each runner | taken live |
+| Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how the plate closes: *Closes as it opens* (0.1 s, the default), *Own closing lag* (seconds), *Instant* | taken live |
 | VTEC | *Fit VTEC cams* (not on a two-stroke) | *VTEC on / off*, engagement speed, hysteresis, minimum throttle |
 | Anti-lag | turbocharged petrol only | *Rally* or *Launch*; on/off here or in Drive |
 | Launch control | set a launch speed (0 = off) | holds that speed standing in gear under throttle |

@@ -7,9 +7,8 @@
 // taken live.
 //
 // `--measure <engine> <default|instant|seconds>` (measurement only) prints an
-// unloaded lift from 5,000 rpm at full throttle: the peak speed, when the fuel
-// is cut, the speed and spread of the idle it falls back to, and the idle of
-// a started engine left alone.
+// unloaded lift from 5,000 rpm at full throttle: the peak speed, when and how
+// often the fuel is cut, and the speed and spread of the idle it falls back to.
 
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
@@ -108,12 +107,15 @@ struct Lift final {
     /** The plate one frame after the lift, and its 0.1 s. */
     double plateAfterOneFrame { 1.0 };
     double plateAfterTenthSecond { 1.0 };
+    /** Times the overrun fuel cut came on, over the lift and the idle. */
+    int fuelCuts { 0 };
     Idle idleAfter;
     bool fuelOnAtEnd { false };
 };
 
 /** Started, full throttle held at 5,000 rpm by the dyno for 3 s, then the
- *  pedal released and the absorber let go: 4 s, then 4 s of idle read. */
+ *  pedal released and the absorber let go: 4 s, 3 s more to settle, then 4 s
+ *  of idle read. */
 Lift liftFrom5000(Rig& rig) {
     rig.start(1.5);
     DynoAbsorberController absorber(rig.config);
@@ -128,7 +130,8 @@ Lift liftFrom5000(Rig& rig) {
     }
     Lift result;
     result.fromRpm = rig.simulator->state().rpm;
-    const auto liftFrames = static_cast<int>(4.0 / frameSeconds);
+    const auto liftFrames = static_cast<int>(7.0 / frameSeconds);
+    auto cut = false;
     for (int frame = 0; frame < liftFrames; ++frame) {
         EngineControls controls;
         controls.ignitionEnabled = true;
@@ -138,8 +141,11 @@ Lift liftFrom5000(Rig& rig) {
         if (frame == 0) result.plateAfterOneFrame = state.throttle;
         if (frame + 1 == static_cast<int>(std::lround(0.1 / frameSeconds))) result.plateAfterTenthSecond = state.throttle;
         if (result.fuelCutSeconds < 0.0 && state.ecuDecelerationFuelCutActive) result.fuelCutSeconds = seconds;
+        if (state.ecuDecelerationFuelCutActive && !cut) ++result.fuelCuts;
+        cut = state.ecuDecelerationFuelCutActive;
     }
     result.idleAfter = idleFor(rig, 4.0);
+    if (rig.simulator->state().ecuDecelerationFuelCutActive && !cut) ++result.fuelCuts;
     result.fuelOnAtEnd = !rig.simulator->state().ecuDecelerationFuelCutActive && rig.simulator->state().rpm > 300.0;
     return result;
 }
@@ -147,7 +153,7 @@ Lift liftFrom5000(Rig& rig) {
 void print(const std::string& name, const Lift& lift) {
     std::cout << name << ": lift from " << lift.fromRpm << " rpm, peak " << lift.peakRpm << " rpm, fuel cut at "
               << lift.fuelCutSeconds << " s, plate " << lift.plateAfterOneFrame << " after a frame, "
-              << lift.plateAfterTenthSecond << " at 0.1 s; idle after " << lift.idleAfter.meanRpm << " rpm (sd "
+              << lift.plateAfterTenthSecond << " at 0.1 s; fuel cut " << lift.fuelCuts << " time(s); idle after " << lift.idleAfter.meanRpm << " rpm (sd "
               << lift.idleAfter.stddevRpm << "), fuel on at the end " << lift.fuelOnAtEnd << std::endl;
 }
 
@@ -205,8 +211,11 @@ void theLiftFollowsTheSetting() {
     require(shut.fuelCutSeconds > 0.0 && shut.fuelCutSeconds < 0.05, "instant, the fuel is cut within 50 ms");
     require(shut.peakRpm < before.peakRpm - 300.0, "instant, the lift overshoots at least 300 rpm less");
     require(before.fuelOnAtEnd && shut.fuelOnAtEnd, "both fall back to idle with their fuel on");
+    require(before.fuelCuts == 1 && shut.fuelCuts == 1, "each cuts its fuel once, on the overrun, and resumes");
     require(std::abs(shut.idleAfter.meanRpm - before.idleAfter.meanRpm) < 50.0,
             "instant, the idle after the lift is within 50 rpm of the default's");
+    require(shut.idleAfter.stddevRpm < before.idleAfter.stddevRpm + 10.0,
+            "instant, the idle after the lift spreads no more than the default's");
 }
 
 int measure(const std::string& engine, const std::string& setting) {
@@ -215,11 +224,6 @@ int measure(const std::string& engine, const std::string& setting) {
     else if (setting != "default") config.throttleClosingTimeConstantS = std::atof(setting.c_str());
     auto rig = std::make_unique<Rig>(config);
     print(engine + " " + setting, liftFrom5000(*rig));
-    rig = std::make_unique<Rig>(config);
-    rig->start(6.0);
-    const auto idle = idleFor(*rig, 6.0);
-    std::cout << engine << " " << setting << ": idle from 6 s to 12 s " << idle.meanRpm << " rpm (sd "
-              << idle.stddevRpm << ")" << std::endl;
     return 0;
 }
 
