@@ -1,4 +1,5 @@
 #include <enginelab/audio/OfflineAudioExporter.hpp>
+#include <enginelab/foundation/PathText.hpp>
 
 #include "ExportFiles.hpp"
 #include "OfflineRenderChain.hpp"
@@ -264,7 +265,7 @@ public:
         stream_.open(path_, std::ios::binary | std::ios::trunc);
         if (!stream_)
             throw std::runtime_error(
-                "Could not create " + path_.string());
+                "Could not create " + pathText(path_));
         writeHeader(0);
     }
 
@@ -309,7 +310,7 @@ public:
         frames_ += static_cast<std::uint64_t>(sampleCount);
         if (!stream_)
             throw std::runtime_error(
-                "Failed while writing " + path_.string());
+                "Failed while writing " + pathText(path_));
     }
 
     void close() {
@@ -323,7 +324,7 @@ public:
         stream_.flush();
         if (!stream_)
             throw std::runtime_error(
-                "Could not finalise " + path_.string());
+                "Could not finalise " + pathText(path_));
         stream_.close();
         active_ = false;
     }
@@ -532,7 +533,7 @@ bool loadOfflineAudioScenario(
     try {
         std::ifstream input(file);
         if (!input) {
-            error = "Could not open scenario: " + file.string();
+            error = "Could not open scenario: " + pathText(file);
             return false;
         }
         const auto root = Json::parse(input);
@@ -619,12 +620,12 @@ bool saveOfflineAudioScenario(
     try {
         std::ofstream output(file);
         if (!output) {
-            error = "Could not create scenario: " + file.string();
+            error = "Could not create scenario: " + pathText(file);
             return false;
         }
         output << scenarioToJson(scenario).dump(2) << '\n';
         if (!output) {
-            error = "Could not write scenario: " + file.string();
+            error = "Could not write scenario: " + pathText(file);
             return false;
         }
         return true;
@@ -1133,9 +1134,9 @@ OfflineAudioExportResult exportOfflineAudio(
 
         Json fileList = Json::array();
         for (const auto& path : finalWavePaths)
-            fileList.push_back(path.filename().string());
+            fileList.push_back(pathText(path.filename()));
         if (request.writeStems)
-            fileList.push_back(orderMapPath.filename().string());
+            fileList.push_back(pathText(orderMapPath.filename()));
         Json warnings = Json::array();
         for (const auto& warning : result.warnings)
             warnings.push_back(warning);
@@ -1235,7 +1236,7 @@ OfflineAudioExportResult exportOfflineAudio(
                 { "diagnostic_only", true },
             } },
             { "engine_order_map",
-              request.writeStems ? orderMapPath.filename().string() : "" },
+              request.writeStems ? pathText(orderMapPath.filename()) : "" },
             { "stage_speeds", [&result] {
                 auto speeds = Json::array();
                 for (const auto& speed : result.stageSpeeds) {

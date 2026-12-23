@@ -245,6 +245,8 @@ private:
     void exportEngine();
     void exportDynoCsv();
     void showError(const juce::String& title, const juce::String& message);
+    /** `--startup-report`: what the start found, for EngineLab.StartFolders. */
+    void writeStartupReport(const juce::File& file) const;
     void reloadEngine();
     void collectFinishedRuns();
     void selectRun(int runIndex);

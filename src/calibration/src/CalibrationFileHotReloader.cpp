@@ -1,4 +1,5 @@
 #include <enginelab/calibration/CalibrationFileHotReloader.hpp>
+#include <enginelab/foundation/PathText.hpp>
 
 #include <fstream>
 #include <iterator>
@@ -65,7 +66,7 @@ CalibrationReloadResult CalibrationFileHotReloader::poll() noexcept {
             return reportError("The calibration cannot be opened.");
         }
         const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        result.publication = publishJson(store_, json, { {}, path_.string() }, complete_);
+        result.publication = publishJson(store_, json, { {}, pathText(path_) }, complete_);
         if (!result.publication.published && !result.publication.issues.empty()) {
             result.error = result.publication.issues.front().path + ": "
                          + result.publication.issues.front().message;

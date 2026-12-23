@@ -1,5 +1,6 @@
 #include <enginelab/scripting/EngineScriptCompiler.hpp>
 
+#include <enginelab/foundation/PathText.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 
 #include <enginelab/serialization/EngineFileVersion.hpp>
@@ -1135,8 +1136,8 @@ void CompilationContext::parseFile(const std::filesystem::path& path,
     }
     if (std::find(includeStack.begin(), includeStack.end(), resolved) != includeStack.end()) {
         std::ostringstream chain;
-        for (const auto& item : includeStack) chain << item.filename().string() << " -> ";
-        chain << resolved.filename().string();
+        for (const auto& item : includeStack) chain << pathText(item.filename()) << " -> ";
+        chain << pathText(resolved.filename());
         addDiagnostic(diagnostics, "ES301", "Include cycle detected: " + chain.str(), includeLocation);
         return;
     }
@@ -1144,7 +1145,7 @@ void CompilationContext::parseFile(const std::filesystem::path& path,
     std::error_code error;
     const auto size = std::filesystem::file_size(resolved, error);
     if (error) {
-        addDiagnostic(diagnostics, "ES302", "Cannot read engine script '" + resolved.string() + "'.",
+        addDiagnostic(diagnostics, "ES302", "Cannot read engine script '" + pathText(resolved) + "'.",
                       includeLocation);
         return;
     }
@@ -1155,14 +1156,14 @@ void CompilationContext::parseFile(const std::filesystem::path& path,
     }
     std::ifstream input(resolved, std::ios::binary);
     if (!input) {
-        addDiagnostic(diagnostics, "ES302", "Cannot open engine script '" + resolved.string() + "'.",
+        addDiagnostic(diagnostics, "ES302", "Cannot open engine script '" + pathText(resolved) + "'.",
                       includeLocation);
         return;
     }
     std::string text(static_cast<std::size_t>(size), '\0');
     if (size > 0) input.read(text.data(), static_cast<std::streamsize>(size));
     if (!input && size > 0) {
-        addDiagnostic(diagnostics, "ES304", "Failed while reading engine script '" + resolved.string() + "'.",
+        addDiagnostic(diagnostics, "ES304", "Failed while reading engine script '" + pathText(resolved) + "'.",
                       includeLocation);
         return;
     }
@@ -1179,7 +1180,7 @@ void CompilationContext::loadBase(const std::filesystem::path& path,
     std::error_code error;
     const auto size = std::filesystem::file_size(resolved, error);
     if (error) {
-        addDiagnostic(diagnostics, "ES305", "Cannot read base engine file '" + resolved.string() + "'.", location);
+        addDiagnostic(diagnostics, "ES305", "Cannot read base engine file '" + pathText(resolved) + "'.", location);
         return;
     }
     if (size > options.maximumSourceBytes) {
@@ -1190,11 +1191,11 @@ void CompilationContext::loadBase(const std::filesystem::path& path,
     std::string text(static_cast<std::size_t>(size), '\0');
     if (size > 0) input.read(text.data(), static_cast<std::streamsize>(size));
     if (!input || (size > 0 && !input.good() && !input.eof())) {
-        addDiagnostic(diagnostics, "ES307", "Failed while reading base engine file '" + resolved.string() + "'.", location);
+        addDiagnostic(diagnostics, "ES307", "Failed while reading base engine file '" + pathText(resolved) + "'.", location);
         return;
     }
 
-    auto extension = lowercase(resolved.extension().string());
+    auto extension = lowercase(pathText(resolved.extension()));
     EngineDecodeResult decoded;
     if (extension == ".json") {
         decoded = JsonEngineSerializer {}.decode(text);

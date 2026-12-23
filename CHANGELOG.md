@@ -7,6 +7,14 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The program starts from a folder with any name.** From a folder with an
+  accent it could miss its engines, and from one named in Greek, Cyrillic or
+  Polish it did not start at all on a French or English Windows. Engines,
+  parts, impulse responses, voicings and the accuracy sheet are now found
+  whatever the folder is called.
+
 ## [0.16.0] — 2026-12-21
 
 ### Added

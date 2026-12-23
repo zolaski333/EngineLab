@@ -1027,6 +1027,18 @@ add_test(NAME EngineLab.SourceEncoding
     COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/SourceEncoding.cmake)
 
 
+# A narrow path conversion loses the characters outside Windows' code page
+# (audit LOG-01): the program did not start from a folder named "OmegaΩ".
+add_test(NAME EngineLab.PathConversions
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/PathConversions.cmake)
+# The program itself, started from such folders: it opens its window and quits.
+if(WIN32)
+    add_test(NAME EngineLab.StartFolders
+        COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DAPP=$<TARGET_FILE:EngineLabApp>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/start-folders -P ${CMAKE_CURRENT_SOURCE_DIR}/StartFolders.cmake)
+    set_tests_properties(EngineLab.StartFolders PROPERTIES TIMEOUT 240)
+endif()
+
 add_executable(EngineLabValveProfileTransitionTests
     ValveProfileTransitionTests.cpp ValveProfileActuatorContracts.cpp)
 target_link_libraries(EngineLabValveProfileTransitionTests PRIVATE

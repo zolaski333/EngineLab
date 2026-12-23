@@ -1,4 +1,5 @@
 #include <enginelab/app/EcuTunerWindow.hpp>
+#include <enginelab/foundation/PathText.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
 
@@ -377,7 +378,7 @@ void EcuTunerComponent::reloadFromSnapshot(bool preserveSelection) {
         selection_.clear();
     }
     statusLabel_.setText("Revision " + juce::String(baseRevision_) + utf8("  ·  ")
-        + (hotReloader_->watching() ? "hot reload: " + juce::String(hotReloader_->path().string())
+        + (hotReloader_->watching() ? "hot reload: " + juce::String::fromUTF8(pathText(hotReloader_->path()).c_str())
                                     : juce::String("live mode")),
         juce::dontSendNotification);
     rebuildCells();

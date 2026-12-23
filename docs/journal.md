@@ -5,6 +5,12 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A01: the program starts from any folder (LOG-01)
+
+- Cause: paths went through Windows' active code page (`toStdString()` into a `path`, `path::string()`, `YAML::LoadFile(name)`). `foundation/PathText.hpp` (`pathText`, `pathFromUtf8`) replaces every such conversion in `src/`; YAML files are opened by their path.
+- `EngineLab.StartFolders` (new) starts the program from `plain`, `Zoé` and `OmegaΩ`, each from its own folder and from another, on a catalogue of one renamed engine with an impulse response. Old conversions: `Zoé` and `OmegaΩ` ran the build tree's catalogue (4 of 4 starts); now 6 of 6 load the folder's engine, impulse response and accuracy sheet. `EngineLab.PathConversions` (new) found the old lines, none now.
+- Not changed: `tools/` still prints paths through the code page (a tool's own arguments already are in it). Not seen here: the 0xC0000409 crash the audit saw with the build tree hidden; the throwing conversion is gone.
+
 ## 2026-12-21 — A throttle closing time per engine; the lift overshoot measured
 
 - Origin: `EngineSimulator` lags the plate behind the ECU's command, `smooth(..., 10.0)` (0.1 s both ways), since the first commit, unsourced. New `intake.throttle_closing_time_constant_s` (unset; 0 = instant) sets the closing lag only. Unset: catalogue `DynoSweepHarness` sweep and `--idle`, and the 24 `AudioRenderHarness` WAVs, byte-identical to acdee4c's binaries.

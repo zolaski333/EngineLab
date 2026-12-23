@@ -1,4 +1,5 @@
 #include <enginelab/catalog/SavedEngines.hpp>
+#include <enginelab/foundation/PathText.hpp>
 
 #include <enginelab/calibration/CalibrationJson.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
@@ -108,14 +109,9 @@ struct JsonOfBudget final {
     return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
 }
 
-[[nodiscard]] std::filesystem::path pathFromUtf8(std::string_view text) {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
-}
-
 /** A file name for a message, whatever characters it holds. */
 [[nodiscard]] std::string nameOf(const std::filesystem::path& file) {
-    const auto name = file.filename().u8string();
-    return std::string(reinterpret_cast<const char*>(name.data()), name.size());
+    return pathText(file.filename());
 }
 
 [[nodiscard]] std::string trimmed(std::string_view text) {

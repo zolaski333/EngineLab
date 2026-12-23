@@ -1,4 +1,5 @@
 #include "ExportFiles.hpp"
+#include <enginelab/foundation/PathText.hpp>
 
 #include <system_error>
 #include <utility>
@@ -20,14 +21,14 @@ std::filesystem::path replacedPathFor(const std::filesystem::path& finalPath) {
 std::optional<std::string> checkFinalFile(const std::filesystem::path& finalPath, bool overwrite) {
     std::error_code error;
     if (std::filesystem::exists(partialPathFor(finalPath), error))
-        return "Stale partial export exists: " + partialPathFor(finalPath).string();
+        return "Stale partial export exists: " + pathText(partialPathFor(finalPath));
     if (std::filesystem::exists(replacedPathFor(finalPath), error))
-        return "A file an earlier export set aside is still there: " + replacedPathFor(finalPath).string();
+        return "A file an earlier export set aside is still there: " + pathText(replacedPathFor(finalPath));
     const auto status = std::filesystem::symlink_status(finalPath, error);
     if (!std::filesystem::exists(status)) return std::nullopt;
-    if (!overwrite) return "Output already exists: " + finalPath.string();
+    if (!overwrite) return "Output already exists: " + pathText(finalPath);
     if (!std::filesystem::is_regular_file(status))
-        return "Output exists and is not a file: " + finalPath.string();
+        return "Output exists and is not a file: " + pathText(finalPath);
     return std::nullopt;
 }
 
@@ -44,20 +45,20 @@ std::optional<std::string> commitPartials(const std::vector<std::filesystem::pat
         if (std::filesystem::exists(file, error)) {
             if (!overwrite) {
                 rollBack();
-                return "Output already exists: " + file.string();
+                return "Output already exists: " + pathText(file);
             }
             const auto aside = replacedPathFor(file);
             std::filesystem::rename(file, aside, error);
             if (error) {
                 rollBack();
-                return "Could not replace " + file.string() + ": " + error.message();
+                return "Could not replace " + pathText(file) + ": " + error.message();
             }
             setAside.emplace_back(file, aside);
         }
         std::filesystem::rename(partialPathFor(file), file, error);
         if (error) {
             rollBack();
-            return "Could not write " + file.string() + ": " + error.message();
+            return "Could not write " + pathText(file) + ": " + error.message();
         }
         placed.push_back(file);
     }

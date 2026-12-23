@@ -1,5 +1,6 @@
 #include <enginelab/app/MainComponent.hpp>
 #include <enginelab/app/Theme.hpp>
+#include <enginelab/foundation/PathText.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/gasdynamics/ExhaustNetworkLayout.hpp>
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
@@ -39,20 +40,6 @@ constexpr std::array<std::uint32_t, 8> curveColours {
     0xfff26b38, 0xff40c4ff, 0xff9ccc65, 0xffffca28, 0xffab76ff, 0xffff6e9d, 0xff26d7ae, 0xffef5350
 };
 [[nodiscard]] juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
-[[nodiscard]] std::filesystem::path resolveCatalogRoot() {
-    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-    const std::array<std::filesystem::path, 4> candidates {
-        std::filesystem::path(executable.getParentDirectory().getFullPathName().toStdString()),
-        std::filesystem::path(executable.getParentDirectory().getParentDirectory().getFullPathName().toStdString()),
-        std::filesystem::path(ENGINELAB_CATALOG_ROOT),
-        std::filesystem::current_path()
-    };
-    for (const auto& candidate : candidates)
-        if (std::filesystem::is_directory(candidate / "engines")
-            && std::filesystem::is_directory(candidate / "parts")) return candidate;
-    return std::filesystem::path(ENGINELAB_CATALOG_ROOT);
-}
-
 [[nodiscard]] juce::String utf8(const std::string& text) { return juce::String::fromUTF8(text.c_str()); }
 
 /** The view's fine exhaust mesh, never coarser than `config`'s production
@@ -82,8 +69,32 @@ constexpr std::array<std::uint32_t, 8> curveColours {
 #if defined(_WIN32)
     return juce::File(juce::String(path.wstring().c_str()));
 #else
-    return juce::File(juce::String::fromUTF8(path.string().c_str()));
+    return juce::File(juce::String::fromUTF8(pathText(path).c_str()));
 #endif
+}
+
+[[nodiscard]] std::filesystem::path resolveCatalogRoot() {
+    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    const std::array<std::filesystem::path, 4> candidates {
+        pathOf(executable.getParentDirectory()),
+        pathOf(executable.getParentDirectory().getParentDirectory()),
+        std::filesystem::path(ENGINELAB_CATALOG_ROOT),
+        std::filesystem::current_path()
+    };
+    for (const auto& candidate : candidates)
+        if (std::filesystem::is_directory(candidate / "engines")
+            && std::filesystem::is_directory(candidate / "parts")) return candidate;
+    return std::filesystem::path(ENGINELAB_CATALOG_ROOT);
+}
+
+/** `--startup-report <file>`: the program starts as usual on the catalogue's
+ *  first engine, writes what it found and quits. EngineLab.StartFolders runs
+ *  it from folders with accented names. */
+[[nodiscard]] std::optional<juce::File> startupReportFile() {
+    const auto arguments = juce::JUCEApplicationBase::getCommandLineParameterArray();
+    const auto option = arguments.indexOf("--startup-report");
+    if (option < 0 || option + 1 >= arguments.size()) return std::nullopt;
+    return juce::File::getCurrentWorkingDirectory().getChildFile(arguments[option + 1].unquoted());
 }
 
 /** Where "Save engine" writes. */
@@ -259,7 +270,13 @@ MainComponent::MainComponent() {
     controls_.onLayoutChanged = [this] { resized(); };
     refreshKeyCaps();
 
-    selectEngine(std::min(1, static_cast<int>(presets_.size()) - 1));
+    const auto startupReport = startupReportFile();
+    selectEngine(startupReport ? 0 : std::min(1, static_cast<int>(presets_.size()) - 1));
+    if (startupReport) {
+        writeStartupReport(*startupReport);
+        juce::MessageManager::callAsync([] { juce::JUCEApplicationBase::quit(); });
+        return;
+    }
     if (!savedEngineErrors.isEmpty())
         showError(utf8("Engine files"), savedEngineErrors.joinIntoString("\n"));
     {
@@ -272,6 +289,16 @@ MainComponent::MainComponent() {
     }
     startTimerHz(30);
     juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] { if (safe) safe->grabKeyboardFocus(); });
+}
+
+void MainComponent::writeStartupReport(const juce::File& file) const {
+    juce::String text;
+    text << "catalogue=" << fileOf(catalogRoot_).getFullPathName() << "\n"
+         << "engine=" << utf8(config_.name) << "\n"
+         << "impulse_response=" << impulseResponseStatus_ << "\n"
+         << "accuracy_rows="
+         << static_cast<int>(loadAccuracySheet(accuracySheetFile(fileOf(catalogRoot_))).engines.size()) << "\n";
+    if (!file.replaceWithText(text)) std::cerr << "--startup-report: cannot write the file\n";
 }
 
 MainComponent::~MainComponent() {
@@ -851,7 +878,7 @@ void MainComponent::configureImpulseResponse() {
     std::size_t authoredCount = 0;
     std::size_t loadedCount = 0;
 
-    const auto catalogRootFile = juce::File(juce::String(catalogRoot_.string()));
+    const auto catalogRootFile = fileOf(catalogRoot_);
     const auto configuredPaths = config_.exhaustPaths.size();
     // The physical renderer already owns pipe propagation and radiation. An IR
     // is therefore a measured downstream environment/system response, never a
@@ -1228,7 +1255,7 @@ void MainComponent::showAccuracySheet() {
     const auto running = utf8(config_.name);
     if (!accuracySheetWindow_)
         accuracySheetWindow_ = std::make_unique<AccuracySheetWindow>(
-            loadAccuracySheet(accuracySheetFile(juce::File(juce::String(catalogRoot_.string())))), running);
+            loadAccuracySheet(accuracySheetFile(fileOf(catalogRoot_))), running);
     accuracySheetWindow_->setRunningEngine(running);
     accuracySheetWindow_->setVisible(true);
     accuracySheetWindow_->toFront(true);
@@ -1565,7 +1592,7 @@ void MainComponent::pollEngineScript() {
     for (std::size_t index = 0; index < count; ++index) {
         const auto& diagnostic = reload->diagnostics[index];
         if (message.isNotEmpty()) message << "\n";
-        message << juce::String(diagnostic.location.source.string()) << ':'
+        message << utf8(pathText(diagnostic.location.source)) << ':'
                 << juce::String(static_cast<int>(diagnostic.location.line)) << ':'
                 << juce::String(static_cast<int>(diagnostic.location.column)) << "  "
                 << juce::String(diagnostic.code) << "  " << juce::String(diagnostic.message);
@@ -1718,7 +1745,7 @@ void MainComponent::openCalibrationFile(const juce::File& file) {
     calibration::addMissingDefaultSettings(draft, config_);
     const auto lost = baseline_.calibrationDiffers(*runtime_->calibrationStore()->snapshot())
         ? utf8("the ECU tables of ") + utf8(config_.name) : juce::String {};
-    const auto source = pathOf(file).string();
+    const auto source = pathText(pathOf(file));
     confirmReplacing(lost, [this, draft = std::move(draft), source] {
         if (!runtime_ || runtime_->dynoRunning()) return;
         const auto published = runtime_->calibrationStore()->publish(draft, { {}, source });
