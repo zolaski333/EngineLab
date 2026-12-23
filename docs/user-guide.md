@@ -392,8 +392,9 @@ These tables are for the simulation only: never flash them into a real car.
 - **Settings this version does not read** (a newer version's, or a typo) do
   not stop a load. After an import the engine runs and *<file>: loaded, not as
   written* lists them, one per line, with any value that was clamped into
-  range (*Corrected: …*). They are not in the engine, and **saving it drops
-  them**: keep the original file if you will open it in a newer version. The
+  range (*Corrected: …*). They change nothing in the engine, and **saving it writes them
+  back** where they stood, so a newer version finds them again; those of a
+  list (the cylinders) only while it keeps its length. The
   same notice appears as *Keys not read* after **Edit engine JSON…**, as
   *Not read:* lines in the startup report for saved engines, and as warning
   ES310 for a `.els` script's base file.

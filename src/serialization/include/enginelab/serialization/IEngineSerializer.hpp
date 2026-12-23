@@ -18,7 +18,8 @@ struct EngineDecodeResult final {
     /** Keys the document holds that this version does not read, as paths
      *  ("engine.nitrous.boost_kw", "engine.cylinders[].swirl_ratio": `[]`
      *  stands for every element of an array), sorted, each once. Their values
-     *  are not in `config`, and a save drops them. Set on a decoded engine;
+     *  change nothing in the engine: `config.unreadSettings` keeps them, and
+     *  a save writes them back. Set on a decoded engine;
      *  a document refused for another reason does not list them. */
     std::vector<std::string> unknownKeys;
     /** The EngineLab version the document says wrote it ("0.16.0"); empty

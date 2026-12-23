@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A32: engine files that last (FIC-02, FIC-04)
+
+- A key this version does not read is kept with its place and value (`EngineConfig::unreadSettings`) and written back by a save; the notice stays. Checked in JSON and YAML, at the top, in the engine, in a known block and in every cylinder; a list whose length changed keeps none, or a value could land on another element. Without the write-back 7 checks fail.
+- `tests/engine-files` gains catalogue engines of schemas 1, 4, 5, 6, 8 and 9 from the history: all load with nothing corrected. Schemas 2, 3 and 7 never left a file. Every release from 0.2.0 to 0.15.1 saved in schema 9.
+- `k20a-0.16.0.json` was written by the code of this date, not by the released program. From now on the test fails at a version bump until the release's sample is written.
+- Not done: a sample by each older release (their programs save only from the window). Not checked in the application.
+
 ## 2026-12-23 — Where the five tightest engines spend their step (A09)
 
 - `SamplingProfiler` on the `/Zi` tree, 12 s an engine, free run at 95 % of the redline, audio and gas view on, one run each. Shares of the CPU sampled inside `EngineSimulator::step` on the simulation thread.

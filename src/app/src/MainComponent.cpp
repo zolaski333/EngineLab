@@ -564,7 +564,7 @@ juce::StringArray MainComponent::loadPresets() {
         else lines.add(utf8(error));
     for (const auto& warning : saved.warnings) lines.add(utf8("Corrected: ") + utf8(warning));
     // Loaded, but without settings this version does not read (a newer
-    // EngineLab's): said, and a save drops them.
+    // EngineLab's): said, and a save writes them back.
     for (const auto& line : saved.unreadKeys) lines.add(utf8("Not read: ") + utf8(line));
     for (auto& engine : saved.engines) {
         // The menu tells engines apart by name.

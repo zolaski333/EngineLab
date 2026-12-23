@@ -112,7 +112,8 @@ cmake --build out/build/windows-vs2022 --config Release --target package   # rel
   at `-j 4` is rerun alone before it is believed; an outgrown limit is
   resized from measured times.
 - **Release**: bump `project(EngineLab VERSION ...)`, date `[Unreleased]` in
-  `CHANGELOG.md`, push the tag `v<version>` (`release.yml` checks they match).
+  `CHANGELOG.md`, run `EngineLabEngineFileVersionTests --write-sample
+  tests/engine-files`, push the tag `v<version>` (`release.yml` checks they match).
 
 ## Instruments
 

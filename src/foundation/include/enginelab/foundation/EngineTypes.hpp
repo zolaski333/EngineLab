@@ -1691,6 +1691,23 @@ struct EngineBrakeConfig final {
 [[nodiscard]] double engineBrakeLiftMm(const EngineBrakeConfig&, double phaseDegrees,
                                        std::uint32_t exhaustValveCount) noexcept;
 
+/** A setting an engine file held and this version does not read: where it
+ * stood, and its value as JSON text. Kept so that a save writes it back. */
+struct UnreadEngineSetting final {
+    struct Step final {
+        /** The key of an object; empty: an element of an array. */
+        std::string key;
+        std::size_t index {};
+        /** How many elements the array had: an array edited since keeps
+         * nothing, or the value would land on another element. */
+        std::size_t arraySize {};
+        bool operator==(const Step&) const = default;
+    };
+    std::vector<Step> path;
+    std::string json;
+    bool operator==(const UnreadEngineSetting&) const = default;
+};
+
 struct EngineConfig final {
     std::uint32_t schemaVersion { currentEngineSchemaVersion };
     std::string name { "Untitled engine" };
@@ -1759,6 +1776,9 @@ struct EngineConfig final {
     TwoStrokeConfig twoStroke;
     /** Read only when `cycle` is EngineCycle::rotary. */
     RotaryConfig rotary;
+    /** The file's settings this version does not read. Nothing computes with
+     * them: they only follow the engine back into its file. */
+    std::vector<UnreadEngineSetting> unreadSettings;
 };
 
 struct EngineControls final {

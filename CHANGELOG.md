@@ -32,6 +32,10 @@ file formats, always with an in-memory migration).
   Only the driven axle braked: a front-driven car needed 60 m to stop from
   100 km/h where it now takes 41. *Vehicle… > Driven axle braking* sets the
   split; left at 0 it follows the weight. Nothing changes with the limit off.
+- **Settings this version does not know survive a save.** An engine file from
+  a newer EngineLab lost them as soon as it was saved here. They are still
+  named at the load and change nothing in the engine, but go back where they
+  stood, in JSON and in YAML.
 
 ### Added
 

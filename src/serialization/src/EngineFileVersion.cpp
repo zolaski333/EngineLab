@@ -30,7 +30,7 @@ std::string unknownEngineKeysNotice(std::string_view writtenBy, const std::vecto
     text += keys.size() == 1 ? " a setting" : " " + std::to_string(keys.size()) + " settings";
     text += " this EngineLab (" + std::string(engineLabVersion()) + ") does not read: "
         + (keys.size() == 1 ? std::string("it is") : std::string("they are"))
-        + " not in the engine, and saving it drops " + (keys.size() == 1 ? "it." : "them.");
+        + " not in the engine, and saving it writes " + (keys.size() == 1 ? "it" : "them") + " back unchanged.";
     for (const auto& key : keys) text += "\n  " + key;
     return text;
 }
