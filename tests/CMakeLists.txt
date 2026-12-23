@@ -295,6 +295,19 @@ enginelab_set_warnings(EngineLabCylinderTelemetryTests)
 add_test(NAME EngineLab.CylinderTelemetry COMMAND EngineLabCylinderTelemetryTests)
 set_tests_properties(EngineLab.CylinderTelemetry PROPERTIES TIMEOUT 240)
 
+add_executable(EngineLabLimiterCutTests LimiterCutTests.cpp)
+target_link_libraries(EngineLabLimiterCutTests PRIVATE
+    EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
+    EngineLab::Exhaust EngineLab::Simulation EngineLab::Catalog)
+target_compile_definitions(EngineLabLimiterCutTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+if(MSVC)
+    target_link_options(EngineLabLimiterCutTests PRIVATE /STACK:8388608)
+endif()
+enginelab_set_warnings(EngineLabLimiterCutTests)
+add_test(NAME EngineLab.LimiterCut COMMAND EngineLabLimiterCutTests)
+set_tests_properties(EngineLab.LimiterCut PROPERTIES TIMEOUT 240)
+
 add_executable(EngineLabActiveLimitsTests ActiveLimitsTests.cpp)
 target_link_libraries(EngineLabActiveLimitsTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu

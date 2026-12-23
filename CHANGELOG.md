@@ -32,6 +32,11 @@ file formats, always with an in-memory migration).
   Only the driven axle braked: a front-driven car needed 60 m to stop from
   100 km/h where it now takes 41. *Vehicle… > Driven axle braking* sets the
   split; left at 0 it follows the weight. Nothing changes with the limit off.
+- **The rev limiter cuts every cylinder alike.** Just under the limit it cut
+  sparks by a fixed clock, and an engine turning in step with it lost the same
+  cylinders over and over: the flat-6 cut one 598 times in 10 s and another 37.
+  The flat-6 and the Audi I5 sound different at the limiter, and turn 1.5 and
+  3.3 % faster there.
 
 ### Added
 

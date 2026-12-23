@@ -575,7 +575,6 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // 682/559 (sigma 52.8) and the Audi I5 from 760/737 to 718/594. A real
     // start-mode retard is gated on the ECU's run/start state, not on speed.
     const auto softLimit = state.rpm > cutRpm - 220.0 * limiterBandScale;
-    const auto alternatingCut = softLimit && (static_cast<std::uint64_t>(state.simulationTimeSeconds * 120.0) & 1U) != 0U;
     // A quickshifter cuts the way the limiter does: spark, and fuel too
     // unless the limiter keeps it, so a wet cut sends the charge unburnt to
     // the exhaust.
@@ -583,6 +582,11 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     const auto fuelEnabled = controls.ignitionEnabled && !overboostActive
         && (!(limiterActive || shiftCut) || config.ignition.limiterKeepsFuel);
     const auto sparkEnabled = controls.ignitionEnabled && !limiterActive && !shiftCut;
+    // Under the limit, every other spark of each cylinder: the simulator
+    // counts them. A 120 Hz clock did, and an engine whose cycle beat with it
+    // kept losing the same cylinders (audit PHY-10). A diesel has no spark to
+    // cut: only its hard limiter acts.
+    const auto alternatingCut = softLimit && sparkEnabled && fuelEnabled && config.fuel != FuelType::diesel;
     auto decelerationFuelCut = decelerationFuelCutLatched_.load(
         std::memory_order_relaxed);
     const auto decelerationFuelCutWasActive = decelerationFuelCut;
@@ -849,16 +853,17 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
             * decelerationFuelResume;
     const auto commandedFuelEnabled = overrunAfterfireActive
         || (fuelEnabled && !decelerationFuelCut);
-    const auto commandedSparkEnabled = sparkEnabled && !alternatingCut;
+    const auto commandedSparkEnabled = sparkEnabled;
     const auto wetSparkCutActive =
         config.fuel == FuelType::gasoline
         && config.ignition.limiterKeepsFuel
         && !overrunAfterfireActive
-        && commandedFuelEnabled && !commandedSparkEnabled
+        && commandedFuelEnabled
         && !controls.starterEngaged
-        && (limiterActive || alternatingCut || shiftCut);
+        && (alternatingCut || (!commandedSparkEnabled && (limiterActive || shiftCut)));
     const auto lambdaLearningAllowed = commandedFuelEnabled
         && commandedSparkEnabled
+        && !alternatingCut
         && !decelerationFuelCut
         && decelerationFuelResume > 0.98
         && !(lambdaLearningHold > 0.0)

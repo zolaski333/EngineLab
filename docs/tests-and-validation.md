@@ -128,6 +128,7 @@ The main registered tests are:
 | `EngineLab.IncidentReport` | (Windows) the program crashed on purpose (access violation, exception, `abort`): one incident file each with the version, the error and the stack, announced at the next start; refused 3-D buffers fall back on the 2-D view |
 | `EngineLab.CylinderTelemetry` | the mean-work torque counts the work over the engine's own cycle (four-stroke, two-stroke, rotary), and each cylinder shows its own exhaust temperature, their mean the engine's |
 | `EngineLab.EnergyBalance` | a K20A at full load: the six shares of the fuel add up within 1 %, the gas networks' books close within 0.1 % and the cylinders' within 0.5 % of it, and a 2 % leak of the exhaust's outflow is seen |
+| `EngineLab.LimiterCut` | five engines at full throttle on their limiter for 10 s: the cylinder cut most and the one cut least within 5 % of the mean. `--all [name]` measures the catalogue's petrol engines, also 110 rpm under the limit, and judges nothing |
 | `EngineLab.SourceEncoding` | no source file under `src`, `tools` or `tests` holds UTF-8 text decoded as Windows-1252 and saved again (`â€¦` for an ellipsis, `Â·` for a middle dot) |
 
 `ctest --preset windows-release -N` lists the complete set.

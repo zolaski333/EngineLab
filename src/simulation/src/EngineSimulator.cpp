@@ -4207,6 +4207,35 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     sparkCutThisCycle_[cylinderIndex] = sparkFraction > 0.0
                         && std::floor((ownCycle + 1.0) * sparkFraction + stagger)
                             > std::floor(ownCycle * sparkFraction + stagger);
+                    // The soft rev limiter cuts every other firing: a cylinder
+                    // one cycle in two, its neighbours in the firing order the
+                    // other, so each cycle loses the same number. The hard
+                    // limiter takes whichever cylinders are due while it
+                    // lasts, so a cylinder a whole cut behind the engine's
+                    // mean is cut, one a cut ahead is spared. Unless the
+                    // limiter keeps the fuel, a cut cycle gets none.
+                    auto& cuts = limiterCutCount_[cylinderIndex];
+                    const auto limiting = ecuCommand.softRevLimiterActive || ecuCommand.hardRevLimiterActive;
+                    // Also the cycle in which the engine leaves the limiter.
+                    if (limiting || limiterCycleWatched_[cylinderIndex]) {
+                        if (limiterCutPlanned_[cylinderIndex] && limiterCycleLit_[cylinderIndex]) --cuts;
+                        else if (!limiterCutPlanned_[cylinderIndex] && !limiterCycleLit_[cylinderIndex]) ++cuts;
+                    }
+                    limiterCycleWatched_[cylinderIndex] = limiting;
+                    limiterCutPlanned_[cylinderIndex] = false;
+                    limiterCycleLit_[cylinderIndex] = false;
+                    if (ecuCommand.alternatingSparkCutActive) {
+                        const auto cylinders = static_cast<std::int64_t>(config_.cylinders.size());
+                        const auto ahead = cuts * cylinders - limiterCutTotal_;
+                        const auto cut = ahead <= -cylinders
+                            || (ahead < cylinders && ((injectionStartCount_[cylinderIndex] + place) & 1U) != 0U);
+                        if (cut) {
+                            ++cuts;
+                            limiterCutPlanned_[cylinderIndex] = true;
+                            sparkCutThisCycle_[cylinderIndex] = true;
+                            if (!config_.ignition.limiterKeepsFuel) injectionCutThisCycle_[cylinderIndex] = true;
+                        }
+                    }
                     ++injectionStartCount_[cylinderIndex];
                 }
                 injectedFuelMolesThisCycle_[cylinderIndex] = 0.0;
@@ -5048,8 +5077,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         static_cast<double>(rng) / static_cast<double>(0xffffffffU)
                         < config_.exhaustAfterfire.overrunSparkCutFraction;
                 }
-                // Anti-lag's cut: an ECU decision, no draw.
-                if (ecuCommand.antiLagActive && sparkCutThisCycle_[cylinderIndex])
+                // Anti-lag's cut and the soft limiter's: ECU decisions, no draw.
+                if ((ecuCommand.antiLagActive || ecuCommand.alternatingSparkCutActive)
+                        && sparkCutThisCycle_[cylinderIndex])
                     cylinderMisfires_[cylinderIndex] = true;
                 if (cylinderMisfires_[cylinderIndex]) {
                     contribution.misfired = true;
@@ -5071,6 +5101,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.combustionCalibration.ignitionSiteCount,
                     config_.cycle == EngineCycle::fourStroke };
                 ignitionPending_[cylinderIndex] = !cylinderMisfires_[cylinderIndex];
+                limiterCycleLit_[cylinderIndex] = ignitionPending_[cylinderIndex];
                 ignitionDelayRemainingSeconds_[cylinderIndex] = ignitionPending_[cylinderIndex]
                     ? FlamePhysicsModel::ignitionDelaySeconds(config_.combustionCalibration, flameConditions) : 0.0;
                 flameEvents_[cylinderIndex] = {};
@@ -5699,6 +5730,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         break;
                     }
         }
+        if (ecuCommand.softRevLimiterActive)
+            limiterCutTotal_ = std::accumulate(limiterCutCount_.begin(),
+                limiterCutCount_.begin() + static_cast<std::ptrdiff_t>(config_.cylinders.size()), std::int64_t { 0 });
         if (parallelCylinderPass) {
             using ProcessCylinder = std::decay_t<decltype(processCylinder)>;
             intakeWorkerPool_->runIndices(config_.cylinders.size(),
@@ -8931,6 +8965,11 @@ void EngineSimulator::reset() noexcept {
     injectionCutThisCycle_.fill(false);
     sparkCutThisCycle_.fill(false);
     injectionStartCount_.fill(0U);
+    limiterCutCount_.fill(0);
+    limiterCutTotal_ = 0;
+    limiterCutPlanned_.fill(false);
+    limiterCycleLit_.fill(false);
+    limiterCycleWatched_.fill(false);
     engineBrakeHeld_ = false;
     state_.engineBrakeCylinders = 0U;
     exhaustValveStarted_ = false;
