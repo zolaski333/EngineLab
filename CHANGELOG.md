@@ -18,6 +18,10 @@ file formats, always with an in-memory migration).
   engine* (Enter) asks before it drops edits that are not saved. While an
   engine has some, EngineLab keeps a copy of them every 30 seconds and offers
   to restore them at the next start if it did not quit normally.
+- **An error in the simulation no longer closes the program.** The engine
+  stops, the sound stops, and your edits can still be saved.
+- **A graphics card that cannot draw the 3-D view shows the 2-D cutaway**
+  with the reason, instead of a black view.
 
 ### Added
 
@@ -25,6 +29,9 @@ file formats, always with an in-memory migration).
   computer, the engine view shows the three steps, with your own keys.
 - **Help in the program**: the ⋯ menu has the user guide, the folder of your
   own files, and About (version, licence and notices).
+- **A log and incident reports** in `%APPDATA%\EngineLab\logs`: after a
+  crash, the next start says which file to attach to a report. They stay on
+  your computer, and your user folder's name is left out.
 
 ## [0.16.0] — 2026-12-21
 

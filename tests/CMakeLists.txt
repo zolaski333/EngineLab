@@ -1044,6 +1044,12 @@ if(WIN32)
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/session-recovery
             -P ${CMAKE_CURRENT_SOURCE_DIR}/SessionRecovery.cmake)
     set_tests_properties(EngineLab.SessionRecovery PROPERTIES TIMEOUT 240)
+    # Ended on an error on purpose (audit LOG-04, LOG-05).
+    add_test(NAME EngineLab.IncidentReport
+        COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:EngineLabApp> -DVERSION=${PROJECT_VERSION}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/incident-report
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/IncidentReport.cmake)
+    set_tests_properties(EngineLab.IncidentReport PROPERTIES TIMEOUT 300)
 endif()
 
 add_executable(EngineLabValveProfileTransitionTests
@@ -1139,6 +1145,15 @@ if(MSVC)
 endif()
 enginelab_set_warnings(EngineLabTurbochargerTests)
 add_test(NAME EngineLab.Turbocharger COMMAND EngineLabTurbochargerTests)
+
+# A failure of the physics thread ends the simulation, not the program.
+add_executable(EngineLabRuntimeFailureTests RuntimeFailureTests.cpp)
+target_link_libraries(EngineLabRuntimeFailureTests PRIVATE
+    EngineLab::Foundation EngineLab::Runtime EngineLab::Catalog)
+target_compile_definitions(EngineLabRuntimeFailureTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabRuntimeFailureTests)
+add_test(NAME EngineLab.RuntimeFailure COMMAND EngineLabRuntimeFailureTests)
+set_tests_properties(EngineLab.RuntimeFailure PROPERTIES TIMEOUT 120)
 
 add_executable(EngineLabLaunchControlTests LaunchControlTests.cpp)
 target_link_libraries(EngineLabLaunchControlTests PRIVATE

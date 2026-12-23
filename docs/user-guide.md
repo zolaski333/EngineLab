@@ -521,6 +521,8 @@ it does not refuse.
 | No pops on overrun | Afterfire is off on every engine until switched on in the Audio workshop; a cold exhaust cannot light it (Diagnostics, *Afterfire*). |
 | The dyno stops with *brake could not hold* | The brake could not hold the engine at that point; try the other mode (`6`) or a hold (`H`) to see where. |
 | The 3-D view is black or missing | The GPU has no OpenGL 3.2: the view falls back on the 2-D cutaway (view settings, *Renderer*). |
+| *The simulation stopped* | The engine is stopped and silent; save your edits, then restart EngineLab. |
+| EngineLab closed by itself | The next start names the incident file, in `%APPDATA%\EngineLab\logs` (paste it in the Explorer's address bar). Attach it and `enginelab.log` to your report; both stay on your computer until you send them. |
 | SmartScreen blocks the program | The executable is not code-signed: *More info > Run anyway*. |
 
 ## What this guide does not cover

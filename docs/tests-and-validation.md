@@ -124,6 +124,8 @@ The main registered tests are:
 | `EngineLab.PathConversions` | no file under `src` converts a path through Windows' active code page (`path::string()`, a path from `toStdString()`, `YAML::LoadFile` by name): `foundation/PathText.hpp` keeps every character |
 | `EngineLab.StartFolders` | (Windows) the program itself, started from folders named `plain`, `Zoé` and `OmegaΩ`, from there and from elsewhere, loads that folder's only engine, its impulse response and the accuracy sheet (`--startup-report`) |
 | `EngineLab.SessionRecovery` | (Windows) the program killed with an edit not saved, then started again: the copy is offered, restored as unsaved or refused for good; half a copy is set aside and the start is normal; Return alone does not drop the edit |
+| `EngineLab.RuntimeFailure` | an exception on the physics thread stops the engine (0 rpm, the dyno run ended), says why, and leaves the program able to stop and be destroyed |
+| `EngineLab.IncidentReport` | (Windows) the program crashed on purpose (access violation, exception, `abort`): one incident file each with the version, the error and the stack, announced at the next start; refused 3-D buffers fall back on the 2-D view |
 | `EngineLab.SourceEncoding` | no source file under `src`, `tools` or `tests` holds UTF-8 text decoded as Windows-1252 and saved again (`â€¦` for an ellipsis, `Â·` for a middle dot) |
 
 `ctest --preset windows-release -N` lists the complete set.

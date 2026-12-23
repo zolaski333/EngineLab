@@ -435,6 +435,8 @@ struct EngineSceneRenderer::Impl final {
     GLuint msaaFbo {}, msaaColour {}, msaaDepth {}, resolveFbo {}, resolveTexture {}, accumFbo {}, accumTexture {};
     int targetWidth {}, targetHeight {}, targetSamples { -1 };
     int maximumSamples {};
+    bool targetsComplete {};
+    RefusedTargets refused { RefusedTargets::none };
 
     std::vector<render::SceneInstance> instances;
     std::array<float, 32> lightPositions {};
@@ -465,8 +467,21 @@ struct EngineSceneRenderer::Impl final {
         return texture;
     }
 
-    void ensureTargets(int width, int height, int samples) {
-        if (width == targetWidth && height == targetHeight && samples == targetSamples) return;
+    /** The targets of this size, without anti-aliasing when the card refuses
+        it; false when it refuses them all (audit LOG-05: a black view). */
+    [[nodiscard]] bool ensureTargets(int width, int height, int samples) {
+        if (width == targetWidth && height == targetHeight && samples == targetSamples) return targetsComplete;
+        targetsComplete = createTargets(width, height, samples)
+            || (samples > 0 && createTargets(width, height, 0));
+        targetSamples = samples; // as asked for: not tried again every frame
+        return targetsComplete;
+    }
+
+    [[nodiscard]] bool createTargets(int width, int height, int samples) {
+        auto complete = refused != RefusedTargets::all && !(samples > 0 && refused == RefusedTargets::multisampled);
+        const auto check = [&complete] {
+            complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && complete;
+        };
         destroyTargets();
         targetWidth = width;
         targetHeight = height;
@@ -483,16 +498,20 @@ struct EngineSceneRenderer::Impl final {
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, msaaDepth);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        check();
 
         resolveTexture = makeTexture(GL_RGBA8, width, height, GL_UNSIGNED_BYTE);
         glGenFramebuffers(1, &resolveFbo);
         glBindFramebuffer(GL_FRAMEBUFFER, resolveFbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolveTexture, 0);
+        check();
 
         accumTexture = makeTexture(GL_RGBA16F, width, height, GL_FLOAT);
         glGenFramebuffers(1, &accumFbo);
         glBindFramebuffer(GL_FRAMEBUFFER, accumFbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, accumTexture, 0);
+        check();
+        return complete;
     }
 
     void destroyGeometry() {
@@ -873,12 +892,17 @@ void EngineSceneRenderer::setModel(std::shared_ptr<const render::EngineModel3D> 
     if (model_ && impl_->surface != 0) impl_->upload(*model_);
 }
 
-void EngineSceneRenderer::render(const SceneFrame& frame, int width, int height) {
+void EngineSceneRenderer::refuseTargetsForTest(RefusedTargets refused) noexcept { impl_->refused = refused; }
+
+bool EngineSceneRenderer::render(const SceneFrame& frame, int width, int height) {
     auto& s = *impl_;
-    if (!model_ || s.surface == 0 || width <= 0 || height <= 0 || frame.angles.empty()) return;
+    if (!model_ || s.surface == 0 || width <= 0 || height <= 0 || frame.angles.empty()) return true;
     GLint entryFramebuffer = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &entryFramebuffer);
-    s.ensureTargets(width, height, frame.antiAliasing ? std::min(4, s.maximumSamples) : 0);
+    if (!s.ensureTargets(width, height, frame.antiAliasing ? std::min(4, s.maximumSamples) : 0)) {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(entryFramebuffer));
+        return false;
+    }
 
     s.writeFieldData(frame);
     auto pose = frame.pose;
@@ -924,6 +948,7 @@ void EngineSceneRenderer::render(const SceneFrame& frame, int width, int height)
     glUseProgram(0);
     glBindVertexArray(0);
     glActiveTexture(GL_TEXTURE0);
+    return true;
 }
 
-} // namespace enginelab::ui
+} // namespace enginelab::ui::ui

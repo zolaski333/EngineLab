@@ -1,4 +1,5 @@
 #include <enginelab/app/MainComponent.hpp>
+#include <enginelab/app/EngineScene.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/foundation/PathText.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
@@ -114,6 +115,8 @@ constexpr std::array<std::uint32_t, 8> curveColours {
 }
 
 MainComponent::MainComponent() {
+    startup_ = ui::parseStartupOptions(juce::JUCEApplicationBase::getCommandLineParameterArray());
+    openLog();
     catalogRoot_ = resolveCatalogRoot();
     const auto savedEngineErrors = loadPresets();
     config_ = presets_[std::min<std::size_t>(1, presets_.size() - 1)].config;
@@ -267,7 +270,6 @@ MainComponent::MainComponent() {
     controls_.onLayoutChanged = [this] { resized(); };
     refreshKeyCaps();
 
-    startup_ = ui::parseStartupOptions(juce::JUCEApplicationBase::getCommandLineParameterArray());
     selectEngine(startup_ ? 0 : std::min(1, static_cast<int>(presets_.size()) - 1));
     if (startup_) {
         runStartupReport();
@@ -296,11 +298,46 @@ MainComponent::MainComponent() {
     });
 }
 
+void MainComponent::openLog() {
+    const auto arguments = juce::JUCEApplicationBase::getCommandLineParameterArray();
+    const auto folder = startup_ ? startup_->logFolder
+        : arguments.contains("--ui-bench") ? std::optional<juce::File> {} : userFolder().getChildFile("logs");
+    if (!folder) return;
+    log_ = std::make_unique<AppLog>(*folder);
+    installIncidentReport(*folder, ProjectInfo::versionString);
+    log("EngineLab " + juce::String(ProjectInfo::versionString) + ", " + juce::SystemStats::getOperatingSystemName()
+        + ", " + juce::SystemStats::getCpuModel().trim() + ", " + juce::String(juce::SystemStats::getNumCpus())
+        + " threads, " + juce::String(juce::SystemStats::getMemorySizeInMegabytes()) + " MB");
+    log("Program: " + juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName());
+    if (log_->newIncident() != juce::File()) log("Last time ended on an error: " + log_->newIncident().getFileName());
+}
+
+juce::String MainComponent::incidentNotice() const {
+    if (!log_ || log_->newIncident() == juce::File()) return {};
+    return utf8("EngineLab stopped on an error last time. The report is in ") + log_->newIncident().getFullPathName()
+        + utf8("; it stays on this computer. Attach it to an issue on the project page to have the error looked at.");
+}
+
+void MainComponent::checkSimulation() {
+    if (!graphicsLogged_ && viewport_.graphicsCard().isNotEmpty()) {
+        graphicsLogged_ = true;
+        log("Graphics: " + viewport_.graphicsCard());
+    }
+    if (simulationFailureSaid_ || !runtime_) return;
+    const auto failure = runtime_->failure();
+    if (!failure) return;
+    simulationFailureSaid_ = true;
+    shutdownAudio(); // nothing feeds it any more
+    showError(utf8("The simulation stopped"),
+        utf8(config_.name) + utf8(": ") + utf8(*failure)
+            + utf8(".\n\nReload the engine (Enter) or choose another one to go on. Your edits are kept."));
+}
+
 void MainComponent::runStartupReport() {
     const auto& options = *startup_;
     recoveryPeriodSeconds_ = options.recoverySeconds;
     if (options.recoveryFolder) startSessionRecovery(*options.recoveryFolder);
-    const auto recovered = recoveredEdits_.size();
+    recoveredCount_ = recoveredEdits_.size();
     if (recoveryPending_) answerSessionRecovery(options.recover);
     if (options.probeEdit) {
         auto edited = config_;
@@ -308,6 +345,29 @@ void MainComponent::runStartupReport() {
         (void)applyEngineEdit(edited);
         (void)keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
     }
+    if (options.probeView.isNotEmpty()) {
+        using Refused = ui::EngineSceneRenderer::RefusedTargets;
+        viewport_.refuseTargetsForTest(options.probeView == "all" ? Refused::all
+            : options.probeView == "multisampled" ? Refused::multisampled : Refused::none);
+        startTimerHz(30);
+        juce::Timer::callAfterDelay(3'000, [safe = juce::Component::SafePointer<MainComponent>(this)] {
+            if (safe) safe->writeStartupReport();
+            juce::JUCEApplicationBase::quit();
+        });
+        return;
+    }
+    writeStartupReport();
+    if (options.probeEdit) startTimerHz(30); // until the test kills it
+    else if (options.probeCrash == "runtime") {
+        runtime_->failNextStepForTest();
+        startTimerHz(30); // timerCallback finds it and quits
+    } else juce::MessageManager::callAsync([kind = options.probeCrash] {
+        ui::crashForTest(kind);
+        juce::JUCEApplicationBase::quit();
+    });
+}
+
+void MainComponent::writeStartupReport() {
     updateModified();
     juce::String text;
     text << "version=" << ProjectInfo::versionString << "\n"
@@ -315,14 +375,14 @@ void MainComponent::runStartupReport() {
          << "engine=" << utf8(config_.name) << "\n"
          << "idle_rpm=" << juce::roundToInt(config_.idleRpm) << "\n"
          << "modified=" << (configModified_ || calibrationModified_ ? 1 : 0) << "\n"
-         << "recovered=" << static_cast<int>(recovered) << "\n"
+         << "recovered=" << static_cast<int>(recoveredCount_) << "\n"
          << "recovery_errors=" << recoveryErrors_.size() << "\n"
+         << "incident=" << (log_ && log_->newIncident() != juce::File() ? 1 : 0) << "\n"
+         << "view=" << viewport_.rendererStatus() << "\n"
          << "impulse_response=" << impulseResponseStatus_ << "\n"
          << "accuracy_rows="
          << static_cast<int>(loadAccuracySheet(accuracySheetFile(fileOf(catalogRoot_))).engines.size()) << "\n";
-    if (!options.report.replaceWithText(text)) std::cerr << "--startup-report: cannot write the file\n";
-    if (options.probeEdit) startTimerHz(30); // until the test kills it
-    else juce::MessageManager::callAsync([] { juce::JUCEApplicationBase::quit(); });
+    if (!startup_->report.replaceWithText(text)) std::cerr << "--startup-report: cannot write the file\n";
 }
 
 void MainComponent::startSessionRecovery(const juce::File& folder) {
@@ -365,6 +425,8 @@ void MainComponent::offerSessionRecovery() {
             showError(utf8("Unsaved edits not recovered"),
                 utf8("EngineLab did not quit normally last time, and its copy of the unsaved edits could not be read.")
                     + unreadable);
+        else if (const auto incident = incidentNotice(); incident.isNotEmpty())
+            showError(utf8("EngineLab stopped last time"), incident);
         return;
     }
     juce::StringArray names;
@@ -372,7 +434,8 @@ void MainComponent::offerSessionRecovery() {
     auto safe = juce::Component::SafePointer<MainComponent>(this);
     ui::showOkCancel(this, juce::MessageBoxIconType::QuestionIcon, utf8("Restore unsaved edits?"),
         utf8("EngineLab did not quit normally last time. Edits not saved: ") + names.joinIntoString(utf8(", "))
-            + utf8(".") + unreadable,
+            + utf8(".") + unreadable
+            + (incidentNotice().isEmpty() ? juce::String() : utf8("\n\n") + incidentNotice()),
         utf8("Restore"), utf8("Discard"),
         [safe](bool accepted) {
             if (!safe) return;
@@ -445,6 +508,7 @@ void MainComponent::copySessionEdits(std::vector<std::filesystem::path> replaced
 
 MainComponent::~MainComponent() {
     stopTimer();
+    log("Quit normally");
     // Quitting normally: the edits were saved, or given up when asked. An
     // offer not answered yet is made again at the next start.
     if (recovery_ && !recoveryPending_) {
@@ -637,6 +701,7 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
         ? runtime_->calibrationStore() : std::move(calibration);
     try {
         normaliseEngineConfig(canonicalConfig);
+        setIncidentEngine(utf8(canonicalConfig.name));
         if (const auto error = validateEngineConfig(canonicalConfig))
             throw std::invalid_argument(*error);
         EngineSimulatorOptions options;
@@ -657,6 +722,8 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     collectFinishedRuns();
     audio_.reset(); runtime_.reset();
     config_ = std::move(canonicalConfig);
+    simulationFailureSaid_ = false;
+    log("Engine: " + utf8(config_.name));
     const auto diesel = config_.fuel == FuelType::diesel;
     controls_.afrTrim.slider.setRange(diesel ? 0.0 : -3.0, diesel ? 15.0 : 3.0, 0.1);
     if (!preserveCalibration)
@@ -1097,6 +1164,8 @@ void MainComponent::configureImpulseResponse() {
 }
 
 void MainComponent::showError(const juce::String& title, const juce::String& message) {
+    log("Message: " + title + ": " + message);
+    if (startup_) return; // a test has nobody to answer it
     ui::showMessage(this, juce::MessageBoxIconType::WarningIcon, title, message);
 }
 
@@ -2687,6 +2756,8 @@ void MainComponent::timerCallback() {
     status_.refresh();
     if (recovery_ && juce::Time::getMillisecondCounterHiRes() >= nextRecoveryCopyMs_) copySessionEdits();
     updateStartHint();
+    checkSimulation();
+    if (startup_ && simulationFailureSaid_) juce::JUCEApplicationBase::quit();
     if (bench_) stepUiBench();
 }
 

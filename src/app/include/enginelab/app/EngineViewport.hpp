@@ -336,6 +336,12 @@ public:
     /** Shows the 2-D cutaway for this session without touching the saved
         renderer setting (the interface bench's `--renderer 2d`). */
     void forceCutaway();
+    /** The renderer on screen: "3d", or "2d" and why. */
+    [[nodiscard]] juce::String rendererStatus() const;
+    /** The graphics card, once the 3-D view has started. */
+    [[nodiscard]] juce::String graphicsCard() const;
+    /** Before the view is first shown (EngineLab.IncidentReport). */
+    void refuseTargetsForTest(EngineSceneRenderer::RefusedTargets refused) noexcept { refusedTargets_ = refused; }
     /** Called by the main component's 30 Hz timer. */
     void refresh();
     /** Frames the 3-D view drew in the last second, and its CPU time per
@@ -497,6 +503,7 @@ private:
     std::uint64_t soundSourcesVersion_ { 0 };
     double microphoneSpacingM_ { 0.36 };
     juce::String glError_;
+    juce::String graphicsCard_;
     bool glFailed_ { false };
     bool forcedCutaway_ { false };
     double attachedAt_ {};
@@ -533,6 +540,7 @@ private:
     std::atomic<double> displayedAngle_ { 0.0 };
     std::atomic<std::uint64_t> framesRendered_ { 0 };
     std::atomic<bool> initialiseFailed_ { false };
+    std::atomic<EngineSceneRenderer::RefusedTargets> refusedTargets_ { EngineSceneRenderer::RefusedTargets::none };
     std::atomic<float> pressureScalePa_ { 0.0F };
     /** The next frame is read back and offered as a PNG. */
     std::atomic<bool> captureRequested_ { false };

@@ -24,7 +24,18 @@ struct StartupOptions final {
     bool probeEdit { false };
     /** `--recover yes|no`: the answer to the offer to restore. */
     bool recover { false };
+    /** `--log-folder`: the log and the incident reports; none without it. */
+    std::optional<juce::File> logFolder {};
+    /** `--probe-crash access|exception|abort|runtime`: fails that way once
+        the report is written. */
+    juce::String probeCrash {};
+    /** `--probe-view card|multisampled|all`: runs three seconds with those
+        render targets refused, then reports the renderer. */
+    juce::String probeView {};
 };
+
+/** Ends the program as a defect of that kind would. */
+void crashForTest(const juce::String& kind);
 
 [[nodiscard]] std::optional<StartupOptions> parseStartupOptions(const juce::StringArray& arguments);
 

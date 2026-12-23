@@ -1,5 +1,9 @@
 #include <enginelab/app/StartupOptions.hpp>
 
+#include <cstdint>
+#include <cstdlib>
+#include <stdexcept>
+
 namespace enginelab::ui {
 
 std::optional<StartupOptions> parseStartupOptions(const juce::StringArray& arguments) {
@@ -18,7 +22,19 @@ std::optional<StartupOptions> parseStartupOptions(const juce::StringArray& argum
         options.recoverySeconds = value("--recovery-seconds").getDoubleValue();
     options.probeEdit = arguments.contains("--probe-edit");
     options.recover = value("--recover") == "yes";
+    if (value("--log-folder").isNotEmpty()) options.logFolder = file("--log-folder");
+    options.probeCrash = value("--probe-crash");
+    options.probeView = value("--probe-view");
     return options;
+}
+
+void crashForTest(const juce::String& kind) {
+    if (kind == "access") {
+        volatile std::uintptr_t nowhere = 8;
+        *reinterpret_cast<volatile int*>(nowhere) = 1;
+    }
+    if (kind == "exception") throw std::runtime_error("asked for by a test");
+    if (kind == "abort") std::abort();
 }
 
 } // namespace enginelab::ui

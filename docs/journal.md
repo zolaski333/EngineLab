@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A03: a failure is caught, reported and survived (LOG-04, LOG-05, INT-13)
+
+- An exception on the physics thread ended the whole program. It now stops the engine (0 rpm, a running dyno run ended), the sound is shut down and the view says so; the edits can still be saved. `EngineLab.RuntimeFailure` (new) throws on that thread.
+- `%APPDATA%/EngineLab/logs`: a rotating log (3 files of 256 KB) and, on a crash, an incident file with the version, the error, the engine and the call stack as module + offset; the next start says where it is. The user's folder is written `~`; nothing is sent.
+- A graphics card that refuses the 3-D view's buffers got a black view: it retries without anti-aliasing, then shows the 2-D cutaway with the reason.
+- `EngineLab.IncidentReport` (new, Windows) crashes the program by an access violation, an exception and an `abort`, and refuses the buffers.
+- Not covered: a stack-cookie failure or `__fastfail` ends the process before any handler; Linux writes the log, no incident. Not measured: real time (one relaxed atomic load a 240 Hz frame), a real driver that refuses.
+
 ## 2026-12-23 — A22: the first start and the help (INT-03)
 
 - Until an engine has once run on the computer (`%APPDATA%/EngineLab/engine-started`), the engine view shows the three steps that start one, with the user's own keys; no mouse taken. The More menu gains User guide (the shipped `docs/user-guide.md`, now in the archive), Open your EngineLab folder and About (version, licence, notices, a Copy button).

@@ -1,6 +1,7 @@
 #pragma once
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/app/ActionMap.hpp>
+#include <enginelab/app/AppLog.hpp>
 #include <enginelab/app/AudioWorkshopWindow.hpp>
 #include <enginelab/app/ControlPanel.hpp>
 #include <enginelab/app/DashboardModel.hpp>
@@ -299,6 +300,16 @@ private:
     /** By preset name. */
     std::map<std::string, SessionEdit> sessionEdits_;
     std::optional<ui::StartupOptions> startup_;
+    void openLog();
+    void log(const juce::String& line) { if (log_) log_->write(line); }
+    /** The simulation stopped by itself: said once, the program goes on. */
+    void checkSimulation();
+    [[nodiscard]] juce::String incidentNotice() const;
+    void writeStartupReport();
+    std::unique_ptr<AppLog> log_;
+    bool simulationFailureSaid_ { false };
+    bool graphicsLogged_ { false };
+    std::size_t recoveredCount_ { 0 };
     /** Held while this program runs: its file is not an ended session's. */
     std::unique_ptr<juce::InterProcessLock> recoveryLock_;
     std::unique_ptr<SessionRecoveryWriter> recovery_;

@@ -1450,6 +1450,17 @@ void EngineViewport::forceCutaway() {
     applyRenderer();
 }
 
+juce::String EngineViewport::rendererStatus() const {
+    if (context_.getTargetComponent() != nullptr) return framesRendered_.load() > 0 ? "3d" : "3d, nothing drawn yet";
+    const std::lock_guard lock(sharedMutex_);
+    return glError_.isEmpty() ? juce::String("2d") : "2d: " + glError_.upToFirstOccurrenceOf("\n", false, false);
+}
+
+juce::String EngineViewport::graphicsCard() const {
+    const std::lock_guard lock(sharedMutex_);
+    return graphicsCard_;
+}
+
 void EngineViewport::stepLayer(int delta) {
     layers_.setSelected(std::clamp(layers_.selected() + delta, 0, 3), juce::sendNotificationSync);
 }
@@ -3750,6 +3761,11 @@ void EngineViewport::newOpenGLContextCreated() {
         initialiseFailed_ = true;
         return;
     }
+    renderer_->refuseTargetsForTest(refusedTargets_.load());
+    if (const auto* card = reinterpret_cast<const char*>(juce::gl::glGetString(juce::gl::GL_RENDERER))) {
+        const std::lock_guard lock(sharedMutex_);
+        graphicsCard_ = juce::String::fromUTF8(card);
+    }
     renderedModelRevision_ = 0;
     observedSequence_ = 0;
     appliedSwapInterval_ = -1;
@@ -3867,7 +3883,15 @@ void EngineViewport::renderOpenGL() {
     frame_.gearboxInputSweepDegrees = shared.motionBlur ? gearboxDegreesPerSecond * 0.5 * frameInterval_ : 0.0;
 
     const auto renderStart = std::chrono::steady_clock::now();
-    renderer_->render(frame_, width, height);
+    if (!renderer_->render(frame_, width, height)) {
+        // The 30 Hz timer falls back to the 2-D cutaway and says why.
+        {
+            const std::lock_guard lock(sharedMutex_);
+            glError_ = "the graphics card refused the render targets";
+        }
+        initialiseFailed_ = true;
+        return;
+    }
     const auto renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - renderStart).count();
     renderCpuMs_.store(0.9 * renderCpuMs_.load() + 0.1 * renderMs);
     if (captureRequested_.exchange(false)) {
