@@ -1135,6 +1135,7 @@ EngineViewport::EngineViewport(const DashboardModel& model) : model_(model), cut
     views_.setOptionTooltip(1, utf8("Look across the crankshaft"));
     views_.setOptionTooltip(2, utf8("Three-quarter view"));
     views_.setOptionTooltip(3, utf8("The whole exhaust and intake, laid out from the configuration"));
+    views_.setOptionTooltip(4, utf8("The gearbox, from behind the engine (the 3/4 view when it has none)"));
     views_.setSelected(view_);
     views_.onChange = [this](int view) { applyView(view, true); };
     shading_.setOptionTooltip(0, utf8("See-through block and heads"));
@@ -1612,7 +1613,25 @@ void EngineViewport::pacingLoop() {
 
 EngineViewport::Orbit EngineViewport::presetOrbit(int view) const {
     if (!scene_) return {};
-    view = std::clamp(view, 0, 3);
+    view = std::clamp(view, 0, 4);
+    if (const auto& box = scene_->gearbox(); view == 4 && box.placed && box.casePart != box.none) {
+        // From the flywheel end and the side the case reaches out to, clear of
+        // the block in front of it.
+        render::Vec3 low { 1.0e9F, 1.0e9F, 1.0e9F }, high { -1.0e9F, -1.0e9F, -1.0e9F };
+        for (const auto& vertex : scene_->parts()[box.casePart].mesh.vertices) {
+            low = { std::min(low.x, vertex.position.x), std::min(low.y, vertex.position.y), std::min(low.z, vertex.position.z) };
+            high = { std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z) };
+        }
+        const auto side = box.outputAxis.x < box.inputAxis.x ? -1.0F : 1.0F;
+        const auto direction = render::normalise(render::Vec3 { side, 0.55F, 0.75F });
+        Orbit orbit;
+        orbit.target = (low + high) * 0.5F;
+        orbit.pitch = std::asin(direction.y);
+        orbit.yaw = std::atan2(direction.x, direction.z);
+        orbit.distance = 0.5F * length(high - low) / std::sin(0.5F * fieldOfViewRadians) * 1.25F;
+        return orbit;
+    }
+    if (view == 4) view = 2;
     // Front looks at the crank nose (the flywheel is at +Z); the 3/4 view is
     // from the nose side too, so the exhaust runs away from the camera.
     static constexpr std::array<render::Vec3, 3> directions { render::Vec3 { -0.02F, 0.18F, -1.0F },
@@ -1652,8 +1671,12 @@ void EngineViewport::setGoal(const Orbit& orbit, float smoothingSeconds) {
     shared_.smoothingSeconds = smoothingSeconds;
 }
 
+void EngineViewport::showView(int view) {
+    views_.setSelected(view, juce::sendNotificationSync);
+}
+
 void EngineViewport::applyView(int view, bool animate) {
-    view_ = std::clamp(view, 0, 3);
+    view_ = std::clamp(view, 0, 4);
     if (!scene_) return;
     auto orbit = presetOrbit(view_);
     // Turn the short way round.
@@ -3056,9 +3079,28 @@ void EngineViewport::updateInspector() {
         add("Clutch capacity", juce::String(juce::roundToInt(transmission.maxClutchTorqueNm)) + utf8(" N\xc2\xb7m"));
         add("Road speed", model_.units.text(units::Quantity::speed, state.vehicleSpeedMps));
         if (state.shiftInProgress) add("Shifting", juce::String(juce::roundToInt(state.shiftProgress * 100.0)) + " %");
-        note = "Each pair turns at its own ratio; the blue collar locks the engaged gear to the output shaft. "
-               "A shift is made the way its style makes it: clutch and lift, an ignition cut, a blip on the way "
-               "down, or one clutch handing over to the other.";
+        using Kind = render::EngineModel3D::GearboxKind;
+        const auto kind = scene_->gearbox().kind;
+        note = kind == Kind::synchromesh
+                ? "Each pair turns at its own ratio. The lever slides a fork on its rail, and the fork a blue collar "
+                  "over the gear it locks to the output shaft, once the cone between them has matched their speeds."
+            : kind == Kind::robotised
+                ? "A manual gearbox without its lever: a hydraulic cylinder (copper) slides each fork on its rail, and "
+                  "the fork a blue collar over the gear it locks to the output shaft."
+            : kind == Kind::drum
+                ? "Dogs, no synchroniser: each step of the lever turns the drum, whose copper tracks push the forks, and "
+                  "the forks the blue collars onto the next gear. The gears can only be taken in order."
+            : kind == Kind::dualClutch
+                ? "Two gearboxes in one: the odd gears (blue) on the inner shaft, the even ones (copper) on the hollow "
+                  "shaft round it, a clutch for each. The next gear is already locked; a shift only changes clutches."
+            : kind == Kind::scooterVariator
+                ? "No gears: the rollers (white) are thrown outwards as the crank speeds up and close the front pulley, "
+                  "the belt climbs in it and sinks in the rear one against its spring. Behind, the shoes fly out to the "
+                  "drum that turns the wheel."
+                : "No gears: oil pressure slides one half (blue) of each pulley, and the steel belt climbs in one while "
+                  "it sinks in the other. The ratio is the quotient of its two radii, at any value between the ends.";
+        if (scene_->gearbox().sensorPart != render::EngineModel3D::GearboxPlacement::none)
+            note << " The copper load cell on the lever feels the push and cuts the ignition.";
         if (configEditor_) {
             edit = PartInspector::Edit {};
             edit->key = std::uint64_t { 9 } << 60U;
@@ -3218,6 +3260,8 @@ void EngineViewport::updateInspector() {
                 "upshift opens it and cuts the torque for the Clutch shift time, so the drive pauses, and "
                 "it blips down.",
                 index };
+            // Another gearbox has other parts: it stays the one selected.
+            partChoiceSelects_ = render::PartRole::gearbox;
             partChoice_ = [](EngineConfig& edited, int choice) {
                 auto& box = edited.transmission;
                 box.shiftStyle = choice == 0 ? ShiftStyle::manual
@@ -3835,6 +3879,8 @@ void EngineViewport::refresh() {
         // neutral the engaged clutch spins it with the crank.
         shared_.pose.engagedGear = state.gear;
         shared_.gearboxInputRpm = state.gear == -1 ? state.rpm : state.rpm - state.clutchSlipRpm;
+        shared_.pose.clutchEngagement = static_cast<float>(std::clamp(state.clutchPressure, 0.0, 1.0));
+        shared_.pose.variatorRatio = state.gear >= 0 ? state.gearboxRatio : 0.0;
         shared_.pose.combustion.fill(0.0F);
         const auto count = std::min(state.cylinderStateCount, shared_.pose.combustion.size());
         for (std::size_t i = 0; i < count; ++i) {
@@ -3955,7 +4001,9 @@ void EngineViewport::resized() {
     right -= 36 + 6;
     shading_.setBounds(right - shading_.idealWidth(), 12, shading_.idealWidth(), 32);
     right -= shading_.idealWidth() + 6;
-    views_.setBounds(right - views_.idealWidth(), 12, views_.idealWidth(), 32);
+    // The smallest window's selector gives up padding rather than cover the layers.
+    const auto viewsWidth = std::min(views_.idealWidth(), std::max(200, right - layers_.getRight() - 6));
+    views_.setBounds(right - viewsWidth, 12, viewsWidth, 32);
     playback_.setBounds(getWidth() - 12 - playback_.idealWidth(), getHeight() - 44, playback_.idealWidth(), 32);
     speed_.setBounds(playback_.getX() - 10 - speed_.idealWidth(), getHeight() - 44, speed_.idealWidth(), 32);
     const auto cycleHeight = cycle_.idealHeight();
@@ -4087,6 +4135,42 @@ void EngineViewport::renderOpenGL() {
     const auto gearboxDegreesPerSecond = 6.0 * shared.gearboxInputRpm * shaftRate;
     gearboxInputDegrees_ += gearboxDegreesPerSecond * dt;
     frame_.pose.gearboxInputDegrees = gearboxInputDegrees_;
+    // A gear change is drawn over an eighth of a second: the collars, their
+    // forks and the lever slide, they do not jump.
+    if (frame_.pose.engagedGear != drawnGear_) {
+        leftGear_ = drawnGear_;
+        drawnGear_ = frame_.pose.engagedGear;
+        shiftBlend_ = 0.0;
+    }
+    shiftBlend_ = std::min(1.0, shiftBlend_ + dt / 0.125);
+    frame_.pose.previousGear = leftGear_;
+    frame_.pose.shiftBlend = static_cast<float>(shiftBlend_);
+    // A belt variator: its front pulley is on a scooter's crank, or after a
+    // car's clutch; the belt runs at that pulley's radius, and drives the
+    // rear one at the live ratio.
+    frame_.drivenPulleySweepDegrees = frame_.gearboxOutputSweepDegrees = frame_.beltSweepMm = 0.0;
+    const auto shutter = shared.motionBlur ? 0.5 * frameInterval_ : 0.0;
+    if (!scene->gearbox().beltParts.empty()) {
+        const auto& ratios = scene->config().transmission.gearRatios;
+        auto& pose = frame_.pose;
+        if (pose.variatorRatio <= 0.0) pose.variatorRatio = *std::max_element(ratios.begin(), ratios.end());
+        const auto onCrank = scene->gearbox().kind == render::EngineModel3D::GearboxKind::scooterVariator;
+        const auto frontSpeed = onCrank ? 6.0 * shared.rpm * shaftRate : gearboxDegreesPerSecond;
+        const auto rearSpeed = frontSpeed / pose.variatorRatio;
+        // Out of gear the drum has nothing to turn it.
+        const auto outputSpeed = pose.engagedGear == -1 ? 0.0 : gearboxDegreesPerSecond / pose.variatorRatio;
+        const auto beltSpeed = frontSpeed * (std::numbers::pi / 180.0)
+            * static_cast<double>(scene->beltRadii(pose.variatorRatio).first);
+        drivenPulleyDegrees_ = std::fmod(drivenPulleyDegrees_ + rearSpeed * dt, 360.0);
+        gearboxOutputDegrees_ += outputSpeed * dt;
+        beltTravelMm_ += beltSpeed * dt;
+        frame_.drivenPulleySweepDegrees = rearSpeed * shutter;
+        frame_.gearboxOutputSweepDegrees = outputSpeed * shutter;
+        frame_.beltSweepMm = beltSpeed * shutter;
+    }
+    frame_.pose.drivenPulleyDegrees = drivenPulleyDegrees_;
+    frame_.pose.gearboxOutputDegrees = gearboxOutputDegrees_;
+    frame_.pose.beltTravelMm = beltTravelMm_;
     frame_.gasField = gasFieldView_.valid() ? &gasFieldView_ : nullptr;
     frame_.selectedPart = shared.selectedPart;
 
@@ -4100,7 +4184,7 @@ void EngineViewport::renderOpenGL() {
     for (int k = 0; k < subframes; ++k)
         frame_.angles[static_cast<std::size_t>(k)] = angle - sweep * static_cast<double>(subframes - 1 - k) / subframes;
     frame_.turboShaftSweepDegrees = shared.motionBlur ? shaftDegreesPerSecond * 0.5 * frameInterval_ : 0.0;
-    frame_.gearboxInputSweepDegrees = shared.motionBlur ? gearboxDegreesPerSecond * 0.5 * frameInterval_ : 0.0;
+    frame_.gearboxInputSweepDegrees = gearboxDegreesPerSecond * shutter;
 
     const auto renderStart = std::chrono::steady_clock::now();
     if (!renderer_->render(frame_, width, height)) {

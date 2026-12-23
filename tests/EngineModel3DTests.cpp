@@ -588,11 +588,18 @@ void checkTurbo(const EngineModel3D& model) {
 
 int gearboxesDrawn = 0;
 
-/** A gearbox is drawn wherever there are gears to change: one pair per
-    gear at its ratio, the pairs in mesh at every input angle, the collar
-    against the engaged gear (between first and second in neutral) and the
-    output shaft turning with the engaged gear. */
+[[nodiscard]] float angleOfTurn(const Mat4& transform) { return std::atan2(transform.at(1, 0), transform.at(0, 0)); }
+
+[[nodiscard]] float sameTurn(float a, float b) {
+    return std::abs(std::remainder(a - b, 2.0F * std::numbers::pi_v<float>));
+}
+
+/** A gearbox is drawn wherever there are gears to change. With gears: one pair
+    a gear at its ratio, in mesh at every input angle, the collar over the
+    engaged gear and no other (a dual clutch's next gear besides), each fork
+    round its collar, and the output shaft turning with the engaged gear. */
 void checkGearbox(const EngineModel3D& model) {
+    using Kind = EngineModel3D::GearboxKind;
     const auto& config = model.config();
     const auto& name = config.name;
     const auto& box = model.gearbox();
@@ -600,44 +607,41 @@ void checkGearbox(const EngineModel3D& model) {
     require(box.placed == (ratios.size() >= 2U), name + ": a gearbox is drawn when there are gears to change");
     if (!box.placed) return;
     ++gearboxesDrawn;
+    if (!box.beltParts.empty()) return;
     const auto pairs = ratios.size();
-    require(box.pairZ.size() == pairs && box.inputTeeth.size() == pairs && box.outputTeeth.size() == pairs,
-            name + ": one gear pair per gear");
+    require(box.pairZ.size() == pairs && box.inputTeeth.size() == pairs && box.outputTeeth.size() == pairs
+                && box.outputGearParts.size() == pairs && box.forkParts.size() == box.collarParts.size(),
+            name + ": one gear pair per gear, one fork per collar");
     for (std::size_t k = 0; k < pairs; ++k) {
         const auto drawn = static_cast<double>(box.outputTeeth[k]) / static_cast<double>(box.inputTeeth[k]);
         require(std::abs(drawn / ratios[k] - 1.0) < 0.06,
                 name + ": gear " + std::to_string(k + 1) + "'s teeth give its ratio within 6 %");
+        for (std::size_t j = 0; j < k; ++j)
+            require(std::abs(box.pairZ[k] - box.pairZ[j]) > 0.15F * static_cast<float>(config.cylinders.front().boreMm),
+                    name + ": two gear pairs stand clear of each other");
     }
+    const auto dual = box.kind == Kind::dualClutch;
     const auto centre = length(box.outputAxis - box.inputAxis);
-    const auto spacing = box.pairZ[1] - box.pairZ[0];
     const auto near = [](const Mat4& transform, Vec3 axis) {
         return std::abs(transform.at(0, 3) - axis.x) < 1.0e-3F && std::abs(transform.at(1, 3) - axis.y) < 1.0e-3F;
     };
-    const auto angleOf = [](const Mat4& transform) { return std::atan2(transform.at(1, 0), transform.at(0, 0)); };
     std::vector<SceneInstance> instances;
-    for (const auto engaged : { -1, 0, static_cast<int>(pairs) - 1 })
+    std::vector<int> selections { -1 };
+    for (std::size_t k = 0; k < pairs; ++k) selections.push_back(static_cast<int>(k));
+    for (const auto engaged : selections)
         for (const auto inputDegrees : { 0.0, 37.0, 1'234.5, 98'765.4 }) {
             ScenePoseInput input;
             input.gearboxInputDegrees = inputDegrees;
             input.engagedGear = engaged;
             model.pose(input, instances);
-            std::optional<Mat4> inputShaft, outputShaft, collar;
-            std::vector<Mat4> outputGears;
-            for (const auto& instance : instances) {
-                if (model.identify(instance.part).role != PartRole::gearbox) continue;
-                const auto material = model.parts()[instance.part].material;
-                if (material == SceneMaterial::forged && near(instance.transform, box.inputAxis)) inputShaft = instance.transform;
-                else if (material == SceneMaterial::forged) outputGears.push_back(instance.transform);
-                else if (material == SceneMaterial::steel) outputShaft = instance.transform;
-                else if (material == SceneMaterial::intakeValve) collar = instance.transform;
-            }
+            const auto at = [&](std::uint16_t part) { return instances[part].transform; };
             const auto label = name + " in gear " + std::to_string(engaged) + " at " + std::to_string(inputDegrees) + " deg";
-            require(inputShaft && outputShaft && collar && outputGears.size() == pairs,
-                    label + ": the input shaft, output shaft, collar and every output gear are drawn");
-            for (const auto& gear : outputGears)
-                require(near(gear, box.outputAxis), label + ": the output gears turn about the output shaft");
             // Tooth centres of a pair never meet: they interleave half a pitch apart.
             for (std::size_t k = 0; k < pairs; ++k) {
+                const auto shaft = at(dual && k % 2U == 1U ? box.evenShaftPart : box.inputShaftPart);
+                const auto gear = at(box.outputGearParts[k]);
+                require(near(shaft, box.inputAxis) && near(gear, box.outputAxis),
+                        label + ": the gears turn about their shafts");
                 const auto teethIn = box.inputTeeth[k], teethOut = box.outputTeeth[k];
                 const auto toothModule = 2.0F * centre / static_cast<float>(teethIn + teethOut);
                 const auto teeth = [&](const Mat4& transform, int count) {
@@ -650,24 +654,221 @@ void checkGearbox(const EngineModel3D& model) {
                     return points;
                 };
                 float closest = std::numeric_limits<float>::max();
-                for (const auto& a : teeth(*inputShaft, teethIn))
-                    for (const auto& b : teeth(outputGears[k], teethOut)) closest = std::min(closest, length(a - b));
+                for (const auto& a : teeth(shaft, teethIn))
+                    for (const auto& b : teeth(gear, teethOut)) closest = std::min(closest, length(a - b));
                 require(closest > 1.2F * toothModule,
                         label + ": the teeth of pair " + std::to_string(k + 1) + " mesh ("
                             + std::to_string(closest / toothModule) + " modules apart)");
             }
-            const auto collarZ = collar->at(2, 3);
-            if (engaged >= 0) {
-                const auto target = box.pairZ[static_cast<std::size_t>(engaged)];
-                require(std::abs(collarZ - target) < 0.5F * spacing, label + ": the collar sits against the engaged gear");
-                require(std::abs(std::remainder(angleOf(*outputShaft) - angleOf(outputGears[static_cast<std::size_t>(engaged)]),
-                                                2.0F * std::numbers::pi_v<float>)) < 1.0e-3F,
-                        label + ": the output shaft turns with the engaged gear");
-            } else {
-                require(collarZ > box.pairZ[0] + 0.3F * spacing && collarZ < box.pairZ[1] - 0.3F * spacing,
-                        label + ": in neutral the collar sits between first and second");
+            const auto ready = dual ? EngineModel3D::preselectedGear(engaged, pairs) : -1;
+            require(!dual || engaged < 0 || (ready >= 0 && (ready - engaged) % 2 != 0),
+                    label + ": the gear held ready is on the other clutch");
+            const auto outputTurn = angleOfTurn(at(box.outputShaftPart));
+            for (std::size_t c = 0; c < box.collarParts.size(); ++c) {
+                float wanted = 0.0F;
+                for (std::size_t k = 0; k < pairs; ++k)
+                    if (box.collarOf[k] == c && (static_cast<int>(k) == engaged || static_cast<int>(k) == ready))
+                        wanted = box.slide[k];
+                const auto moved = at(box.collarParts[c]).at(2, 3) - box.collarRestZ[c];
+                require(wanted == 0.0F ? std::abs(moved) < 1.0e-3F : moved * wanted > 0.5F,
+                        label + ": collar " + std::to_string(c + 1) + " is over its gear, or rests");
+                require(std::abs(at(box.forkParts[c]).at(2, 3) - at(box.collarParts[c]).at(2, 3)) < 1.0e-3F,
+                        label + ": a fork holds its collar");
+                require(sameTurn(angleOfTurn(at(box.collarParts[c])), outputTurn) < 1.0e-3F,
+                        label + ": the collars turn with the output shaft");
             }
+            for (const auto locked : { engaged, ready })
+                if (locked >= 0)
+                    require(sameTurn(outputTurn, angleOfTurn(at(box.outputGearParts[static_cast<std::size_t>(locked)]))) < 2.0e-3F,
+                            label + ": the output shaft turns with gear " + std::to_string(locked + 1));
         }
+}
+
+/** The shift styles, the last a CVT with a scooter's centrifugal clutch. */
+[[nodiscard]] EngineConfig withGearbox(EngineConfig config, int style) {
+    constexpr std::array styles { ShiftStyle::manual, ShiftStyle::automatedManual, ShiftStyle::sequential,
+                                  ShiftStyle::dualClutch, ShiftStyle::cvt, ShiftStyle::cvt };
+    config.transmission.shiftStyle = styles[static_cast<std::size_t>(style)];
+    config.transmission.centrifugalClutch = style == 5;
+    config.name += " with gearbox style " + std::to_string(style);
+    return config;
+}
+
+/** A variator: the belt keeps its length and runs at radii in the ratio, each
+    pair of half-pulleys shut to its width there, every link on one pulley or
+    between the two, and it moves as the pulleys' faces do. */
+void checkVariator(const EngineModel3D& model) {
+    const auto& box = model.gearbox();
+    const auto& name = model.config().name;
+    const auto& ratios = model.config().transmission.gearRatios;
+    const auto centre = length(box.outputAxis - box.inputAxis);
+    require(box.beltParts.size() > 20U && box.outputGearParts.empty(), name + ": a belt, and no gear pair");
+    const auto scooter = box.kind == EngineModel3D::GearboxKind::scooterVariator;
+    require((box.rollerParts.size() == 6U) == scooter && (box.shoesPart != box.none) == scooter,
+            name + ": rollers and shoes are a scooter's");
+    std::optional<double> beltLength;
+    std::vector<SceneInstance> instances;
+    float frontGap = 0.0F;
+    for (int step = 0; step <= 8; ++step) {
+        const auto ratio = ratios.front() + (ratios.back() - ratios.front()) * step / 8.0;
+        const auto [front, rear] = model.beltRadii(ratio);
+        const auto label = name + " at " + std::to_string(ratio);
+        require(front > 0.0F && std::abs(static_cast<double>(rear) / static_cast<double>(front) - ratio) < 1.0e-3 * ratio,
+                label + ": the radii give the ratio");
+        ScenePoseInput input;
+        input.engagedGear = 0;
+        input.variatorRatio = ratio;
+        const auto links = [&] {
+            model.pose(input, instances);
+            std::vector<Vec3> places;
+            for (const auto part : box.beltParts) places.push_back(instances[part].transform.transformPoint({}));
+            return places;
+        };
+        const auto places = links();
+        double around = 0.0;
+        for (std::size_t k = 0; k < places.size(); ++k) {
+            const auto next = places[(k + 1U) % places.size()] - places[k];
+            const auto pitch = static_cast<double>(length(next));
+            around += pitch;
+            require(pitch < 1.2 * static_cast<double>(centre) / 8.0, label + ": the belt has no break");
+            const Vec3 flat { places[k].x, places[k].y, 0.0F };
+            require(length(flat - box.inputAxis) > front - 0.05F && length(flat - box.outputAxis) > rear - 0.05F,
+                    label + ": no link sinks under its running radius");
+        }
+        if (!beltLength) beltLength = around;
+        require(std::abs(around / *beltLength - 1.0) < 0.004, label + ": the belt keeps its length ("
+                    + std::to_string(around) + " against " + std::to_string(*beltLength) + " mm)");
+        const auto gap = instances[box.frontPulleyParts[1]].transform.at(2, 3);
+        if (step > 0) require(scooter ? gap > frontGap : gap < frontGap, label + ": the front pulley shuts as the ratio drops");
+        frontGap = gap;
+        // One degree of the front pulley moves the belt by one degree of its radius.
+        input.beltTravelMm = static_cast<double>(front) * std::numbers::pi / 180.0;
+        input.crankAngleDegrees = input.gearboxInputDegrees = 1.0;
+        const auto before = angleOfTurn(instances[box.frontPulleyParts[0]].transform);
+        const auto after = links();
+        const auto turned = std::remainder(angleOfTurn(instances[box.frontPulleyParts[0]].transform) - before,
+                                           2.0F * std::numbers::pi_v<float>);
+        int followed = 0;
+        for (std::size_t k = 0; k < places.size(); ++k) {
+            const auto from = places[k] - box.inputAxis, to = after[k] - box.inputAxis;
+            if (std::abs(std::hypot(from.x, from.y) - front) > 1.0e-2F || std::abs(std::hypot(to.x, to.y) - front) > 1.0e-2F)
+                continue;
+            const auto moved = std::remainder(std::atan2(to.y, to.x) - std::atan2(from.y, from.x), 2.0F * std::numbers::pi_v<float>);
+            require(std::abs(moved - turned) < 1.0e-3F, label + ": the belt does not slip on the front pulley ("
+                        + std::to_string(moved) + " against " + std::to_string(turned) + ")");
+            ++followed;
+        }
+        require(followed > 3, label + ": links were followed round the front pulley");
+    }
+}
+
+/** Every shift style is a gearbox of its own (owner 2026-12-23: all drew the
+    same one), whatever the gear count, its mechanism inside its case. */
+void checkGearboxKinds() {
+    const auto catalogue = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
+    const auto carEntry = selectSingleEngineCatalogEntry(catalogue.entries, "K20A");
+    const auto motorcycleEntry = selectSingleEngineCatalogEntry(catalogue.entries, "CP3");
+    require(static_cast<bool>(carEntry) && static_cast<bool>(motorcycleEntry), "the catalogue has the K20A and the CP3");
+    const auto &car = carEntry.entry->config, &motorcycle = motorcycleEntry.entry->config;
+    using Kind = EngineModel3D::GearboxKind;
+    for (const auto* engine : { &car, &motorcycle }) {
+        const auto bike = engine == &motorcycle;
+        const std::array wanted { bike ? Kind::drum : Kind::synchromesh, Kind::robotised, Kind::drum, Kind::dualClutch,
+                                  Kind::beltVariator, Kind::scooterVariator };
+        std::vector<std::pair<std::size_t, std::size_t>> looks;
+        for (int style = 0; style < 6; ++style)
+            for (const auto gears : { 6U, 2U, 3U, 7U, 12U }) {
+                auto config = withGearbox(*engine, style);
+                if (gears != 6U) {
+                    config.transmission.gearRatios.clear();
+                    for (unsigned gear = 0; gear < gears; ++gear)
+                        config.transmission.gearRatios.push_back(3.4 * std::pow(0.7 / 3.4, static_cast<double>(gear) / (gears - 1U)));
+                }
+                const EngineModel3D model(config);
+                const auto& box = model.gearbox();
+                const auto label = config.name + ", " + std::to_string(gears) + " gears";
+                require(box.placed && box.kind == wanted[static_cast<std::size_t>(style)], label + ": drawn as its own kind");
+                require(checkRoutes(model).count(RouteIssueKind::engineClash) == 0U, label + ": no pipe runs through it");
+                if (box.beltParts.empty()) checkGearbox(model);
+                else checkVariator(model);
+                std::vector<SceneInstance> instances;
+                ScenePoseInput input;
+                input.engagedGear = 1;
+                model.pose(input, instances);
+                // What moves in the case stays in it, seen along its shafts and along Z.
+                const auto along = normalise(Vec3 { box.outputAxis.x - box.inputAxis.x, box.outputAxis.y - box.inputAxis.y, 0.0F });
+                const Vec3 across { -along.y, along.x, 0.0F };
+                const auto extent = [&](std::uint16_t part) {
+                    std::array<float, 6> least { 1.0e9F, -1.0e9F, 1.0e9F, -1.0e9F, 1.0e9F, -1.0e9F };
+                    for (const auto& vertex : model.parts()[part].mesh.vertices) {
+                        const auto p = instances[part].transform.transformPoint(vertex.position);
+                        const std::array values { dot(p, along), dot(p, across), p.z };
+                        for (std::size_t axis = 0; axis < 3U; ++axis) {
+                            least[2U * axis] = std::min(least[2U * axis], values[axis]);
+                            least[2U * axis + 1U] = std::max(least[2U * axis + 1U], values[axis]);
+                        }
+                    }
+                    return least;
+                };
+                const auto shell = extent(box.casePart);
+                auto moving = box.outputGearParts;
+                for (const auto* more : { &box.collarParts, &box.forkParts, &box.beltParts, &box.rollerParts })
+                    moving.insert(moving.end(), more->begin(), more->end());
+                for (const auto part : { box.drumPart, box.springPart, box.shoesPart })
+                    if (part != box.none) moving.push_back(part);
+                require(moving.size() >= 4U, label + ": a mechanism to look at");
+                for (const auto part : moving) {
+                    const auto own = extent(part);
+                    for (std::size_t axis = 0; axis < 3U; ++axis)
+                        require(own[2U * axis] > shell[2U * axis] - 0.5F && own[2U * axis + 1U] < shell[2U * axis + 1U] + 0.5F,
+                                label + ": part " + std::to_string(part) + " stays inside the case (axis "
+                                    + std::to_string(axis) + ", " + std::to_string(own[2U * axis]) + " to "
+                                    + std::to_string(own[2U * axis + 1U]) + " in " + std::to_string(shell[2U * axis])
+                                    + " to " + std::to_string(shell[2U * axis + 1U]) + ")");
+                }
+                if (gears == 6U) {
+                    std::size_t mechanism = 0;
+                    for (std::size_t part = 0; part < model.parts().size(); ++part)
+                        if (model.identify(static_cast<std::uint16_t>(part)).role == PartRole::gearbox && part != box.casePart)
+                            mechanism += model.parts()[part].mesh.vertices.size();
+                    looks.emplace_back(model.parts()[box.casePart].mesh.vertices.size(), mechanism);
+                }
+            }
+        for (std::size_t a = 0; a < looks.size(); ++a)
+            for (std::size_t b = 0; b < a; ++b)
+                require(looks[a].second != looks[b].second && (looks[a].first != looks[b].first || (bike && a == 2U && b == 0U)),
+                        engine->name + ": gearbox styles " + std::to_string(b) + " and " + std::to_string(a) + " look different");
+    }
+    // A change slides the collars: out of the old gear, then into the new one,
+    // never both, and a drum's never jump.
+    for (const auto style : { 0, 2 }) {
+        const EngineModel3D model(withGearbox(car, style));
+        const auto& box = model.gearbox();
+        std::vector<SceneInstance> instances;
+        float last = 0.0F;
+        for (int step = 0; step <= 100; ++step) {
+            ScenePoseInput input;
+            input.previousGear = 1;
+            input.engagedGear = 2;
+            input.shiftBlend = static_cast<float>(step) / 100.0F;
+            model.pose(input, instances);
+            const auto of = [&](std::size_t gear) {
+                const auto collar = box.collarOf[gear];
+                return (instances[box.collarParts[collar]].transform.at(2, 3) - box.collarRestZ[collar]) * box.slide[gear];
+            };
+            require(of(1U) < 1.0e-3F || of(2U) < 1.0e-3F, "two gears are never locked at once");
+            if (step > 0) require(std::abs(of(2U) - of(1U) - last) < 0.6F, "a change of gear slides, it does not jump");
+            last = of(2U) - of(1U);
+        }
+        require(last > 0.5F, "the new gear ends locked");
+    }
+    // A quickshifter is its load cell.
+    auto quick = withGearbox(motorcycle, 2);
+    quick.transmission.quickshifter = true;
+    auto plain = withGearbox(motorcycle, 0);
+    require(EngineModel3D(quick).gearbox().sensorPart != EngineModel3D::GearboxPlacement::none
+                && EngineModel3D(plain).gearbox().sensorPart == EngineModel3D::GearboxPlacement::none,
+            "a quickshifter's load cell is drawn with it only");
 }
 
 /** Least distance, across the crank, from the drawn gearbox case to a barrel
@@ -2483,7 +2684,13 @@ void checkOutletFlames(const EngineCatalogLoadResult& catalogue) {
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
+    // `gearbox` alone looks at the gearboxes only, in a few seconds.
+    if (argc > 1 && std::string_view(argv[1]) == "gearbox") {
+        checkGearboxKinds();
+        std::cout << "EngineModel3D: gearboxes pass\n";
+        return EXIT_SUCCESS;
+    }
     checkValveHeads();
     checkOddVCentred();
     checkValleyCarburettors();
@@ -2783,6 +2990,7 @@ int main() {
         overdrive.transmission.gearRatios = { 1.0, 0.1 };
         checkGearbox(EngineModel3D(overdrive));
     }
+    checkGearboxKinds();
     // The catalogue compiles every exhaust path into a network at load; a
     // path authored as scalar geometry (an imported file) on a copy.
     auto scalar = catalogue.entries.front().config;

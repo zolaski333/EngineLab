@@ -2794,6 +2794,15 @@ void MainComponent::stepUiBench() {
                 }
             }
         }
+        if (settings.gearbox.isNotEmpty()) {
+            auto edited = config_;
+            const auto scooter = settings.gearbox == "scooter";
+            if (const auto style = parseShiftStyle(scooter ? "cvt" : settings.gearbox.toStdString())) {
+                edited.transmission.shiftStyle = *style;
+                edited.transmission.centrifugalClutch = scooter;
+                (void)applyConfig(edited, false, true);
+            }
+        }
         if (auto* window = findParentComponentOfClass<juce::ResizableWindow>()) {
             window->setContentComponentSize(settings.width, settings.height);
             window->setTopLeftPosition(0, 0);
@@ -2854,6 +2863,8 @@ void MainComponent::stepUiBench() {
                 { "throttle", render::PartRole::throttlePlate } } };
             for (const auto& [name, role] : benchParts)
                 if (settings.part == name) (void)viewport_.showPart(role);
+            static const juce::StringArray views { "front", "side", "3/4", "exhaust", "gearbox" };
+            if (views.contains(settings.view)) viewport_.showView(views.indexOf(settings.view));
             if (auto* window = toolWindow()) {
                 window->setAlwaysOnTop(true);
                 if (auto* main = findParentComponentOfClass<juce::TopLevelWindow>()) {

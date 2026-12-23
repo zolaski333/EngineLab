@@ -286,6 +286,7 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
     { 0x8f8a84, 0.60F, 0.45F, 0.30F },  // turbo housing
     { 0xe9dcb4, 0.00F, 0.60F, 0.45F },  // spray
     { 0xf1eee6, 0.00F, 0.30F, 1.0F },   // ceramic
+    { 0x37383a, 0.00F, 0.75F, 1.0F },   // rubber
 } };
 
 [[nodiscard]] Vec3 linearColour(std::uint32_t srgb) noexcept {
@@ -911,8 +912,11 @@ bool EngineSceneRenderer::render(const SceneFrame& frame, int width, int height)
         pose.crankAngleDegrees = frame.angles[k];
         pose.turboShaftDegrees = frame.pose.turboShaftDegrees
             - frame.turboShaftSweepDegrees * static_cast<double>(subframes - 1U - k) / static_cast<double>(subframes);
-        pose.gearboxInputDegrees = frame.pose.gearboxInputDegrees
-            - frame.gearboxInputSweepDegrees * static_cast<double>(subframes - 1U - k) / static_cast<double>(subframes);
+        const auto before = static_cast<double>(subframes - 1U - k) / static_cast<double>(subframes);
+        pose.gearboxInputDegrees = frame.pose.gearboxInputDegrees - frame.gearboxInputSweepDegrees * before;
+        pose.drivenPulleyDegrees = frame.pose.drivenPulleyDegrees - frame.drivenPulleySweepDegrees * before;
+        pose.gearboxOutputDegrees = frame.pose.gearboxOutputDegrees - frame.gearboxOutputSweepDegrees * before;
+        pose.beltTravelMm = frame.pose.beltTravelMm - frame.beltSweepMm * before;
         model_->pose(pose, s.instances);
         glBindFramebuffer(GL_FRAMEBUFFER, s.msaaFbo);
         s.drawScene(*model_, frame, width, height);

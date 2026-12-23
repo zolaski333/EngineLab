@@ -85,6 +85,13 @@ file formats, always with an in-memory migration).
 - **A log and incident reports** in `%APPDATA%\EngineLab\logs`: after a
   crash, the next start says which file to attach to a report. They stay on
   your computer, and your user folder's name is left out.
+- **Each type of gearbox has its own drawing** in the 3-D view, moving with the
+  engine: a manual's collars, forks and lever; the selector drum and dogs of a
+  sequential or motorcycle box; a dual clutch's two shafts and two clutches,
+  the next gear already locked; an automated manual's hydraulic cylinders; a
+  CVT's cone pulleys and steel belt; a scooter's rollers, rubber belt, spring
+  and centrifugal clutch. The belts run at the radii of the live ratio.
+- **A Gearbox view** beside *Exhaust* looks at it from behind the engine.
 
 ## [0.16.0] — 2026-12-21
 

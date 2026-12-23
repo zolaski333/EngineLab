@@ -32,6 +32,11 @@ struct UiBenchSettings final {
     /** A part selected after the warm-up, its panel open: crankshaft, gearbox,
         turbo, plug or throttle. */
     juce::String part;
+    /** A gearbox fitted to the engine first: manual, sequential, dual_clutch,
+        cvt, scooter or automated_manual; empty keeps its own. */
+    juce::String gearbox;
+    /** Front, side, 3/4, exhaust or gearbox, picked after the warm-up; empty leaves it. */
+    juce::String view;
     /** The engine view's layer: all, combustion, mechanical or gas; empty leaves it. */
     juce::String layer;
     /** 2d shows the 2-D cutaway instead of the 3-D view (not saved). */

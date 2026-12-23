@@ -338,6 +338,8 @@ public:
     /** Whether a scene asked for is still being built. */
     [[nodiscard]] bool scenePending() const noexcept { return scenes_.pending(); }
     void stepLayer(int delta);
+    /** Front, side, 3/4, exhaust or gearbox, as the selector picks them. */
+    void showView(int view);
     /** Shows the 2-D cutaway for this session without touching the saved
         renderer setting (the interface bench's `--renderer 2d`). */
     void forceCutaway();
@@ -438,7 +440,7 @@ private:
     const DashboardModel& model_;
     EngineCutawayView cutaway_;
     SegmentedControl layers_ { { "All", "Combustion", "Mechanical", "Gas flow" } };
-    SegmentedControl views_ { { "Front", "Side", "3/4", "Exhaust" } };
+    SegmentedControl views_ { { "Front", "Side", "3/4", "Exhaust", "Gearbox" } };
     SegmentedControl shading_ { { "X-ray", "Solid" } };
     SegmentedControl speed_ { { "0.25x", "0.5x", "1x" } };
     SegmentedControl playback_ { { "Live", "Strobe 1:50", "Strobe 1:250", "Freeze" } };
@@ -546,6 +548,13 @@ private:
     double turboShaftDegrees_ {};
     /** Never wrapped: each output gear turns at its own ratio of it. */
     double gearboxInputDegrees_ {};
+    double drivenPulleyDegrees_ {};
+    double gearboxOutputDegrees_ {};
+    double beltTravelMm_ {};
+    /** The gear drawn, the one it came from and how far the change is. */
+    int drawnGear_ { -1 };
+    int leftGear_ { -1 };
+    double shiftBlend_ { 1.0 };
     int appliedSwapInterval_ { -1 };
     SceneFrame frame_;
 

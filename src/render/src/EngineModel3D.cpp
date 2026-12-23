@@ -3,6 +3,8 @@
 #include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/foundation/ValveSizing.hpp>
 
+#include "GearboxLayout.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -222,7 +224,9 @@ EngineModel3D::EngineModel3D(EngineConfig config) : config_(std::move(config)) {
     // rear wheel; a car's in-line engine drives back along its crank.
     if (config_.vehicle.massKg < 500.0 && length(gearbox_.outputAxis - gearbox_.inputAxis) > 0.0F) {
         const auto origin = throws_.empty() ? Vec3 {} : throws_.front().origin;
-        const auto back = gearbox_.inputAxis - Vec3 { origin.x, origin.y, 0.0F };
+        // A scooter's first pulley is on the crank: its belt leads to the wheel.
+        const auto onCrank = length(gearbox_.inputAxis - Vec3 { origin.x, origin.y, 0.0F }) < 1.0F;
+        const auto back = (onCrank ? gearbox_.outputAxis : gearbox_.inputAxis) - Vec3 { origin.x, origin.y, 0.0F };
         if (std::abs(back.x) > 0.3F * length(back)) rear_ = { back.x > 0.0F ? 1.0F : -1.0F, 0.0F, 0.0F };
     }
     buildDucts();
@@ -1232,16 +1236,32 @@ void EngineModel3D::buildGearbox(bool draw) {
     const auto pairCount = ratios.size();
     // Shaft centre distance, gear face width and pair pitch, in bores: an
     // MT-07 box runs about 70 mm between its shafts for an 80 mm bore.
-    const auto centre = 0.95F * b;
-    const auto width = 0.15F * b;
-    const auto spacing = 0.26F * b;
-    const auto span = spacing * static_cast<float>(pairCount + 1U);
+    const auto motorcycle = config_.vehicle.massKg < 500.0;
+    const auto kind = gearboxKindOf(config_.transmission, motorcycle);
+    const auto scooter = kind == GearboxKind::scooterVariator;
+    const auto belt = scooter || kind == GearboxKind::beltVariator;
+    // A variator's pulleys stand further apart: about 165 mm in a car, and
+    // from the crank to the rear wheel on a scooter.
+    const auto centre = (scooter ? 3.4F : belt ? 1.9F : 0.95F) * b;
+    const auto stations = gearboxStations(kind, motorcycle, pairCount, b);
+    const auto span = scooter ? 1.95F * b : belt ? 1.35F * b : stations.span;
     const auto turn = throws_.empty() ? 1.0F
         : std::remainder(throwRotation(throws_.front(), 10.0) - throwRotation(throws_.front(), 0.0), 2.0F * pi);
     const auto crankSense = turn >= 0.0F ? 1.0F : -1.0F;
-    const auto motorcycle = config_.vehicle.massKg < 500.0;
+    const auto beltRadius = (scooter ? 0.95F : 0.87F) * b;
+    const auto beltReach = beltRadius + 0.1F * b;
     float zStart = 0.0F;
-    if (motorcycle) {
+    if (scooter) {
+        // The variator is on the crank's end, the belt case beside the engine
+        // out to the wheel, away from the exhaust.
+        auto back = cylinders_.front().exhaustSide * -1.0F;
+        back = Vec3 { back.x, back.y, 0.0F };
+        back = Vec3 { back.x >= 0.0F && length(back) > 1.0e-3F ? 1.0F : -1.0F, -0.35F, 0.0F };
+        gearbox_.inputAxis = Vec3 { origin.x, origin.y, 0.0F };
+        gearbox_.outputAxis = gearbox_.inputAxis + normalise(back) * centre;
+        zStart = flywheelEndZ_ + 0.1F * b;
+        inputSense_ = crankSense;
+    } else if (motorcycle) {
         // Stacked behind the crank, away from the exhaust, driven by a
         // primary gear: the input shaft turns against the crank.
         auto back = cylinders_.front().exhaustSide * -1.0F;
@@ -1257,8 +1277,9 @@ void EngineModel3D::buildGearbox(bool draw) {
         }
         for (const auto& cylinder : config_.cylinders) stroke = std::max(stroke, static_cast<float>(cylinder.strokeMm));
         const auto reachMargin = 0.12F * b / pi + 0.12F * b;
-        const auto inputReachEstimate = centre / (1.0F + smallestRatio) + reachMargin;
-        const auto outputReachEstimate = centre * largestRatio / (1.0F + largestRatio) + reachMargin;
+        const auto inputReachEstimate = belt ? beltReach : centre / (1.0F + smallestRatio) + reachMargin;
+        const auto outputReachEstimate = belt ? beltReach
+            : centre * largestRatio / (1.0F + largestRatio) + reachMargin;
         // A two-stroke's carburettor stands behind its crankcase or barrel,
         // over the gearbox on every bike built: its way out is kept clear as
         // a barrel is (owner 2026-11-18, an RD350's carburettors were in
@@ -1385,29 +1406,20 @@ void EngineModel3D::buildGearbox(bool draw) {
     } else {
         // In line behind the flywheel and clutch, the layshaft below.
         gearbox_.inputAxis = Vec3 { origin.x, origin.y, 0.0F };
-        gearbox_.outputAxis = gearbox_.inputAxis - yAxis * centre;
+        // A variator's second pulley stands beside the first, away from the
+        // exhaust: below it, it would hang under the car.
+        const auto away = cylinders_.front().exhaustSide.x > 0.0F ? -1.0F : 1.0F;
+        gearbox_.outputAxis = gearbox_.inputAxis
+            + (belt ? normalise(Vec3 { 0.8F * away, -0.6F, 0.0F }) : -yAxis) * centre;
         zStart = flywheelEndZ_ + 0.35F * b;
         inputSense_ = crankSense;
     }
     const auto toOutput = normalise(gearbox_.outputAxis - gearbox_.inputAxis);
-    // Angle of the contact direction from +Y, counter-clockwise about +Z.
-    const auto contact = std::atan2(-toOutput.x, toOutput.y);
-
-    const auto appendGear = [](Mesh& mesh, float z, int teeth, float toothModule, float faceWidth) {
-        const auto pitchRadius = 0.5F * toothModule * static_cast<float>(teeth);
-        appendShaft(mesh, {}, z - 0.5F * faceWidth, faceWidth, pitchRadius - 1.1F * toothModule, std::max(24, teeth * 2));
-        for (int t = 0; t < teeth; ++t) {
-            const auto a = 2.0F * pi * static_cast<float>(t) / static_cast<float>(teeth);
-            appendBox(mesh, Mat4::translation({ 0.0F, 0.0F, z }) * Mat4::rotationZ(a)
-                          * Mat4::translation({ 0.0F, pitchRadius - 0.05F * toothModule, 0.0F }),
-                      { 1.4F * toothModule, 2.1F * toothModule, faceWidth });
-        }
-    };
-
-    Mesh inputMesh, outputShaft, collar, casing;
-    float inputReach = 0.0F, outputReach = 0.0F;
+    float inputReach = beltRadius, outputReach = beltRadius;
+    if (!belt) inputReach = outputReach = 0.0F;
     const auto targetToothModule = 0.12F * b / pi;
-    for (std::size_t k = 0; k < pairCount; ++k) {
+    std::vector<int> inputTeethOf, outputTeethOf;
+    for (std::size_t k = 0; k < pairCount && !belt; ++k) {
         // The configuration accepts ratios down to 0.05: a deep overdrive's
         // output gear keeps nine teeth and its input gear takes as many as the
         // ratio asks, finer, rather than drawing another ratio (audit RENDER-02).
@@ -1418,34 +1430,33 @@ void EngineModel3D::buildGearbox(bool draw) {
             inputTeeth = static_cast<int>(std::lround(9.0F / ratio));
         const auto outputTeeth = std::max(9, static_cast<int>(std::lround(static_cast<float>(inputTeeth) * ratio)));
         const auto toothModule = 2.0F * centre / static_cast<float>(inputTeeth + outputTeeth);
-        const auto z = zStart + spacing * static_cast<float>(k + 1U);
         inputReach = std::max(inputReach, 0.5F * toothModule * static_cast<float>(inputTeeth) + toothModule);
         outputReach = std::max(outputReach, 0.5F * toothModule * static_cast<float>(outputTeeth) + toothModule);
-        if (!draw) continue;
-        gearbox_.inputTeeth.push_back(inputTeeth);
-        gearbox_.outputTeeth.push_back(outputTeeth);
-        gearbox_.pairZ.push_back(z);
-        appendGear(inputMesh, z, inputTeeth, toothModule, width);
-        Mesh outputGear;
-        appendGear(outputGear, z, outputTeeth, toothModule, width);
-        outputGearParts_.push_back(addPart(std::move(outputGear), SceneMaterial::forged, layerMechanism));
-        // Input tooth 0 at the contact meets a gap of the output gear.
-        const auto share = static_cast<float>(inputTeeth) / static_cast<float>(outputTeeth);
-        outputGearPhase_.push_back(contact * (1.0F + share) + pi + pi / static_cast<float>(outputTeeth));
+        inputTeethOf.push_back(inputTeeth);
+        outputTeethOf.push_back(outputTeeth);
     }
 
-    // The case: a box round both gear stacks.
+    // The case: a box round both gear stacks, or both pulleys.
     const auto side = cross(zAxis, toOutput);
-    const auto margin = 0.12F * b;
+    const auto margin = (belt ? 0.1F : 0.12F) * b;
     const auto widest = std::max(inputReach, outputReach) + margin;
     const auto low = -(inputReach + margin), high = centre + outputReach + margin;
-    const auto middle = gearbox_.inputAxis + toOutput * (0.5F * (low + high)) + zAxis * (zStart + 0.5F * span);
     if (!draw) {
         // Placed before the ducts, so that they are laid out round it (owner
         // 2026-11-18: an X12's collector sat inside the box): the case, and
         // what turns between it and the crank (a car's clutch in its bell
         // housing, a motorcycle's clutch pack on the input shaft).
-        solids_.push_back(boxSolid(toOutput, side, zAxis, middle, { high - low, 2.0F * widest, span }));
+        const auto middle = gearbox_.inputAxis + toOutput * (0.5F * (low + high)) + zAxis * (zStart + 0.5F * span);
+        if (belt) {
+            // A belt's case is round at both ends: a box's corners would push
+            // away pipes that pass beside it.
+            solids_.push_back(boxSolid(toOutput, side, zAxis, middle, { centre, 2.0F * widest, span }));
+            for (const auto axis : { gearbox_.inputAxis, gearbox_.outputAxis })
+                solids_.push_back(cylinderSolid(axis + zAxis * zStart, zAxis, widest, span));
+        } else {
+            solids_.push_back(boxSolid(toOutput, side, zAxis, middle, { high - low, 2.0F * widest, span }));
+        }
+        if (scooter) return;
         if (motorcycle)
             solids_.push_back(cylinderSolid(gearbox_.inputAxis + zAxis * (zStart + span + 0.1F * b), zAxis, 0.7F * b,
                                             0.3F * b));
@@ -1454,47 +1465,36 @@ void EngineModel3D::buildGearbox(bool draw) {
                                             zStart - flywheelEndZ_));
         return;
     }
-
-    // Shafts: the input carries the clutch disc (car) or the clutch pack
-    // (motorcycle), the output the sprocket of a motorcycle.
-    const auto shaftRadius = 0.1F * b;
-    const auto zEnd = zStart + span;
-    if (motorcycle) {
-        appendShaft(inputMesh, {}, zStart - 0.05F * b, span + 0.45F * b, shaftRadius, 20);
-        appendShaft(inputMesh, {}, zEnd + 0.1F * b, 0.3F * b, 0.7F * b, 48);
-        appendShaft(outputShaft, {}, zStart - 0.35F * b, span + 0.4F * b, 1.2F * shaftRadius, 20);
-        appendGear(outputShaft, zStart - 0.25F * b, 16, 0.07F * b, 0.08F * b);
-    } else {
-        appendShaft(inputMesh, {}, flywheelEndZ_ + 0.02F * b, zEnd - flywheelEndZ_, shaftRadius, 20);
-        appendShaft(inputMesh, {}, flywheelEndZ_ + 0.05F * b, 0.06F * b, 0.75F * flywheelRadius_, 48);
-        appendShaft(outputShaft, {}, zStart + 0.05F * b, span + 0.5F * b, 1.2F * shaftRadius, 20);
+    gearbox_.kind = kind;
+    gearbox_.inputTeeth = std::move(inputTeethOf);
+    gearbox_.outputTeeth = std::move(outputTeethOf);
+    if (!belt) {
+        gearbox_.collarOf = stations.collarOf;
+        gearbox_.slide = stations.slide;
+        for (const auto z : stations.gearZ) gearbox_.pairZ.push_back(zStart + z);
+        for (const auto z : stations.collarZ) gearbox_.collarRestZ.push_back(zStart + z);
     }
-    // The selector collar: a ring with dogs, slid against the engaged gear.
-    const auto collarWidth = 0.07F * b;
-    appendShaft(collar, {}, -0.5F * collarWidth, collarWidth, 0.26F * b, 32);
-    for (int dog = 0; dog < 6; ++dog)
-        appendBox(collar, Mat4::rotationZ(2.0F * pi * static_cast<float>(dog) / 6.0F) * Mat4::translation({ 0.0F, 0.2F * b, 0.0F }),
-                  { 0.06F * b, 0.08F * b, collarWidth + 0.03F * b });
-    for (const auto z : gearbox_.pairZ) collarZ_.push_back(z - 0.5F * width - 0.5F * collarWidth - 0.005F * b);
-    collarZ_.push_back(gearbox_.pairZ[0] + 0.5F * spacing);
-
-    // The case: a box round both gear stacks.
-    appendBox(casing, Mat4::basis(toOutput, side, zAxis, middle), { high - low, 2.0F * widest, span });
-
-    gearboxParts_[0] = addPart(std::move(casing), SceneMaterial::blockShell, layerStructure);
-    gearboxParts_[1] = addPart(std::move(inputMesh), SceneMaterial::forged, layerMechanism);
-    gearboxParts_[2] = addPart(std::move(outputShaft), SceneMaterial::steel, layerMechanism);
-    gearboxParts_[3] = addPart(std::move(collar), SceneMaterial::intakeValve, layerMechanism);
+    auto& frame = gearboxFrame_;
+    frame = {};
+    frame.bore = b;
+    frame.centre = centre;
+    frame.zStart = zStart;
+    frame.zEnd = zStart + span;
+    frame.inputReach = inputReach;
+    frame.outputReach = outputReach;
+    frame.low = low;
+    frame.high = high;
+    frame.widest = widest;
+    frame.toOutput = toOutput;
+    frame.side = side;
+    frame.motorcycle = motorcycle;
+    frame.beltRadius = beltRadius;
+    drawGearboxCase();
+    if (belt) drawVariator();
+    else drawGearedBox();
     // Out of the engine framing: the camera views keep framing the engine.
     farParts_.resize(parts_.size(), true);
     gearbox_.placed = true;
-}
-
-float EngineModel3D::outputGearRadians(std::size_t pair, double inputDegrees) const noexcept {
-    if (pair >= outputGearPhase_.size()) return 0.0F;
-    const auto share = static_cast<double>(gearbox_.inputTeeth[pair]) / static_cast<double>(gearbox_.outputTeeth[pair]);
-    const auto degrees = std::fmod(static_cast<double>(inputSense_) * inputDegrees * share, 360.0);
-    return -static_cast<float>(degrees * (std::numbers::pi / 180.0)) + outputGearPhase_[pair];
 }
 
 double EngineModel3D::superchargerImpellerDegrees(double crankAngleDegrees) const noexcept {
@@ -1629,25 +1629,7 @@ void EngineModel3D::pose(const ScenePoseInput& input, std::vector<SceneInstance>
         const auto x = supercharger_.radial * std::cos(impeller) + cross(axis, supercharger_.radial) * std::sin(impeller);
         out[superchargerParts_[1]].transform = Mat4::basis(x, axis, cross(x, axis), supercharger_.centre);
     }
-    if (gearbox_.placed) {
-        // Every input gear turns with its shaft, every output gear at its own
-        // ratio on the output shaft; the engaged one carries the shaft and
-        // the collar with it.
-        const auto about = [](Vec3 axis, float radians, float z) {
-            return Mat4::translation({ axis.x, axis.y, z }) * Mat4::rotationZ(radians);
-        };
-        const auto inputRadians = inputSense_
-            * static_cast<float>(std::fmod(input.gearboxInputDegrees, 360.0) * (std::numbers::pi / 180.0));
-        out[gearboxParts_[1]].transform = about(gearbox_.inputAxis, inputRadians, 0.0F);
-        for (std::size_t k = 0; k < outputGearParts_.size(); ++k)
-            out[outputGearParts_[k]].transform
-                = about(gearbox_.outputAxis, outputGearRadians(k, input.gearboxInputDegrees), 0.0F);
-        const auto engaged = input.engagedGear >= 0 && static_cast<std::size_t>(input.engagedGear) < outputGearParts_.size();
-        const auto gear = engaged ? static_cast<std::size_t>(input.engagedGear) : outputGearParts_.size();
-        const auto shaft = engaged ? outputGearRadians(gear, input.gearboxInputDegrees) : 0.0F;
-        out[gearboxParts_[2]].transform = about(gearbox_.outputAxis, shaft, 0.0F);
-        out[gearboxParts_[3]].transform = about(gearbox_.outputAxis, shaft, collarZ_[gear]);
-    }
+    if (gearbox_.placed) poseGearbox(input, out);
     // Plenum, airbox and inlet duct glow with the mean draw of their runners.
     for (const auto& duct : ducts_) {
         if (duct.kind != DuctKind::intakePlenum && duct.kind != DuctKind::intakeAirbox
@@ -1725,8 +1707,7 @@ PartIdentity EngineModel3D::identify(std::uint16_t part) const noexcept {
             return { PartRole::turbo, -1, -1, static_cast<int>(index) };
     if (std::find(superchargerParts_.begin(), superchargerParts_.end(), part) != superchargerParts_.end())
         return { PartRole::supercharger, -1, -1 };
-    if (std::find(gearboxParts_.begin(), gearboxParts_.end(), part) != gearboxParts_.end()
-        || std::find(outputGearParts_.begin(), outputGearParts_.end(), part) != outputGearParts_.end())
+    if (std::find(gearboxParts_.begin(), gearboxParts_.end(), part) != gearboxParts_.end())
         return { PartRole::gearbox, -1, -1 };
     if (part >= parts_.size()) return {};
     switch (parts_[part].material) {

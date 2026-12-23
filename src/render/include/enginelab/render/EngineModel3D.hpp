@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace enginelab::render {
@@ -32,8 +33,10 @@ enum class SceneMaterial : std::uint8_t {
     spray,
     /** A spark plug's insulator: white porcelain. */
     ceramic,
+    /** A scooter's drive belt. */
+    rubber,
 };
-inline constexpr std::size_t sceneMaterialCount = 13;
+inline constexpr std::size_t sceneMaterialCount = 14;
 
 /** Bits for the view layers (All / Combustion / Mechanical / Gas flow). */
 enum SceneLayer : std::uint8_t {
@@ -92,6 +95,19 @@ struct ScenePoseInput final {
     double gearboxInputDegrees {};
     /** The engaged gear: 0 for first, -1 for neutral, -2 for reverse. */
     int engagedGear { -1 };
+    /** The gear left, and how far the change to `engagedGear` is, 0..1. */
+    int previousGear { -1 };
+    float shiftBlend { 1.0F };
+    /** How shut the clutch is, 0 open to 1 (EngineState::clutchPressure). */
+    float clutchEngagement { 1.0F };
+    /** A belt variator's ratio, input over output; 0 takes its lowest gear. */
+    double variatorRatio {};
+    /** Its driven pulley's angle, what stands after its clutch (a scooter's
+        drum) and its belt's run, degrees and mm, never wrapped: integrated,
+        for the ratio moves. */
+    double drivenPulleyDegrees {};
+    double gearboxOutputDegrees {};
+    double beltTravelMm {};
     /** A two-stroke's power valve, 0 shut to 1 open. */
     double powerValveOpening { 1.0 };
     /** How many cylinders the engine brake holds (EngineState): the first
@@ -341,9 +357,28 @@ public:
         times the drive ratio, degrees. */
     [[nodiscard]] double superchargerImpellerDegrees(double crankAngleDegrees) const noexcept;
 
+    /** How the gearbox is built, from the shift style. A motorcycle's manual
+        box is a drum's too: it has no other. */
+    enum class GearboxKind : std::uint8_t {
+        /** Synchronised pairs, a fork on a rail for each two, a gear lever. */
+        synchromesh,
+        /** The same, a hydraulic actuator on each rail and on the clutch. */
+        robotised,
+        /** Dogs, the forks moved by a drum's tracks, a one-step lever. */
+        drum,
+        /** Odd gears on a shaft inside the even gears', a clutch for each. */
+        dualClutch,
+        /** Two pairs of cones and a steel push belt. */
+        beltVariator,
+        /** A roller variator on the crank, a rubber belt, a spring and a
+            centrifugal clutch in its drum at the rear wheel. */
+        scooterVariator,
+    };
+
     /** The gearbox as drawn; `placed` is false with fewer than two gears. */
     struct GearboxPlacement final {
         bool placed {};
+        GearboxKind kind { GearboxKind::synchromesh };
         /** A point on each shaft axis (both run along +Z), z = 0. */
         Vec3 inputAxis;
         Vec3 outputAxis;
@@ -351,7 +386,46 @@ public:
         std::vector<int> inputTeeth;
         std::vector<int> outputTeeth;
         std::vector<float> pairZ;
+        /** The collar each gear is locked by, where that collar rests in
+            neutral, and which way along Z it slides to the gear. */
+        std::vector<std::size_t> collarOf;
+        std::vector<float> collarRestZ;
+        std::vector<float> slide;
+        /** Its parts, by what they do; `none` where the kind has no such part. */
+        static constexpr std::uint16_t none { 0xFFFFU };
+        std::uint16_t casePart { none };
+        std::uint16_t inputShaftPart { none };
+        /** A dual clutch's hollow shaft: the even gears'. */
+        std::uint16_t evenShaftPart { none };
+        std::uint16_t outputShaftPart { none };
+        std::vector<std::uint16_t> outputGearParts;
+        std::vector<std::uint16_t> collarParts;
+        std::vector<std::uint16_t> forkParts;
+        std::uint16_t drumPart { none };
+        std::uint16_t drumTrackPart { none };
+        std::uint16_t leverPart { none };
+        /** A quickshifter's load cell, on the lever or its rod. */
+        std::uint16_t sensorPart { none };
+        /** What closes a clutch: one, or a dual clutch's odd and even. */
+        std::vector<std::uint16_t> pressurePlateParts;
+        /** A variator's half-pulleys, the fixed one then the sliding one. */
+        std::array<std::uint16_t, 2> frontPulleyParts { none, none };
+        std::array<std::uint16_t, 2> rearPulleyParts { none, none };
+        std::vector<std::uint16_t> beltParts;
+        std::vector<std::uint16_t> rollerParts;
+        std::uint16_t springPart { none };
+        std::uint16_t shoesPart { none };
+        std::uint16_t clutchDrumPart { none };
+        std::uint16_t wheelAxlePart { none };
+            /** The rest: actuators, a blipper's motor. */
+        std::vector<std::uint16_t> fixedParts;
     };
+    /** The radii a variator's belt runs at, front then rear, at a ratio: their
+        quotient is the ratio, and the belt keeps its length. Zeros without one. */
+    [[nodiscard]] std::pair<float, float> beltRadii(double ratio) const noexcept;
+    /** The gear a dual clutch holds ready on its open clutch: the next one up,
+        the one below from the last; -1 with none. */
+    [[nodiscard]] static int preselectedGear(int engaged, std::size_t gears) noexcept;
     [[nodiscard]] const GearboxPlacement& gearbox() const noexcept { return gearbox_; }
     /** The way the vehicle's rear lies from the engine, horizontal and unit:
         a car's in-line engine has its gearbox and its exhaust's run along +Z;
@@ -466,6 +540,12 @@ private:
     void buildSupercharger();
     /** Without `draw`, only its solids (before the ducts); with it, its parts. */
     void buildGearbox(bool draw);
+    void drawGearedBox();
+    void drawVariator();
+    void drawGearboxCase();
+    void poseGearbox(const ScenePoseInput&, std::vector<SceneInstance>&) const;
+    void poseVariator(const ScenePoseInput&, std::vector<SceneInstance>&) const;
+    std::uint16_t addGearboxPart(Mesh, SceneMaterial, std::uint8_t layers);
     /** What the cycle or a control moves, drawn after the layout (no solid
         of theirs moves a duct): cams and their drive, plugs and sparks,
         sprays, throttle plates, exhaust valves, turbo valves, nitrous. */
@@ -506,13 +586,34 @@ private:
     std::array<std::uint16_t, 2> superchargerParts_ { 0xFFFFU, 0xFFFFU };
     GearboxPlacement gearbox_;
     Vec3 rear_ { 0.0F, 0.0F, 1.0F };
-    /** Case, input shaft with its gears, output shaft, selector collar. */
-    std::array<std::uint16_t, 4> gearboxParts_ { 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU };
-    std::vector<std::uint16_t> outputGearParts_;
+    /** Every part of the gearbox, whatever its kind. */
+    std::vector<std::uint16_t> gearboxParts_;
     /** Output gear phase that meshes its teeth with the input gear's. */
     std::vector<float> outputGearPhase_;
-    /** Z of the collar per gear, then in neutral. */
-    std::vector<float> collarZ_;
+    /** What placing the gearbox decides for its drawing: its box from `low`
+        to `high` along `toOutput` and `widest` each side of it, zStart to
+        zEnd; `bore` is the unit its parts are sized in. */
+    struct GearboxFrame final {
+        float bore {}, centre {}, zStart {}, zEnd {}, inputReach {}, outputReach {}, low {}, high {}, widest {};
+        /** Travel of a collar, and a selector drum's turn between two gears. */
+        float collarTravel {}, drumStep {};
+        Vec3 toOutput, side;
+        bool motorcycle {};
+        /** The lever's pivot; a motorcycle's turns about its shaft. */
+        Vec3 leverPivot;
+        /** A variator: the greatest running radius, the belt's length, half
+            the groove's angle (tangent), which way along Z the front sliding
+            half stands from its fixed one, and the two faces' apexes. */
+        float beltRadius {}, beltLength {}, beltWidth {}, grooveSlope {}, slideSign {}, frontApex {}, rearApex {};
+        float wheelTeethShare {}, wheelPhase {};
+        Vec3 wheelAxle;
+    };
+    GearboxFrame gearboxFrame_;
+    /** The forks' rails or drum: along `toOutput` and `side` from the input
+        shaft, and which side of it (+1 or -1). */
+    Vec3 selectorSpot_;
+    /** A scooter variator's rollers' two ends, and its spring's far seat. */
+    float rollerInner_ {}, rollerOuter_ {}, springCarrierZ_ {};
     /** +1 when the input shaft turns positively about +Z in the world. */
     float inputSense_ { 1.0F };
     /** Where the flywheel ends along +Z, its radius; set by buildCrankshaft(). */

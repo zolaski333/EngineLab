@@ -175,7 +175,8 @@ changes with it; double-click goes back to the chosen view. The view settings
 listener.
 
 **The view's controls.** Layers *All / Combustion / Mechanical / Gas flow*
-(`M` and `,` step through them), views *Front / Side / 3/4 / Exhaust*,
+(`M` and `,` step through them), views *Front / Side / 3/4 / Exhaust /
+Gearbox*,
 *X-ray / Solid*, simulation speed *0.25x / 0.5x / 1x* (the sound slows too),
 and *Live / Strobe 1:50 / Strobe 1:250 / Freeze* (the picture only: the
 engine and its sound do not change).

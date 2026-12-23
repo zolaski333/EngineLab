@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A drawing for each gearbox type
+
+- Owner: every gearbox had the same design. Six kinds now (synchromesh, robotised, drum, dual clutch, belt variator, scooter variator); a motorcycle's manual is a drum box, as real ones are, so there it differs from its sequential only by the load cell and the blipper's motor.
+- `EngineModel3DTests gearbox` (a few seconds): the K20A and the CP3 in the six styles with 2, 3, 6, 7 and 12 gears. Teeth mesh, collars and forks go to the engaged gear, the belt keeps its length and does not slip. Four behaviours broken on purpose: each one fails it.
+- With their own gearboxes, the 18 catalogue engines keep the same ducts and solids as before (`SceneExport`), so the same exhaust layout and microphone distances.
+- Forced on the 18: no pipe through any gearbox. On 69 of the owner's engines: 3 contacts for the geared kinds (all on one engine), 14 for the CVT before its case was rounded for the pipes and 7 after, 16 for the scooter's. Not solved.
+- Pose cost, K20A: 8.3 us with the CVT, 12.1 us with the scooter's (154 parts). Looked at in the application: all six on the K20A and the CP3 in neutral, not while driving through the gears.
+
 ## 2026-12-23 — The owner's thirteen remarks: what was measured
 
 - Starter key held on an idling CP2 (runtime, 2 s): 1,425 to 2,514 rpm before, no flare now (`EngineLab.DynoHold`). It put the ECU back into cranking, its start-up air open.

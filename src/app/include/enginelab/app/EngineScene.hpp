@@ -29,6 +29,11 @@ struct SceneFrame final {
     double turboShaftSweepDegrees {};
     /** The same for the gearbox input shaft, ending at pose.gearboxInputDegrees. */
     double gearboxInputSweepDegrees {};
+    /** The same for a belt variator: its driven pulley, what stands after its
+        clutch, and its belt's run. */
+    double drivenPulleySweepDegrees {};
+    double gearboxOutputSweepDegrees {};
+    double beltSweepMm {};
     render::ScenePoseInput pose;
     /** The solver's gas along the exhaust, or null. Waves are drawn in the
         All and Gas flow layers when showWaves; hot walls glow in every layer. */
