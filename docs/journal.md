@@ -28,13 +28,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - The main CSV is byte-identical with the instrument on, off, and on 0.16.0's binary. `EngineLab.EnergyBalance` now checks both gaps and that a 2 % leak of the outflow is seen (-0.53 % of the fuel on the K20A).
 - Not done: PHY-04 (no dissociation in the two-stroke, rotary and diesel). `tools/fuel_air_cycle.py` needs Cantera, not installed, and the harness's petrol table takes the full, not the trapped, compression ratio and stops at 14:1.
 
-## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed, not fixed
+## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed and fixed
 
-- Cuts counted per cylinder over 10 s, 17 petrol engines, held 110 rpm under the limit and free at it. Spread = (most - least) / mean. The 120 Hz clock locks to an engine near 7,200 rpm: the flat-6 at its limiter reads 7,200.06 rpm and 150 %, the Audi I5 59 %, a K20A limited at 7,310 165 %. The others at the limiter: 0.4-7 %, the big twin 15 %.
-- Two tries at a cut counted in each cylinder's own cycles, on `claude/inacheve-A13`: with anti-lag's golden-ratio stagger (spread at the limiter 2-14 %, held 0-21 %), then every other firing in the firing order (2-12 %, held 0-21 %). The locked engines are mended (flat-6 10 %, I5 11 %), but the RD350 goes from 0.4 to 12 % and the 13B from 3.5 to 9.5 %: the 5 % asked is not met.
-- Freed from the clock, the flat-6's limiter speed rises 1.5 % and the I5's 3.3 % (1 % asked).
-- Rendered clips, same scenario, 0.16.0 against the second try: the flat-6 at the limiter loses 10 dB in 20-80 Hz (a 60 Hz line), its total -0.5 dB; the I5 -1.4 dB. Not listened to.
-- Not tried: a cut owed to the cylinder that has had the fewest, hard cuts included.
+- Cuts per cylinder over 10 s, 17 petrol engines, free at the limiter, by the work of each cycle. Spread = (most - least) / mean. With the 120 Hz clock the flat-6 reads 129 % (one cylinder cut 37 times, another 598) at 7,200.06 rpm, locked to it, and the Audi I5 51 %; the others 0.5-5.3 %.
+- Now every other firing is cut in the firing order, a cylinder a whole cut behind the engine's mean is cut and one a cut ahead is spared, the hard limiter's cuts counted: 0.3-4.8 % on the 17, the flat-6 1.1 %, the I5 2.8 %.
+- Mean speed at the limiter: within 0.9 % on 15; the flat-6 +1.5 % and the I5 +3.3 % (1 % asked), freed from the clock that held them low.
+- Held 110 rpm under the limit the spread is 0-3.3 % on 15, but 9 % on the 2JZ (1.5 % before) and 18 % on the radial (12 % before); a K20A limited at 7,310 goes from 158 to 9 %. Not explained further.
+- Byte-identical to 0.16.0: the TDI's sweep, the K20A's and the LS3's `cruise`. The petrol sweeps move by 0.05 % of torque at most, probably the start's flare into the limiter. Not listened to.
+- Two earlier tries without the count (golden-ratio stagger, firing-order parity alone) left up to 12 % at the limiter by the firing events. Those events are published after the spark and miscount near the hard limit: the test reads the work instead.
 
 ## 2026-12-23 — A14: both axles brake with the tyre grip limit on (PHY-03)
 

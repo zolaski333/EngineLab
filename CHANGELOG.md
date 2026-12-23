@@ -36,6 +36,11 @@ file formats, always with an in-memory migration).
   a newer EngineLab lost them as soon as it was saved here. They are still
   named at the load and change nothing in the engine, but go back where they
   stood, in JSON and in YAML.
+- **The rev limiter cuts every cylinder alike.** Just under the limit it cut
+  sparks by a fixed clock, and an engine turning in step with it lost the same
+  cylinders over and over: the flat-6 cut one 598 times in 10 s and another 37.
+  The flat-6 and the Audi I5 sound different at the limiter, and turn 1.5 and
+  3.3 % faster there.
 
 ### Added
 

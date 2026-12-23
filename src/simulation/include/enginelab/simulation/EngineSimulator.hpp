@@ -887,6 +887,16 @@ private:
      *  firings as the dual clutch's injection cut is. */
     std::array<bool, 32> sparkCutThisCycle_ {};
     std::array<std::uint64_t, 32> injectionStartCount_ {};
+    /** The rev limiter's cuts of each cylinder, soft and hard, and their sum
+     *  over the engine, taken before each cylinder pass: a cylinder may only
+     *  write its own while the pass runs in parallel. */
+    std::array<std::int64_t, 32> limiterCutCount_ {};
+    std::int64_t limiterCutTotal_ {};
+    /** The cut the soft limiter planned for this cycle, whether the cycle
+     *  was lit after all, and whether it began inside the limiter's band. */
+    std::array<bool, 32> limiterCutPlanned_ {};
+    std::array<bool, 32> limiterCycleLit_ {};
+    std::array<bool, 32> limiterCycleWatched_ {};
     std::array<double, 32> portPulseInventoryCreditMoles_ {};
     std::array<double, 32> portPulsePrimeDeficitMoles_ {};
     std::array<double, 32> portPulseAvailableFraction_ {};
