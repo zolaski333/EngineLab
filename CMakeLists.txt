@@ -194,6 +194,8 @@ if(TARGET EngineLabOfflineAudioExporter AND TARGET EngineLabAbClipRenderer)
 endif()
 install(DIRECTORY engines parts assets examples voicing DESTINATION . COMPONENT EngineLab)
 install(FILES packaging/README.txt LICENSE.md THIRD_PARTY_NOTICES.md DESTINATION . COMPONENT EngineLab)
+# Read by the ... menu's "User guide".
+install(FILES docs/user-guide.md DESTINATION docs COMPONENT EngineLab)
 install(FILES src/app/resources/fonts/OFL-BarlowSemiCondensed.txt src/app/resources/fonts/OFL-IBMPlexMono.txt
     src/app/resources/fonts/OFL-Inter.txt src/app/resources/fonts/OFL-JetBrainsMono.txt
     DESTINATION licenses COMPONENT EngineLab)

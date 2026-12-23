@@ -85,6 +85,8 @@ or refused with *Change rejected: Stop the dyno before…*.
 1. Press `A`: the ignition (and injection) toggles on, the IGN lamp lights.
    Press `A` again to switch it off. (It is a toggle, not a key to hold.)
 2. Hold `S` (or the *Starter* button) until the RUN lamp lights, then let go.
+   Until an engine has once run on this computer, the engine view shows these
+   steps with your own keys.
 3. Throttle: hold `Q` (1 %), `W` (10 %), `E` (20 %) or `R` (100 %) for a
    momentary opening; the throttle shuts when you release the key. The preset
    buttons in the left column set the throttle and leave it there; the slider
@@ -436,6 +438,9 @@ of the engine and keep working during a dyno run.
 - **⋯ > Units**: a preset (*Metric*, *Metric (bar, PS)*, *US*, *UK*) or one
   unit per quantity, pressures gauge or absolute.
 - **⋯ > Full screen** (`F`).
+- **⋯ > User guide…** is this page (the archive holds it in `docs/`); **Open
+  your EngineLab folder** shows the folder below; **About EngineLab…** gives
+  the version, the licence and the third-party notices.
 - **View settings** (the gear button on the 3-D view): renderer (*3-D (GPU)*
   or *2-D cutaway*), frame-rate cap (30, 60 (default), 120, 144, 240 fps,
   Unlimited), VSync, motion blur, anti-aliasing, *Exhaust waves* (*Standard*:

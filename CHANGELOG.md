@@ -19,6 +19,13 @@ file formats, always with an in-memory migration).
   engine has some, EngineLab keeps a copy of them every 30 seconds and offers
   to restore them at the next start if it did not quit normally.
 
+### Added
+
+- **The first start says how to start an engine.** Until one has run on this
+  computer, the engine view shows the three steps, with your own keys.
+- **Help in the program**: the ⋯ menu has the user guide, the folder of your
+  own files, and About (version, licence and notices).
+
 ## [0.16.0] — 2026-12-21
 
 ### Added

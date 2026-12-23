@@ -5,6 +5,12 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A22: the first start and the help (INT-03)
+
+- Until an engine has once run on the computer (`%APPDATA%/EngineLab/engine-started`), the engine view shows the three steps that start one, with the user's own keys; no mouse taken. The More menu gains User guide (the shipped `docs/user-guide.md`, now in the archive), Open your EngineLab folder and About (version, licence, notices, a Copy button).
+- `EngineLab.AppLayout`: the steps follow a changed key and fit their panel, the menu entries exist, no Markdown mark is left in the whole guide; both panels read on the test's own pictures. `EngineLab.StartFolders` also checks the version the program reports.
+- Not measured: the panel over the live 3-D view, the menu by hand, the release archive's contents.
+
 ## 2026-12-23 — A02: unsaved edits survive a crash and the Return key (FIC-01, INT-02)
 
 - Return (Design > Reload engine) asks before it drops edits; unedited, it reloads at once as before. Every 30 s the edits not saved are copied to `%APPDATA%/EngineLab/recovery/session-N.json` on a thread of their own (one file per running EngineLab); a normal quit removes it, so one found at start-up is offered back. A copy that does not read is set aside as `.unreadable` and never stops a start.

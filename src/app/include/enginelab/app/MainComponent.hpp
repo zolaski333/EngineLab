@@ -8,6 +8,7 @@
 #include <enginelab/app/EcuTunerWindow.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
+#include <enginelab/app/HelpWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/PassByWindow.hpp>
@@ -191,6 +192,12 @@ private:
     void showPassByWindow();
     /** Each catalogue engine against its maker (assets/accuracy-sheet.csv). */
     void showAccuracySheet();
+    /** The user guide shipped beside the program, or the version, the licence
+        and the third-party notices. */
+    void showUserGuide();
+    void showAbout();
+    void openUserFolder();
+    void updateStartHint();
     void startPassByRun(const PassByRunSettings& settings, bool record);
     void stopPassByRun();
     /** Closes the run's WAV file once the run is over and its sound has
@@ -407,6 +414,10 @@ private:
     std::unique_ptr<ui::DataLogViewerWindow> dataLogViewerWindow_;
     std::unique_ptr<AccuracySheetWindow> accuracySheetWindow_;
     std::unique_ptr<WhySoundWindow> whySoundWindow_;
+    std::unique_ptr<HelpWindow> helpWindow_;
+    /** On the engine view until an engine has once run on this computer. */
+    ui::StartHint startHint_;
+    int ticksRunning_ { 0 };
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

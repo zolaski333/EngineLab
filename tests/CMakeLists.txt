@@ -602,6 +602,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DataLogViewerWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/HelpWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
@@ -1035,7 +1036,7 @@ add_test(NAME EngineLab.PathConversions
 if(WIN32)
     add_test(NAME EngineLab.StartFolders
         COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DAPP=$<TARGET_FILE:EngineLabApp>
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/start-folders -P ${CMAKE_CURRENT_SOURCE_DIR}/StartFolders.cmake)
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/start-folders -DVERSION=${PROJECT_VERSION} -P ${CMAKE_CURRENT_SOURCE_DIR}/StartFolders.cmake)
     set_tests_properties(EngineLab.StartFolders PROPERTIES TIMEOUT 240)
     # Killed with edits not saved, then started again (audit FIC-01, INT-02).
     add_test(NAME EngineLab.SessionRecovery

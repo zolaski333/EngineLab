@@ -87,6 +87,13 @@ constexpr std::array<std::uint32_t, 8> curveColours {
     return std::filesystem::path(ENGINELAB_CATALOG_ROOT);
 }
 
+/** The user's own files: saved engines, settings, recovery copies. */
+[[nodiscard]] juce::File userFolder() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("EngineLab");
+}
+
+[[nodiscard]] juce::File engineStartedMarker() { return userFolder().getChildFile("engine-started"); }
+
 /** Where "Save engine" writes. */
 [[nodiscard]] juce::File savedEnginesFolder() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
@@ -278,8 +285,9 @@ MainComponent::MainComponent() {
     }
     // A scripted scene is not a session of the user's.
     if (!bench_)
-        startSessionRecovery(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                                 .getChildFile("EngineLab").getChildFile("recovery"));
+        startSessionRecovery(userFolder().getChildFile("recovery"));
+    if (!bench_ && ui::StartHint::needed(engineStartedMarker())) viewport_.addAndMakeVisible(startHint_);
+    resized();
     startTimerHz(30);
     juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
         if (!safe) return;
@@ -302,7 +310,8 @@ void MainComponent::runStartupReport() {
     }
     updateModified();
     juce::String text;
-    text << "catalogue=" << fileOf(catalogRoot_).getFullPathName() << "\n"
+    text << "version=" << ProjectInfo::versionString << "\n"
+         << "catalogue=" << fileOf(catalogRoot_).getFullPathName() << "\n"
          << "engine=" << utf8(config_.name) << "\n"
          << "idle_rpm=" << juce::roundToInt(config_.idleRpm) << "\n"
          << "modified=" << (configModified_ || calibrationModified_ ? 1 : 0) << "\n"
@@ -453,6 +462,7 @@ MainComponent::~MainComponent() {
     dataLogViewerWindow_.reset();
     accuracySheetWindow_.reset();
     whySoundWindow_.reset();
+    helpWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
     shutdownAudio();
@@ -1007,6 +1017,7 @@ void MainComponent::refreshRuntimeHealth() {
 void MainComponent::refreshKeyCaps() {
     controls_.setKeyCaps(actionMap_);
     side_.audio.setKeyCaps(actionMap_);
+    startHint_.setLines(ui::startHintLines(actionMap_));
 }
 
 void MainComponent::configureImpulseResponse() {
@@ -1588,10 +1599,58 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     }
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
     else if (id == "window.offByDefault") showOffByDefaultWindow();
+    else if (id == "help.guide") showUserGuide();
+    else if (id == "help.folder") openUserFolder();
+    else if (id == "help.about") showAbout();
     else if (id == "view.fullScreen") {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
             window->setFullScreen(!window->isFullScreen());
     } else jassertfalse; // an entry TopMenus lists and nothing runs
+}
+
+void MainComponent::showUserGuide() {
+    const auto file = fileOf(catalogRoot_).getChildFile("docs").getChildFile("user-guide.md");
+    if (!file.existsAsFile()) {
+        showError(utf8("User guide not found"),
+            utf8("It is expected in ") + file.getFullPathName() + utf8(", as the release archive has it."));
+        return;
+    }
+    if (!helpWindow_) helpWindow_ = std::make_unique<HelpWindow>();
+    helpWindow_->show("User guide", ui::readableMarkdown(file.loadFileAsString()));
+}
+
+void MainComponent::showAbout() {
+    const auto version = "EngineLab " + juce::String(ProjectInfo::versionString);
+    auto page = ui::readableMarkdown("# " + version
+        + "\n\nAn engine simulator whose sound comes from the simulated gas dynamics.\n\n"
+          "Project page, source code and issues: https://github.com/zolaski333/EngineLab\n\n"
+          "Everything runs on this computer: nothing is sent.\n");
+    for (const auto* name : { "LICENSE.md", "THIRD_PARTY_NOTICES.md" }) {
+        const auto file = fileOf(catalogRoot_).getChildFile(name);
+        const auto part = ui::readableMarkdown(file.existsAsFile() ? file.loadFileAsString()
+            : juce::String(name) + " is missing beside the program.");
+        page.insert(page.end(), part.begin(), part.end());
+    }
+    if (!helpWindow_) helpWindow_ = std::make_unique<HelpWindow>();
+    helpWindow_->show("About EngineLab", page,
+        version + ", " + juce::SystemStats::getOperatingSystemName());
+}
+
+void MainComponent::openUserFolder() {
+    const auto folder = userFolder();
+    (void)folder.createDirectory();
+    folder.revealToUser();
+}
+
+void MainComponent::updateStartHint() {
+    if (startHint_.getParentComponent() == nullptr) return;
+    const auto& state = model_.state;
+    const auto cranking = starterKeyDown_ || controls_.starter.getState() == juce::Button::buttonDown;
+    const auto runs = !cranking && state.rpm > 0.7 * config_.idleRpm;
+    ticksRunning_ = runs ? ticksRunning_ + 1 : 0;
+    if (ticksRunning_ < 30) return; // one second on its own
+    viewport_.removeChildComponent(&startHint_);
+    ui::StartHint::done(engineStartedMarker());
 }
 
 bool MainComponent::loadListeningRoomFile(const juce::File& file) {
@@ -2627,6 +2686,7 @@ void MainComponent::timerCallback() {
     if (vehicleWindow_ && vehicleWindow_->isVisible()) vehiclePanel_.refresh();
     status_.refresh();
     if (recovery_ && juce::Time::getMillisecondCounterHiRes() >= nextRecoveryCopyMs_) copySessionEdits();
+    updateStartHint();
     if (bench_) stepUiBench();
 }
 
@@ -2837,5 +2897,8 @@ void MainComponent::resized() {
     side_.setBounds(area.removeFromRight(ui::SidePanel::width));
     readouts_.setBounds(area.removeFromBottom(ui::ReadoutStrip::height));
     viewport_.setBounds(area);
+    // Above the view's information line.
+    startHint_.setBounds(viewport_.getLocalBounds().withTrimmedBottom(44)
+        .removeFromBottom(ui::StartHint::height).withSizeKeepingCentre(ui::StartHint::width, ui::StartHint::height));
 }
 } // namespace enginelab

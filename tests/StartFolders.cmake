@@ -26,6 +26,7 @@ foreach(name IN ITEMS "plain" "Zoé" "OmegaΩ")
         endif()
         message(STATUS "${name} from ${start}: exit ${code}\n${text}")
         if(NOT code EQUAL 0 OR NOT text MATCHES "engine=${engine}[\r\n]"
+           OR NOT text MATCHES "version=${VERSION}[\r\n]"
            OR NOT text MATCHES "impulse_response=IR 1/1 loaded" OR text MATCHES "accuracy_rows=0")
             list(APPEND failed "${name} from ${start} (exit ${code})")
         endif()
