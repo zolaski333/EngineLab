@@ -4212,8 +4212,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     // other, so each cycle loses the same number. The hard
                     // limiter takes whichever cylinders are due while it
                     // lasts, so a cylinder a whole cut behind the engine's
-                    // mean is cut, one a cut ahead is spared. Unless the
-                    // limiter keeps the fuel, a cut cycle gets none.
+                    // mean is cut, one a cut ahead is spared. The fuel stays.
                     auto& cuts = limiterCutCount_[cylinderIndex];
                     const auto limiting = ecuCommand.softRevLimiterActive || ecuCommand.hardRevLimiterActive;
                     // Also the cycle in which the engine leaves the limiter.
@@ -4233,7 +4232,6 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                             ++cuts;
                             limiterCutPlanned_[cylinderIndex] = true;
                             sparkCutThisCycle_[cylinderIndex] = true;
-                            if (!config_.ignition.limiterKeepsFuel) injectionCutThisCycle_[cylinderIndex] = true;
                         }
                     }
                     ++injectionStartCount_[cylinderIndex];

@@ -1699,6 +1699,10 @@ int main() {
                   << " pressure=" << simulator.state().cylinderStates[0].pressureEstimateBar
                   << " afr=" << simulator.state().airFuelRatio
                   << " heat=" << simulator.state().resolvedHeatReleaseKw << '\n';
+    // The engine ends free on its rev limiter, whose hard cut can take every
+    // firing of a cycle: the checks below read a cycle that was lit.
+    for (int step = 0; step < 240 && simulator.state().indicatedWorkJoulesPerCycle <= 0.0; ++step)
+        static_cast<void>(simulator.step(1.0 / 240.0, { true, false, 0.45, 0.05 }));
     require(simulator.state().rpm > 500.0, "engine should start");
     require(firedCylinders == std::set<std::uint32_t>({ 1, 2, 3, 4 }), "all cylinders should fire");
     require(simulator.state().intakeRunnerPressureKpa > 0.0 && simulator.state().exhaustRunnerPressureKpa > 0.0,

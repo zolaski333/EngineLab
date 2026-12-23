@@ -31,10 +31,11 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 ## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed and fixed
 
 - Cuts per cylinder over 10 s, 17 petrol engines, free at the limiter, by the work of each cycle. Spread = (most - least) / mean. With the 120 Hz clock the flat-6 reads 129 % (one cylinder cut 37 times, another 598) at 7,200.06 rpm, locked to it, and the Audi I5 51 %; the others 0.5-5.3 %.
-- Now every other firing is cut in the firing order, a cylinder a whole cut behind the engine's mean is cut and one a cut ahead is spared, the hard limiter's cuts counted: 0.3-4.8 % on the 17, the flat-6 1.1 %, the I5 2.8 %.
+- Now every other firing is cut in the firing order, a cylinder a whole cut behind the engine's mean is cut and one a cut ahead is spared, the hard limiter's cuts counted: 0.2-3.5 % on the 17, the flat-6 1.8 %, the I5 1.5 %. The fuel of a cut cycle stays, as before: taking it away widened the spread (2JZ 9 % under the limit for 0.6 %).
 - Mean speed at the limiter: within 0.9 % on 15; the flat-6 +1.5 % and the I5 +3.3 % (1 % asked), freed from the clock that held them low.
-- Held 110 rpm under the limit the spread is 0-3.3 % on 15, but 9 % on the 2JZ (1.5 % before) and 18 % on the radial (12 % before); a K20A limited at 7,310 goes from 158 to 9 %. Not explained further.
-- Byte-identical to 0.16.0: the TDI's sweep, the K20A's and the LS3's `cruise`. The petrol sweeps move by 0.05 % of torque at most, probably the start's flare into the limiter. Not listened to.
+- Held 110 rpm under the limit the spread is 0-3 % on 16 and 15 % on the radial (12 % before); a K20A limited at 7,310 goes from 158 to 8 %. Not explained further.
+- **It is more than the flat-6 and the I5**: an inline-four at 45 % throttle and almost no load, which the old cut held at 7,029 rpm without the hard limiter (cuts already even there), now reaches it 26 % of the time, 6,924-7,205 rpm, 65 cycles of 236 wholly cut. A cut that alternates strictly leaves more torque; why was not measured. `EngineLab.Core` read its last cycle there, so it now reads one that was lit.
+- Byte-identical to 0.16.0: the TDI's sweep, the K20A's and the LS3's `cruise`. (Read before the fuel was left in; neither reaches the limiter.) The petrol sweeps move by 0.05 % of torque at most, probably the start's flare into the limiter. Not listened to.
 - Two earlier tries without the count (golden-ratio stagger, firing-order parity alone) left up to 12 % at the limiter by the firing events. Those events are published after the spark and miscount near the hard limit: the test reads the work instead.
 
 ## 2026-12-23 — A14: both axles brake with the tyre grip limit on (PHY-03)
