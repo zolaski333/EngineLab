@@ -77,6 +77,10 @@ enum class EngineFileFormat { json, yaml };
 [[nodiscard]] SavedEngineRead decodeEngineFile(std::string_view text, EngineFileFormat,
                                                const std::filesystem::path& file);
 
+/** Writes `text` to a temporary file beside `file`, then renames it over
+    `file`: a failure never leaves half a file. Returns why it failed. */
+[[nodiscard]] std::optional<std::string> writeFileReplacing(const std::filesystem::path& file, std::string_view text);
+
 /** What a file dropped on the window is. */
 enum class DroppedFileKind { none, engine, calibration, engineScript };
 /** By its name: `.ecu.json` maps, `.json`/`.yaml`/`.yml` engines, `.els`/`.engine` scripts. */

@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A02: unsaved edits survive a crash and the Return key (FIC-01, INT-02)
+
+- Return (Design > Reload engine) asks before it drops edits; unedited, it reloads at once as before. Every 30 s the edits not saved are copied to `%APPDATA%/EngineLab/recovery/session-N.json` on a thread of their own (one file per running EngineLab); a normal quit removes it, so one found at start-up is offered back. A copy that does not read is set aside as `.unreadable` and never stops a start.
+- `EngineLab.SessionRecovery` (new) edits the K20A's idle (950 -> 960 rpm), presses Return, kills the process, restarts: restored edited and unsaved; refused, gone; cut in half, one error and a normal start. With the old Return: `modified=0`. With no copy written the test fails too. Codec and writer: `EngineLab.SavedEngine`.
+- CMake's `execute_process(TIMEOUT)` returns while a window program keeps running: the test kills it by its process id.
+- Not measured: the two dialogs by hand, real time (the message thread only takes a snapshot of the config every 30 s), a real power cut.
+
 ## 2026-12-23 — A01: the program starts from any folder (LOG-01)
 
 - Cause: paths went through Windows' active code page (`toStdString()` into a `path`, `path::string()`, `YAML::LoadFile(name)`). `foundation/PathText.hpp` (`pathText`, `pathFromUtf8`) replaces every such conversion in `src/`; YAML files are opened by their path.

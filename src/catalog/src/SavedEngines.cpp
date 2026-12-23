@@ -121,26 +121,6 @@ struct JsonOfBudget final {
     return std::string(text.substr(first, last - first + 1));
 }
 
-/** Writes `text` beside `file`, then renames it over `file`. */
-[[nodiscard]] std::optional<std::string> writeReplacing(const std::filesystem::path& file, std::string_view text) {
-    auto temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) return "cannot write " + nameOf(temporary);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        if (!out) return "cannot write " + nameOf(temporary);
-    }
-    std::error_code error;
-    std::filesystem::rename(temporary, file, error);
-    if (error) {
-        std::filesystem::remove(temporary, error);
-        return "cannot replace " + nameOf(file);
-    }
-    return std::nullopt;
-}
-
 [[nodiscard]] std::optional<std::string> readText(const std::filesystem::path& file, std::string& text) {
     std::error_code error;
     const auto size = std::filesystem::file_size(file, error);
@@ -161,6 +141,25 @@ struct JsonOfBudget final {
     return text;
 }
 } // namespace
+
+std::optional<std::string> writeFileReplacing(const std::filesystem::path& file, std::string_view text) {
+    auto temporary = file;
+    temporary += ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) return "cannot write " + nameOf(temporary);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        if (!out) return "cannot write " + nameOf(temporary);
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, file, error);
+    if (error) {
+        std::filesystem::remove(temporary, error);
+        return "cannot replace " + nameOf(file);
+    }
+    return std::nullopt;
+}
 
 std::filesystem::path savedEngineFile(const std::filesystem::path& folder, std::string_view name) {
     std::string stem;
@@ -324,7 +323,7 @@ std::optional<std::string> saveEngine(const std::filesystem::path& engineFile, c
     if (text.size() > maximumFileBytes && format == EngineFileFormat::json) text = Json::parse(text).dump();
     if (text.size() > maximumFileBytes)
         return nameOf(engineFile) + " would exceed the 2 MiB limit of a saved engine";
-    if (auto failed = writeReplacing(engineFile, text)) return failed;
+    if (auto failed = writeFileReplacing(engineFile, text)) return failed;
     // An older save's tables beside it would outlive the ones now inside.
     std::filesystem::remove(savedCalibrationFile(engineFile), error);
     return std::nullopt;

@@ -378,9 +378,11 @@ These tables are for the simulation only: never flash them into a real car.
   dropped `.ecu.json` loads ECU tables only. Files over 2 MiB are refused.
   An imported engine named like one in the menu runs as *… (imported)*.
 - **Unsaved edits**: the plate shows an amber lamp. Switching engines keeps
-  each engine's edits for the session; **Reload engine** (`Enter`) drops
-  them and reads the file again; importing over them, or quitting (`Escape`
-  or the window's close), asks first.
+  each engine's edits for the session. **Reload engine** (`Enter`, which reads
+  the file again), importing over them, or quitting (`Escape` or the window's
+  close) asks before it drops them. They are also copied every 30 seconds to
+  `%APPDATA%\EngineLab\recovery`: after a crash, the next start offers to
+  restore them.
 - **Versions.** Every file carries its schema (`schema_version`, 10 in this
   release) and the version that wrote it (`enginelab_version`). This version
   reads schemas 1 to 10. A file from a newer EngineLab with a newer schema is

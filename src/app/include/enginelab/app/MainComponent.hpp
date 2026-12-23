@@ -21,9 +21,11 @@
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/StatusBar.hpp>
 #include <enginelab/app/TopBar.hpp>
+#include <enginelab/app/StartupOptions.hpp>
 #include <enginelab/app/UiBench.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
+#include <enginelab/catalog/SessionRecovery.hpp>
 #include <enginelab/diagnostics/EngineDiagnostics.hpp>
 #include <enginelab/foundation/EngineTypes.hpp>
 #include <enginelab/render/RenderSnapshot.hpp>
@@ -245,9 +247,19 @@ private:
     void exportEngine();
     void exportDynoCsv();
     void showError(const juce::String& title, const juce::String& message);
-    /** `--startup-report`: what the start found, for EngineLab.StartFolders. */
-    void writeStartupReport(const juce::File& file) const;
+    /** `--startup-report` (StartupOptions.hpp): the scripted start. */
+    void runStartupReport();
+    /** The engine as it is on disk again, after asking when it has edits. */
     void reloadEngine();
+    void reloadEngineNow();
+    /** Unsaved edits are copied to a file every `recoveryPeriodSeconds_`
+        while the program runs, and offered back after a session that did
+        not quit (SessionRecovery.hpp). Each running EngineLab has its own
+        file in the folder. */
+    void startSessionRecovery(const juce::File& folder);
+    void copySessionEdits(std::vector<std::filesystem::path> replaced = {});
+    void offerSessionRecovery();
+    void answerSessionRecovery(bool restore);
     void collectFinishedRuns();
     void selectRun(int runIndex);
     void ensureDynoPresentation(const DynoRun&, std::size_t paletteIndex);
@@ -279,6 +291,18 @@ private:
     std::vector<Preset> presets_;
     /** By preset name. */
     std::map<std::string, SessionEdit> sessionEdits_;
+    std::optional<ui::StartupOptions> startup_;
+    /** Held while this program runs: its file is not an ended session's. */
+    std::unique_ptr<juce::InterProcessLock> recoveryLock_;
+    std::unique_ptr<SessionRecoveryWriter> recovery_;
+    double recoveryPeriodSeconds_ { 30.0 };
+    double nextRecoveryCopyMs_ { 0.0 };
+    /** What ended sessions left, until the user answers; no copy is written
+        meanwhile, so an unanswered offer is made again. */
+    std::vector<RecoveredEdit> recoveredEdits_;
+    std::vector<std::filesystem::path> recoveredFiles_;
+    juce::StringArray recoveryErrors_;
+    bool recoveryPending_ { false };
     /** One A/B version of the running engine: its configuration and its
         ECU tables. */
     struct AbVersion final {

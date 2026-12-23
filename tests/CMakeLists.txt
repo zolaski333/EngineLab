@@ -1037,6 +1037,12 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DAPP=$<TARGET_FILE:EngineLabApp>
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/start-folders -P ${CMAKE_CURRENT_SOURCE_DIR}/StartFolders.cmake)
     set_tests_properties(EngineLab.StartFolders PROPERTIES TIMEOUT 240)
+    # Killed with edits not saved, then started again (audit FIC-01, INT-02).
+    add_test(NAME EngineLab.SessionRecovery
+        COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:EngineLabApp>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/session-recovery
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/SessionRecovery.cmake)
+    set_tests_properties(EngineLab.SessionRecovery PROPERTIES TIMEOUT 240)
 endif()
 
 add_executable(EngineLabValveProfileTransitionTests

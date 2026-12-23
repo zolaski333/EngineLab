@@ -14,6 +14,10 @@ file formats, always with an in-memory migration).
   Polish it did not start at all on a French or English Windows. Engines,
   parts, impulse responses, voicings and the accuracy sheet are now found
   whatever the folder is called.
+- **Unsaved edits are no longer lost to a crash or a key press.** *Reload
+  engine* (Enter) asks before it drops edits that are not saved. While an
+  engine has some, EngineLab keeps a copy of them every 30 seconds and offers
+  to restore them at the next start if it did not quit normally.
 
 ## [0.16.0] — 2026-12-21
 
