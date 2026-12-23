@@ -97,6 +97,46 @@ void run(Case& item) {
     item.cutShare = mean / item.cycles;
     item.spread = mean > 0.0 ? (most - least) / mean : 0.0;
 }
+/** A car in a high gear: the engine carries its inertia and a steady load that
+ *  half of its torque overcomes. It must settle in the band, not climb to the
+ *  hard cut, fall back and begin again (owner 2026-12-23). */
+struct Hold final {
+    double lowestRpm { 1.0e9 };
+    double highestRpm {};
+};
+Hold holdPullingACar(const enginelab::EngineConfig& config, double loadNm, double inertiaKgM2) {
+    enginelab::SimpleEcuModel ecu;
+    enginelab::SimplifiedGasolinePhysics physics;
+    enginelab::FourStrokeEventGenerator events;
+    auto exhaust = enginelab::ExhaustGraph::makeForEngine(config);
+    auto simulator = std::make_unique<enginelab::EngineSimulator>(config, ecu, physics, events, exhaust);
+    constexpr auto step = 1.0 / 240.0;
+    enginelab::EngineControls controls;
+    controls.ignitionEnabled = true;
+    Hold hold;
+    auto loaded = false;
+    auto loadedAt = 0.0;
+    for (int index = 0; index < static_cast<int>(20.0 / step); ++index) {
+        const auto time = index * step;
+        const auto rpm = simulator->state().rpm;
+        controls.starterEngaged = time < 2.0 && rpm < config.idleRpm * 0.85;
+        controls.throttle = time > 3.0 ? 1.0 : 0.0;
+        if (!loaded && time > 3.0 && rpm > config.ignition.revLimitRpm - 500.0) {
+            loaded = true;
+            loadedAt = time;
+        }
+        if (loaded) {
+            controls.dynamometerTorqueNm = loadNm;
+            controls.externalRotatingInertiaKgM2 = inertiaKgM2;
+        }
+        simulator->step(step, controls);
+        if (loaded && time > loadedAt + 7.0) {
+            hold.lowestRpm = std::min(hold.lowestRpm, rpm);
+            hold.highestRpm = std::max(hold.highestRpm, rpm);
+        }
+    }
+    return hold;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -150,6 +190,18 @@ int main(int argc, char** argv) {
             good = false;
         }
     }
+    if (!all)
+        for (const auto& entry : catalog.entries) {
+            if (entry.config.name.find("LS3") == std::string::npos) continue;
+            const auto limit = entry.config.ignition.revLimitRpm;
+            const auto hold = holdPullingACar(entry.config, 120.0, 3.0);
+            std::cout << entry.config.name << " pulling a car, limit " << limit << ": " << hold.lowestRpm << " to "
+                      << hold.highestRpm << " rpm\n";
+            if (hold.lowestRpm < limit - 220.0 || hold.highestRpm >= limit || hold.highestRpm - hold.lowestRpm > 60.0) {
+                std::cerr << "FAIL: " << entry.config.name << " does not hold still on its limiter under load\n";
+                good = false;
+            }
+        }
     if (good) std::cout << "Limiter cut: PASS\n";
     return good || all ? 0 : 1;
 }

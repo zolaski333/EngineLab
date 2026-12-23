@@ -109,8 +109,14 @@ void DrivelineModel::advanceVariator(const EngineState& engineState, double clut
         input.centrifugalLockRpm = VariatorControl::centrifugalLockRpm(
             transmission.centrifugalClutchEngageRpm, config_.idleRpm);
         input.coupled = clutchPressure > 0.999 && std::abs(lastClutchSlipRpm_) < lockBandRpm;
+        input.rollerWeights = true;
+        input.rollerMassGrams = transmission.variatorRollerMassGrams;
+        input.springForceRatio = transmission.variatorSpringForceRatio;
+        input.displacementLitres = engineDisplacementLitres(config_);
     } else {
         input.coupled = launchClutchLocked_;
+        input.cruiseRpm = transmission.variatorCruiseRpm;
+        input.fullThrottleRpm = transmission.variatorFullThrottleRpm;
     }
     variatorRatio_ = VariatorControl::nextRatio(input, dtSeconds);
 }

@@ -1,5 +1,6 @@
 #include <enginelab/app/EngineDesignerWindow.hpp>
 #include <enginelab/app/Theme.hpp>
+#include <enginelab/simulation/EngineSimulator.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/foundation/CrankBalance.hpp>
 #include <enginelab/runtime/KnockLimitCalibration.hpp>
@@ -590,6 +591,17 @@ private:
         if (!partsError_.empty()) error = utf8("The parts library did not load: ") + utf8(partsError_.c_str());
         else if (const auto described = spec(error)) designed_ = designEngine(*described, parts_);
         if (error.isEmpty() && !designed_.config) error = utf8(designed_.error.c_str());
+        if (const auto& turbo = designed_.config; turbo && turbo->forcedInduction.enabled
+            && turbo->forcedInduction.type == ForcedInductionType::turbocharger
+            && turbo->forcedInduction.turbochargerCount > 1U && !turbo->forcedInduction.sequential) {
+            const auto places = EngineSimulator::turbinePlaceCount(*turbo);
+            if (turbo->forcedInduction.turbochargerCount > places) {
+                error = utf8("This exhaust drives ") + juce::String(static_cast<int>(places))
+                    + utf8(places == 1U ? " turbocharger" : " turbochargers")
+                    + utf8(", one a collector: choose fewer, the automatic exhaust, or a sequential pair.");
+                designed_ = {};
+            }
+        }
         build_.setEnabled(designed_.config.has_value() && !probing_);
         if (designed_.config) learnKeys();
         if (designed_.config) {

@@ -765,9 +765,10 @@ room between its ends (1.3 x its straight reach, three diameters more at least)
 is drawn folded. A V or flat engine's banks are mirror images (an H's two
 ends, a pair of routes bent alike, an X fed side by side at the centre). A
 straight even tail running past 1.5 engine-and-gearbox lengths behind the
-gearbox is drawn short enough to end there (`breakTails`). Every piece
-drawn shorter than authored carries two collars half way along
-(`DuctPiece::foldedMm`); its outlet sounds from the drawn tip. A radial
+gearbox is drawn short enough to end there (`breakTails`). A piece drawn
+shorter than authored says so in its inspector only (`DuctPiece::foldedMm`:
+the two collars that marked it read as rings on every primary); its outlet
+sounds from the drawn tip. A radial
 keeps its pipes round it; only its tail is broken. `checkPlausibility`
 gauges the result: beside, below, above, ahead, behind (a straight even
 pipe past the plane by more than three diameters), coiled, astray outlets,

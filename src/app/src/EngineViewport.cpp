@@ -9,6 +9,8 @@
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/ValveSizing.hpp>
 #include <enginelab/render/ListenerFrame.hpp>
+#include <enginelab/runtime/VariatorControl.hpp>
+#include <enginelab/simulation/EngineSimulator.hpp>
 #include <enginelab/simulation/SimulationAccuracy.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
 
@@ -1248,13 +1250,13 @@ void EngineViewport::applyEdit(const std::vector<double>& values) {
 
 void EngineViewport::applyCamshaftEdit(const std::vector<double>& values) {
     if (!scene_ || !cylinderEditor_ || !partEditor_ || selectedPart_ < 0) return;
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     sendCylinderEdit(edited, partEditor_(edited, values));
 }
 
 void EngineViewport::applyPartEdit(const std::vector<double>& values) {
     if (!scene_ || !configEditor_ || !partEditor_ || selectedPart_ < 0) return;
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     partEditSelects_.reset();
     if (const auto error = partEditor_(edited, values); !error.empty()) {
         inspector_.setEditStatus(juce::String::fromUTF8(error.c_str()));
@@ -1276,7 +1278,7 @@ void EngineViewport::applyPartEdit(const std::vector<double>& values) {
 void EngineViewport::applyPartChoice(int index, bool second) {
     const auto& choose = second ? partSecondChoice_ : partChoice_;
     if (!scene_ || !configEditor_ || !choose || selectedPart_ < 0) return;
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     // A choice that cannot be made says why by throwing.
     try {
         choose(edited, index);
@@ -1298,7 +1300,7 @@ void EngineViewport::applyPartChoice(int index, bool second) {
 
 void EngineViewport::applyCylinderEdit(const std::vector<double>& values) {
     if (!scene_ || !cylinderEditor_ || selectedPart_ < 0 || values.empty()) return;
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     // The ratio alone when the cylinders are not one size (cylinderEdit).
     const auto ratio = values.back();
     // Only what was edited: a chamber-geometry engine's ratio follows its
@@ -1314,7 +1316,7 @@ void EngineViewport::applyCylinderEdit(const std::vector<double>& values) {
 
 void EngineViewport::applyRodEdit(double rodMm) {
     if (!scene_ || !cylinderEditor_ || selectedPart_ < 0) return;
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     const auto error = resizeConnectingRods(edited, rodMm);
     sendCylinderEdit(edited, error);
 }
@@ -1341,7 +1343,7 @@ void EngineViewport::applyExhaustEdit(double lengthMm, double diameterMm) {
     if (identity.role != render::PartRole::duct) return;
     // A copy: applying the edit replaces the scene.
     const auto duct = scene_->ducts()[static_cast<std::size_t>(identity.duct)];
-    auto edited = scene_->config();
+    auto edited = editableConfig();
     if (const auto error = resizeExhaustComponent(edited, duct.pathId, duct.elementId, lengthMm, diameterMm);
         !error.empty()) {
         inspector_.setEditStatus(juce::String::fromUTF8(error.c_str()));
@@ -1367,18 +1369,54 @@ void EngineViewport::setEngine(const EngineConfig& config) {
     // Nothing of the engine before is drawn, inspected or edited while this
     // one's scene is built: an edit there would apply that engine's config.
     reselect_.reset();
+    keepCamera_ = false;
+    latestConfig_ = config;
+    buildingSinceWall_ = wallSeconds();
     showScene(nullptr, config);
     scenes_.request(config);
     if (!infoText_.startsWith(buildingPrefix())) infoText_ = buildingPrefix() + infoText_;
     repaint(infoArea());
 }
 
-void EngineViewport::updateEngine(const EngineConfig& config) { scenes_.request(config); }
+void EngineViewport::setEditedEngine(const EngineConfig& config) {
+    // Another valve diameter restarts the engine, and threw the camera and
+    // the drawn engine away with it (owner 2026-12-23).
+    const auto sameEngine = scene_ && scene_->config().cycle == config.cycle
+        && scene_->config().layout == config.layout
+        && scene_->config().banks.size() == config.banks.size()
+        && scene_->config().cylinders.size() == config.cylinders.size();
+    if (!sameEngine) {
+        setEngine(config);
+        return;
+    }
+    updateEngine(config);
+    // The new runtime's exhaust network may be cut otherwise.
+    gasField_ = {};
+    gasFieldBinding_.clear();
+    const std::lock_guard lock(sharedMutex_);
+    shared_.gasField.reset();
+}
+
+void EngineViewport::updateEngine(const EngineConfig& config) {
+    // While another engine's first scene is awaited there is no camera to keep.
+    keepCamera_ = scene_ != nullptr;
+    latestConfig_ = config;
+    scenes_.request(config);
+}
+
+EngineConfig EngineViewport::editableConfig() const {
+    return scenes_.pending() && latestConfig_ ? *latestConfig_ : scene_->config();
+}
+
+juce::Rectangle<int> EngineViewport::buildingArea() const {
+    return getLocalBounds().withSizeKeepingCentre(std::min(getWidth(), 440), 84);
+}
 
 void EngineViewport::takeBuiltScene() {
     auto built = scenes_.take();
     if (!built) return;
     showScene(std::move(built->scene), built->config);
+    repaint(buildingArea());
     if (infoText_.startsWith(buildingPrefix())) {
         infoText_ = infoText_.fromFirstOccurrenceOf(buildingPrefix(), false, false);
         repaint(infoArea());
@@ -1412,7 +1450,7 @@ void EngineViewport::showScene(std::shared_ptr<const render::EngineModel3D> scen
         shared_.modelRevision = ++modelRevision_;
         shared_.gasField.reset();
         shared_.selectedPart = -1;
-        if (scene_ && !reselect) {
+        if (scene_ && !reselect && !keepCamera_) {
             shared_.goal = presetOrbit(view_);
             shared_.smoothingSeconds = 0.0F;
         }
@@ -1731,6 +1769,16 @@ bool EngineViewport::showFuel() {
     return true;
 }
 
+bool EngineViewport::showPart(render::PartRole role) {
+    if (!scene_) return false;
+    for (std::size_t part = 0; part < scene_->parts().size(); ++part) {
+        if (scene_->identify(static_cast<std::uint16_t>(part)).role != role) continue;
+        setSelectedPart(static_cast<int>(part));
+        return true;
+    }
+    return false;
+}
+
 void EngineViewport::setSelectedPart(int part) {
     // Another part reads from its top; the same one keeps its place.
     if (part != selectedPart_) inspectorScroll_.setViewPosition(0, 0);
@@ -1798,13 +1846,13 @@ void EngineViewport::updateInspector() {
         // Cylinders of different sizes are resized one design at a time; the
         // ratio is still one engine-wide value.
         if (size) {
-            result.length("Bore", size->boreMm, 1.0, 0.1, 20.0, 200.0);
-            result.length("Stroke", size->strokeMm, 1.0, 0.1, 20.0, 200.0);
+            result.length("Bore", size->boreMm, 1.0, 0.1, minimumBoreStrokeMm, maximumBoreStrokeMm);
+            result.length("Stroke", size->strokeMm, 1.0, 0.1, minimumBoreStrokeMm, maximumBoreStrokeMm);
         } else {
             result.key |= 1U;
         }
-        result.value("Compression ratio", config.cylinders.front().compressionRatio, utf8(" : 1"), 1, 0.5, 0.1, 5.0,
-                     20.0);
+        result.value("Compression ratio", config.cylinders.front().compressionRatio, utf8(" : 1"), 1, 0.5, 0.1,
+                     minimumCompressionRatio, maximumCompressionRatio);
         result.note = size ? "Every cylinder changes, each crank throw at its gas-exchange TDC. A new bore or stroke "
                              "keeps the compression ratio; a higher ratio gives more torque, and knocks sooner."
                            : "Every cylinder takes the ratio: a higher one gives more torque, and knocks sooner. The "
@@ -2055,8 +2103,8 @@ void EngineViewport::updateInspector() {
             edit->key = std::uint64_t { 8 } << 60U;
             edit->heading = "AIR";
             edit->value("Altitude", std::round(altitudeForPressureKpa(config.ambientPressureKpa)), " m", 0, 250.0,
-                        50.0, 0.0, 5'000.0);
-            edit->value("Temperature", config.ambientTemperatureC, utf8(" \xc2\xb0""C"), 0, 5.0, 1.0, -30.0, 50.0)
+                        50.0, 0.0, 5'500.0);
+            edit->value("Temperature", config.ambientTemperatureC, utf8(" \xc2\xb0""C"), 0, 5.0, 1.0, -50.0, 60.0)
                 .quantity = units::Quantity::temperature;
             edit->value("Cooling airflow", config.coolingEfficiency, utf8(" \xc3\x97"), 2, 0.1, 0.01, 0.1, 5.0);
             edit->note = "The air the engine breathes and its exhaust leaves into: the standard atmosphere's "
@@ -2098,7 +2146,7 @@ void EngineViewport::updateInspector() {
                 edit = portTimingEdit();
                 edit->restarts = false;
                 edit->value("Compression ratio", config.cylinders.front().compressionRatio, utf8(" : 1"), 1, 0.5, 0.1,
-                            5.0, 20.0);
+                            minimumCompressionRatio, maximumCompressionRatio);
                 edit->note = "Degrees after TDC where the piston uncovers each port; every cylinder changes. A port "
                              "change restarts the engine; the compression ratio alone is taken live.";
                 const auto ratioNow = config.cylinders.front().compressionRatio;
@@ -2123,11 +2171,11 @@ void EngineViewport::updateInspector() {
             PartInspector::Edit timing;
             timing.key = std::uint64_t { 7 } << 60U;
             timing.heading = "CAMS AND CHAMBER";
-            timing.value("Intake centreline", cams.intakeCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 60.0, 160.0);
-            timing.value("Exhaust centreline", cams.exhaustCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 60.0,
-                         160.0);
+            timing.value("Intake centreline", cams.intakeCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 20.0, 250.0);
+            timing.value("Exhaust centreline", cams.exhaustCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 20.0,
+                         250.0);
             timing.value("Compression ratio", config.cylinders.front().compressionRatio, utf8(" : 1"), 1, 0.5, 0.1,
-                         5.0, 20.0);
+                         minimumCompressionRatio, maximumCompressionRatio);
             // Each bank's own camshafts, set apart from the others (two banks
             // or more): a typed centreline is that bank's alone.
             std::vector<double> bankCentrelinesNow;
@@ -2135,9 +2183,9 @@ void EngineViewport::updateInspector() {
                 for (const auto& bank : config.banks) {
                     const auto name = "Bank " + juce::String(static_cast<int>(bank.id));
                     timing.value(name + " intake", bank.camshafts.intakeCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0,
-                                 60.0, 160.0);
+                                 20.0, 250.0);
                     timing.value(name + " exhaust", bank.camshafts.exhaustCenterlineDegrees, utf8("\xc2\xb0"), 0, 2.0,
-                                 1.0, 60.0, 160.0);
+                                 1.0, 20.0, 250.0);
                     bankCentrelinesNow.push_back(bank.camshafts.intakeCenterlineDegrees);
                     bankCentrelinesNow.push_back(bank.camshafts.exhaustCenterlineDegrees);
                 }
@@ -2198,10 +2246,13 @@ void EngineViewport::updateInspector() {
             edit->heading = "CRANK";
             const auto flywheel = config.rotatingInertiaKgM2 > 0.0;
             if (flywheel) {
-                edit->value("Inertia", config.rotatingInertiaKgM2, utf8(" kg\xc2\xb7m\xc2\xb2"), 3, 0.01, 0.001, 0.01,
-                            5.0);
+                edit->value("Inertia", config.rotatingInertiaKgM2, utf8(" kg\xc2\xb7m\xc2\xb2"), 3,
+                            config.rotatingInertiaKgM2 >= 10.0 ? 1.0 : config.rotatingInertiaKgM2 >= 1.0 ? 0.1 : 0.01,
+                            0.001, minimumRotatingInertiaKgM2, 20'000.0);
                 edit->value("Bearing friction", config.frictionCoefficient, "", 3, 0.01, 0.002, 0.0, 1.0);
             }
+            const auto starterNow = starterFreeSpeedRpm(config);
+            edit->value("Starter speed", starterNow, " rpm", 0, 50.0, 10.0, 10.0, 20'000.0);
             edit->value("Redline", config.redlineRpm, " rpm", 0, 250.0, 50.0, config.idleRpm + 100.0, 20'000.0);
             // A V's two banks open about their centre line; each cylinder's
             // top dead centre then moves with its bank (the pins stay).
@@ -2239,10 +2290,12 @@ void EngineViewport::updateInspector() {
                                  + utf8("\xc2\xb0 cycle; the crank pins follow and the firing order is redrawn "
                                         "from them. ")
                            : "")
-                + "Anything but the inertia restarts the engine.";
-            partEditor_ = [flywheel, twoBankV, bankAngleNow, retimes, tdcNow](EngineConfig& edited,
+                + "Starter speed: the crank speed the starter motor would reach with nothing to turn (760 unless set); "
+                  "it cranks the engine at up to 0.82 of it, and lets go once the engine runs. "
+                  "Anything but the inertia and the starter restarts the engine.";
+            partEditor_ = [starterNow, flywheel, twoBankV, bankAngleNow, retimes, tdcNow](EngineConfig& edited,
                                                                                const std::vector<double>& values) {
-                const auto expected = (flywheel ? 2U : 0U) + 1U + (twoBankV ? 1U : 0U) + tdcNow.size();
+                const auto expected = (flywheel ? 2U : 0U) + 2U + (twoBankV ? 1U : 0U) + tdcNow.size();
                 if (values.size() != expected) return std::string("The crank changed meanwhile.");
                 std::size_t at = 0;
                 if (flywheel) {
@@ -2252,6 +2305,8 @@ void EngineViewport::updateInspector() {
                     edited.rotatingInertiaKgM2 = inertia;
                     edited.frictionCoefficient = values[at++];
                 }
+                const auto starter = values[at++];
+                if (std::abs(starter - starterNow) >= 0.5) edited.starterFreeSpeedRpm = starter;
                 edited.redlineRpm = values[at++];
                 if (twoBankV) {
                     const auto angle = values[at++];
@@ -2298,7 +2353,7 @@ void EngineViewport::updateInspector() {
         if (const auto rodMm = connectingRodLength(config); cylinderEditor_ && rodMm && cylinder != nullptr) {
             PartInspector::Edit rodEdit;
             rodEdit.key = std::uint64_t { 3 } << 60U;
-            rodEdit.length("Length", *rodMm, 5.0, 0.5, std::ceil(12.0 * cylinder->strokeMm) / 10.0, 500.0);
+            rodEdit.length("Length", *rodMm, 5.0, 0.5, std::ceil(12.0 * cylinder->strokeMm) / 10.0, maximumConnectingRodMm);
             // The reciprocating masses: what shakes the block and the crank's
             // ripple, and the inertia the rods add.
             const auto rodMassNow = std::round(cylinder->connectingRodMassGrams);
@@ -2559,16 +2614,16 @@ void EngineViewport::updateInspector() {
             camEdit.key = (std::uint64_t { 7 } << 60U) | (intake ? 1U : 2U);
             camEdit.heading = intake ? "INTAKE CAM" : "EXHAUST CAM";
             camEdit.value("Duration", intake ? cams.intakeDurationDegrees : cams.exhaustDurationDegrees,
-                          utf8("\xc2\xb0"), 0, 5.0, 1.0, 120.0, 360.0);
-            camEdit.length("Lift", intake ? cams.intakeLiftMm : cams.exhaustLiftMm, 0.5, 0.1, 1.0, 20.0).decimals = 1;
+                          utf8("\xc2\xb0"), 0, 5.0, 1.0, 60.0, 600.0);
+            camEdit.length("Lift", intake ? cams.intakeLiftMm : cams.exhaustLiftMm, 0.5, 0.1, 0.1, 150.0).decimals = 1;
             // VTEC: the high cam's own figures, and the switch that fits or
             // removes it; the ECU tuner decides when it engages.
             const auto vtec = cams.variableProfileEnabled;
             if (vtec) {
                 camEdit.value("VTEC duration", intake ? cams.highIntakeDurationDegrees : cams.highExhaustDurationDegrees,
-                              utf8("°"), 0, 5.0, 1.0, 120.0, 360.0);
-                camEdit.length("VTEC lift", intake ? cams.highIntakeLiftMm : cams.highExhaustLiftMm, 0.5, 0.1, 1.0,
-                               20.0).decimals = 1;
+                              utf8("°"), 0, 5.0, 1.0, 60.0, 600.0);
+                camEdit.length("VTEC lift", intake ? cams.highIntakeLiftMm : cams.highExhaustLiftMm, 0.5, 0.1, 0.1,
+                               150.0).decimals = 1;
             }
             // The valves themselves, every cylinder's on this side. A
             // diameter left as shown stays derived from the bore (and
@@ -2810,11 +2865,11 @@ void EngineViewport::updateInspector() {
             edit = PartInspector::Edit {};
             edit->key = std::uint64_t { 3 } << 60U;
             edit->heading = "TUNE";
-            edit->value("Wastegate opens at", forced.wastegatePressureRatio, utf8(" \xc3\x97"), 2, 0.05, 0.01, 1.0, 4.0);
+            edit->value("Wastegate opens at", forced.wastegatePressureRatio, utf8(" \xc3\x97"), 2, 0.05, 0.01, 1.0, 6.0);
             edit->value(forced.turbochargerCount > 1U ? "Turbine flow area, each" : "Turbine flow area",
-                        forced.turbineFlowAreaMm2, utf8(" mm\xc2\xb2"), 0, 50.0, 5.0, 20.0, 20'000.0);
+                        forced.turbineFlowAreaMm2, utf8(" mm\xc2\xb2"), 0, 50.0, 5.0, 1.0, 500'000.0);
             edit->value("Intercooler", 100.0 * forced.intercoolerEffectiveness, " %", 0, 5.0, 1.0, 0.0, 95.0);
-            edit->value("Blow-off valve", forced.blowOffValveFlowAreaMm2, utf8(" mm²"), 0, 50.0, 5.0, 0.0, 5'000.0);
+            edit->value("Blow-off valve", forced.blowOffValveFlowAreaMm2, utf8(" mm²"), 0, 50.0, 5.0, 0.0, 500'000.0);
             edit->value("Surge (flutter): 1 on", forced.compressorSurge ? 1.0 : 0.0, "", 0, 1.0, 1.0, 0.0, 1.0);
             edit->value("Turbochargers", static_cast<double>(forced.turbochargerCount), "", 0, 1.0, 1.0, 1.0,
                         static_cast<double>(maximumTurbochargers));
@@ -2864,7 +2919,8 @@ void EngineViewport::updateInspector() {
                               "compressor's heat. A blow-off valve of 0 mm² is none; with surge on, a "
                               "throttle shut on boost without one blows the charge back through the wheel in bursts "
                               "(off by default). The running engine takes these. Another turbocharger count "
-                              "shares the same total turbo out between identical units, and a path given another "
+                              "shares the same total turbo out between identical units (each needs a turbine place "
+                              "of its own in the exhaust: a collector), and a path given another "
                               "turbo: both restart the engine. Past its top speed line (1.3 x the design speed) "
                               "the wheel loses its efficiency fast; the ECU's overboost cut (ECU tuner) cuts the "
                               "fuel first unless it is off. Rotor "
@@ -2921,6 +2977,19 @@ void EngineViewport::updateInspector() {
                     turbo.sequentialSwitchRpm = std::max(0.0, values[first + 1U]);
                     turbo.sequentialPreSpoolRpm = std::max(0.0, values[first + 2U]);
                 }
+                // More turbos than collectors left the others without a
+                // turbine: fitted on paper only (owner 2026-12-23).
+                // A sequential pair shares one manifold.
+                const auto unshared = turbo.sequential && !(showsSequential && values.size() > 9U
+                    && values[choosesUnit ? 11U : 9U] < 0.5);
+                // Counted here only: the inspector is rebuilt at every refresh.
+                const auto places = !(count == 2U && unshared)
+                        && (count > turbo.turbochargerCount || (count == 2U && turbo.sequential))
+                    ? EngineSimulator::turbinePlaceCount(edited) : std::size_t { count };
+                if (count > places)
+                    return "This exhaust has room for " + std::to_string(places)
+                        + (places == 1U ? " turbocharger" : " turbochargers")
+                        + ": one a collector. Split its cylinders between more paths first (exhaust designer, + PATH).";
                 if (count != turbo.turbochargerCount) edited = withTurbochargerCount(std::move(edited), count);
                 return std::string();
             };
@@ -2944,8 +3013,8 @@ void EngineViewport::updateInspector() {
             edit = PartInspector::Edit {};
             edit->key = std::uint64_t { 4 } << 60U;
             edit->heading = "TUNE";
-            edit->value("Pressure ratio", forced.pressureRatio, utf8(" \xc3\x97"), 2, 0.05, 0.01, 1.0, 4.0);
-            edit->value("Drive ratio", forced.superchargerDriveRatio, utf8(" : 1"), 2, 0.1, 0.01, 0.2, 20.0);
+            edit->value("Pressure ratio", forced.pressureRatio, utf8(" \xc3\x97"), 2, 0.05, 0.01, 1.0, 6.0);
+            edit->value("Drive ratio", forced.superchargerDriveRatio, utf8(" : 1"), 2, 0.1, 0.01, 0.1, 30.0);
             edit->note = "The running engine takes both.";
             partEditor_ = [](EngineConfig& edited, const std::vector<double>& values) {
                 const auto ratio = values[0];
@@ -2994,39 +3063,144 @@ void EngineViewport::updateInspector() {
             edit = PartInspector::Edit {};
             edit->key = std::uint64_t { 9 } << 60U;
             edit->heading = "GEARBOX";
-            edit->value(style == ShiftStyle::dualClutch ? "Hand-over" : "Clutch shift",
-                        std::round(transmission.shiftDurationSeconds * 1'000.0), " ms", 0, 20.0, 5.0, 10.0, 3'000.0);
-            edit->value("Ignition cut", std::round(transmission.quickshifterCutSeconds * 1'000.0), " ms", 0, 10.0,
-                        1.0, 10.0, 500.0);
-            edit->value("Final drive", transmission.finalDriveRatio, utf8(" : 1"), 3, 0.1, 0.01, 0.5, 20.0);
-            edit->value("Clutch capacity", std::round(transmission.maxClutchTorqueNm), utf8(" N\xc2\xb7m"), 0, 10.0, 1.0,
-                        10.0, 10'000.0);
-            // How many forward gears, typed in, with no cap (owner,
-            // 2026-11-14). A new count restarts the engine: first and top
-            // keep their ratios and the gears between are spread with an
-            // equal step, as a gearbox's are. A CVT's two "gears" are its
-            // variator's ends: no count.
-            if (style != ShiftStyle::cvt)
+            // Only what this gearbox has: each field writes its own setting,
+            // in the order shown.
+            using Box = TransmissionConfig;
+            std::vector<std::function<void(Box&, double)>> writers;
+            const auto field = [&edit, &writers](juce::String label, double value, juce::String unit, int decimals,
+                                                 double step, double fineStep, double minimum, double maximum,
+                                                 std::function<void(Box&, double)> write) {
+                edit->value(std::move(label), value, std::move(unit), decimals, step, fineStep, minimum, maximum);
+                writers.push_back(std::move(write));
+            };
+            const auto sequential = style == ShiftStyle::sequential;
+            const auto cuts = sequential && transmission.quickshifter;
+            // A quickshifter with its blipper never opens the clutch.
+            if (!variable && !(cuts && transmission.autoBlipper))
+                field(style == ShiftStyle::dualClutch ? "Hand-over" : "Clutch shift",
+                      std::round(transmission.shiftDurationSeconds * 1'000.0), " ms", 0, 20.0, 5.0, 10.0, 3'000.0,
+                      [](Box& box, double value) { box.shiftDurationSeconds = value / 1'000.0; });
+            if (cuts)
+                field("Ignition cut", std::round(transmission.quickshifterCutSeconds * 1'000.0), " ms", 0, 10.0, 1.0,
+                      10.0, 500.0, [](Box& box, double value) { box.quickshifterCutSeconds = value / 1'000.0; });
+            if (style == ShiftStyle::dualClutch) {
+                field("Upshift retard", transmission.dualClutchUpshiftRetardDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 0.0,
+                      40.0, [](Box& box, double value) { box.dualClutchUpshiftRetardDegrees = value; });
+                field("Upshift torque cut", std::round(100.0 * transmission.dualClutchUpshiftCylinderCutFraction), " %",
+                      0, 5.0, 1.0, 0.0, 100.0,
+                      [](Box& box, double value) { box.dualClutchUpshiftCylinderCutFraction = value / 100.0; });
+            }
+            if (style == ShiftStyle::manual || style == ShiftStyle::automatedManual)
+                field("Torque lift", std::round(100.0 * transmission.shiftTorqueCutFraction), " %", 0, 5.0, 1.0, 0.0,
+                      100.0, [](Box& box, double value) { box.shiftTorqueCutFraction = value / 100.0; });
+            field("Final drive", transmission.finalDriveRatio, utf8(" : 1"), 3, 0.1, 0.01, smallestFinalDriveRatio,
+                  largestFinalDriveRatio, [](Box& box, double value) { box.finalDriveRatio = value; });
+            field("Clutch capacity", transmission.maxClutchTorqueNm, utf8(" N\xc2\xb7m"),
+                  transmission.maxClutchTorqueNm < 20.0 ? 1 : 0, 10.0, 1.0, 0.1, 10'000'000.0,
+                  [](Box& box, double value) { box.maxClutchTorqueNm = value; });
+            if (variable) {
+                // The variator's ends are the first and the last "gear".
+                field("Lowest ratio", transmission.gearRatios.front(), utf8(" : 1"), 3, 0.05, 0.005, 0.05, 25.0,
+                      [](Box& box, double value) { box.gearRatios.front() = value; });
+                field("Tallest ratio", transmission.gearRatios.back(), utf8(" : 1"), 3, 0.05, 0.005, 0.05, 25.0,
+                      [](Box& box, double value) { box.gearRatios.back() = value; });
+            }
+            // Shown as they work out where the engine leaves them to its idle
+            // and its limiter; written only when moved.
+            const auto moved = [](double shown, auto write) -> std::function<void(Box&, double)> {
+                return [shown, write](Box& box, double value) {
+                    if (std::abs(value - shown) > 1.0e-6 * std::max(1.0, std::abs(shown))) write(box, value);
+                };
+            };
+            if (variable) {
+                VariatorInput input;
+                input.idleRpm = config.idleRpm;
+                input.revLimitRpm = config.ignition.revLimitRpm;
+                const auto litres = engineDisplacementLitres(config);
+                if (transmission.centrifugalClutch) {
+                    const auto fitted = std::round(10.0 * VariatorControl::rollerMassGramsFor(
+                        0.85 * config.ignition.revLimitRpm, litres)) / 10.0;
+                    const auto mass = transmission.variatorRollerMassGrams > 0.0 ? transmission.variatorRollerMassGrams
+                                                                                : fitted;
+                    field("Rollers, each of six", mass, " g", 1, 0.5, 0.1, 0.01, 100'000.0,
+                          moved(mass, [](Box& box, double value) { box.variatorRollerMassGrams = value; }));
+                    field("Rear spring", std::round(100.0 * transmission.variatorSpringForceRatio), " %", 0, 10.0, 1.0,
+                          5.0, 2'000.0, [](Box& box, double value) { box.variatorSpringForceRatio = value / 100.0; });
+                    const auto bites = std::round(VariatorControl::centrifugalEngageRpm(
+                        transmission.centrifugalClutchEngageRpm, config.idleRpm));
+                    field("Clutch bites at", bites, " rpm", 0, 100.0, 10.0, std::ceil(1.05 * config.idleRpm), 20'000.0,
+                          moved(bites, [](Box& box, double value) { box.centrifugalClutchEngageRpm = value; }));
+                    input.rollerWeights = true;
+                    input.rollerMassGrams = transmission.variatorRollerMassGrams;
+                    input.springForceRatio = transmission.variatorSpringForceRatio;
+                    input.displacementLitres = litres;
+                    input.centrifugalLockRpm = VariatorControl::centrifugalLockRpm(
+                        transmission.centrifugalClutchEngageRpm, config.idleRpm);
+                } else {
+                    input.cruiseRpm = transmission.variatorCruiseRpm;
+                    input.fullThrottleRpm = transmission.variatorFullThrottleRpm;
+                }
+                const auto cruise = std::round(VariatorControl::targetEngineRpm(input));
+                input.driverThrottle = 1.0;
+                const auto full = std::round(VariatorControl::targetEngineRpm(input));
+                if (transmission.centrifugalClutch) {
+                    add("Holds", juce::String(cruise, 0) + " rpm foot-light, " + juce::String(full, 0) + " flat out");
+                } else {
+                    field("Held foot-light", cruise, " rpm", 0, 100.0, 10.0, config.idleRpm, 50'000.0,
+                          moved(cruise, [](Box& box, double value) { box.variatorCruiseRpm = value; }));
+                    field("Held flat out", full, " rpm", 0, 100.0, 10.0, config.idleRpm, 50'000.0,
+                          moved(full, [](Box& box, double value) { box.variatorFullThrottleRpm = value; }));
+                }
+            } else {
+                // The automatic driver's shift points (0: placed from the
+                // power curve and the redline, as before).
+                field("Auto upshift", std::round(transmission.automaticUpshiftRpm), " rpm", 0, 100.0, 10.0, 0.0,
+                      50'000.0, [](Box& box, double value) { box.automaticUpshiftRpm = value; });
+                field("Auto downshift", std::round(transmission.automaticDownshiftRpm), " rpm", 0, 100.0, 10.0, 0.0,
+                      30'000.0, [](Box& box, double value) { box.automaticDownshiftRpm = value; });
+                // How many forward gears, typed in, with no cap (owner,
+                // 2026-11-14). A new count restarts the engine: first and top
+                // keep their ratios and the gears between are spread with an
+                // equal step, as a gearbox's are.
                 edit->value("Forward gears", static_cast<double>(gears), "", 0, 1.0, 1.0, 1.0, 1.0e6);
-            // validateEngineConfig's bounds: a truck's first gear is 16.7.
-            for (int index = 0; index < gears; ++index)
-                edit->value("Gear " + juce::String(index + 1),
-                            transmission.gearRatios[static_cast<std::size_t>(index)], utf8(" : 1"), 3, 0.05, 0.005,
-                            0.05, 25.0);
-            // The automatic driver's shift points (0: placed from the power
-            // curve and the redline, as before).
-            edit->value("Auto upshift", std::round(transmission.automaticUpshiftRpm), " rpm", 0, 100.0, 10.0, 0.0,
-                        50'000.0);
-            edit->value("Auto downshift", std::round(transmission.automaticDownshiftRpm), " rpm", 0, 100.0, 10.0, 0.0,
-                        30'000.0);
-            edit->note = "Auto upshift and downshift: where the automatic driver changes up flat out and down on a "
-                         "coast; 0 places them from the power curve and the redline. "
-                         "Clutch shift: the time a shift made with the clutch takes (a dual clutch's hand-over, an "
-                         "automated manual's torque gap). "
-                         "Ignition cut: the quickshifter's, on the way up. Ratios: input over output, the final "
-                         "drive multiplies each; the next gear must be taller (a smaller ratio). Clutch capacity: "
-                         "the most torque the engaged clutch carries before it slips (hot, it carries less). The "
-                         "running engine takes them, in the gear it is in.";
+                // validateEngineConfig's bounds: a truck's first gear is 16.7.
+                for (int index = 0; index < gears; ++index)
+                    edit->value("Gear " + juce::String(index + 1),
+                                transmission.gearRatios[static_cast<std::size_t>(index)], utf8(" : 1"), 3, 0.05, 0.005,
+                                0.05, 25.0);
+            }
+            juce::String about;
+            if (style == ShiftStyle::manual)
+                about << "Clutch shift: the time the clutch is out. Torque lift: how much of the throttle is let go "
+                         "meanwhile. ";
+            else if (style == ShiftStyle::automatedManual)
+                about << "Clutch shift: the torque gap of an upshift. Torque lift: how much of the throttle is cut "
+                         "meanwhile. ";
+            else if (style == ShiftStyle::dualClutch)
+                about << "Hand-over: how long one clutch takes over from the other. Upshift retard and torque cut: "
+                         "how the ECU holds the engine back meanwhile (the crack of an upshift). ";
+            else if (sequential)
+                about << (cuts ? "Ignition cut: the quickshifter's, on the way up. " : "")
+                      << (cuts && transmission.autoBlipper ? "" : "Clutch shift: the time a shift made with the clutch "
+                                                                  "takes. ");
+            if (variable && transmission.centrifugalClutch)
+                about << "Rollers: lighter ones let the engine rev higher before the belt climbs, heavier ones hold "
+                         "it lower. Rear spring: a stiffer one (over 100 %) raises the speed held. Both go as the "
+                         "square root. Clutch bites at: where the shoes touch the drum; they hold fully at 1.35 x "
+                         "that. Rollers too light hold past the limiter and the belt never climbs. ";
+            else if (variable)
+                about << "Held foot-light and flat out: the engine speeds the belt is moved to keep, the pedal "
+                         "between them. ";
+            else
+                about << "Auto upshift and downshift: where the automatic driver changes up flat out and down on a "
+                         "coast; 0 places them from the power curve and the redline. ";
+            edit->note = about
+                + (variable ? "Lowest and tallest ratio: the belt's two ends, input over output; the final drive "
+                              "multiplies them. "
+                            : "Ratios: input over output, the final drive multiplies each; the next gear must be "
+                              "taller (a smaller ratio). ")
+                + "Clutch capacity: the most torque the engaged clutch carries before it slips (hot, it carries "
+                  "less). The running engine takes them, in the gear it is in.";
             const auto index = style == ShiftStyle::manual ? 0 : style == ShiftStyle::dualClutch ? 3
                 : style == ShiftStyle::cvt ? (transmission.centrifugalClutch ? 5 : 4)
                 : style == ShiftStyle::automatedManual ? 6
@@ -3054,24 +3228,22 @@ void EngineViewport::updateInspector() {
                 if (choice >= 1 && choice <= 3) box.autoBlipper = choice != 1;
                 if (choice == 4 || choice == 5) box.centrifugalClutch = choice == 5;
             };
-            partEditor_ = [this, counted = style != ShiftStyle::cvt](EngineConfig& edited,
-                                                                       const std::vector<double>& values) {
-                const auto shiftMs = values[0];
-                const auto cutMs = values[1];
+            partEditor_ = [this, counted = !variable, writers = std::move(writers)](EngineConfig& edited,
+                                                                                    const std::vector<double>& values) {
                 auto& box = edited.transmission;
-                box.shiftDurationSeconds = shiftMs / 1'000.0;
-                box.quickshifterCutSeconds = cutMs / 1'000.0;
-                const std::size_t first = counted ? 5U : 4U;
-                if (values.size() != first + box.gearRatios.size() + 2U)
+                const auto first = writers.size() + (counted ? 1U : 0U);
+                if (values.size() != first + (counted ? box.gearRatios.size() : 0U) || box.gearRatios.empty())
                     return std::string("The gearbox changed meanwhile.");
-                box.finalDriveRatio = values[2];
-                box.maxClutchTorqueNm = values[3];
-                box.automaticUpshiftRpm = values[values.size() - 2U];
-                box.automaticDownshiftRpm = values[values.size() - 1U];
+                for (std::size_t at = 0; at < writers.size(); ++at) writers[at](box, values[at]);
+                if (!counted) {
+                    if (box.gearRatios.back() > box.gearRatios.front())
+                        return std::string("The tallest ratio must be the smaller of the two.");
+                    return std::string();
+                }
                 if (box.automaticUpshiftRpm > 0.0 && box.automaticDownshiftRpm >= box.automaticUpshiftRpm)
                     return std::string("The automatic driver must change down below where it changes up.");
-                if (counted) {
-                    const auto typed = values[4];
+                {
+                    const auto typed = values[first - 1U];
                     if (!std::isfinite(typed) || typed < 1.0 || typed != std::floor(typed))
                         return std::string("A gearbox has a whole number of forward gears, one or more.");
                     const auto count = static_cast<std::size_t>(typed);
@@ -3244,7 +3416,7 @@ void EngineViewport::updateInspector() {
                     || type == ExhaustComponentType::crossover || type == ExhaustComponentType::outlet;
                 edit->length("Length", size->lengthMm, 10.0, 1.0, mayHaveNone ? 0.0 : 10.0, 30'000.0).editable
                     = size->lengthEditable;
-                edit->length("Diameter", size->diameterMm, 1.0, 0.1, 10.0, 400.0);
+                edit->length("Diameter", size->diameterMm, 1.0, 0.1, 4.0, 3'000.0);
                 edit->note = mayHaveNone ? "Length 0: no length, the pipes meet at a point (an outlet is then the "
                                            "open end of the pipe before it). "
                                          : "";
@@ -3267,14 +3439,14 @@ void EngineViewport::updateInspector() {
                 edit->key = (std::uint64_t { 5 } << 60U) | (static_cast<std::uint64_t>(pathId) << 32U)
                     | (static_cast<std::uint64_t>(part) << 16U) | (part == IntakePart::runner ? cylinderIndex : 0U);
                 if (part == IntakePart::runner) {
-                    edit->length("Length", size->first, 10.0, 1.0, 10.0, 2'000.0);
-                    edit->length("Diameter", size->second, 1.0, 0.1, 10.0, 200.0);
+                    edit->length("Length", size->first, 10.0, 1.0, 5.0, 10'000.0);
+                    edit->length("Diameter", size->second, 1.0, 0.1, 2.5, 750.0);
                     if (size->sharedByRunners)
                         edit->note = "The configuration gives the runners of a path one size: all of them change.";
                 } else if (part == IntakePart::plenum) {
-                    edit->value("Volume", size->first, " L", 2, 0.1, 0.01, 0.05, 40.0);
+                    edit->value("Volume", size->first, " L", 2, 0.1, 0.01, smallestPlenumVolumeLitres, 6'000.0);
                 } else {
-                    edit->length("Bore", size->first, 1.0, 0.1, 10.0, 150.0);
+                    edit->length("Bore", size->first, 1.0, 0.1, smallestThrottleDiameterMm, 750.0);
                 }
                 // A carburettor is its throttle bore: its jets are tuned there.
                 const auto tune = part == IntakePart::throttle ? carburettorTune(config, pathId) : std::nullopt;
@@ -3290,9 +3462,9 @@ void EngineViewport::updateInspector() {
                     title = "Carburettor";
                     edit->heading = "JETTING";
                     edit->value("Main jet", std::round(hole(tune->mainJetFlowNumber)), " hole", 0, 2.0, 1.0,
-                                std::ceil(hole(50.0)), std::floor(hole(1'000.0)));
+                                std::ceil(hole(5.0)), std::floor(hole(5'000.0)));
                     edit->value("Pilot jet", std::round(hole(tune->pilotJetFlowNumber)), " hole", 0, 2.0, 1.0,
-                                std::ceil(hole(10.0)), std::floor(hole(150.0)));
+                                std::ceil(hole(1.0)), std::floor(hole(2'000.0)));
                     edit->value("Needle clip", tune->needleClipPosition, {}, 0, 1.0, 1.0, 1.0, 5.0);
                     edit->value("Air screw", tune->airScrewTurns, " turns out", 2, 0.25, 0.125, 0.0, 5.0);
                     edit->value("Idle screw", tune->idleScrewTurns, " turns in", 2, 0.25, 0.125, 0.0,
@@ -3309,8 +3481,27 @@ void EngineViewport::updateInspector() {
                                  "main jet with the throat's area, so the mixture holds. Every carburettor "
                                  "changes alike. The running engine takes them.";
                 }
-                partEditor_ = [part, pathId, cylinderIndex, carburetted = tune.has_value(), hole, coefficient](
-                                  EngineConfig& edited, const std::vector<double>& values) {
+                // The plate's own lags, the engine's every plate: 100 ms both
+                // ways unless set (EngineConfig::throttleOpeningTimeConstantS).
+                const auto lags = part == IntakePart::throttle && config.fuel != FuelType::diesel;
+                const auto openingMs = 1'000.0 * config.throttleOpeningTimeConstantS.value_or(0.1);
+                const auto closingMs = 1'000.0 * config.throttleClosingTimeConstantS.value_or(0.1);
+                if (lags) {
+                    edit->value("Opening lag", openingMs, " ms", 0, 10.0, 1.0, 0.0, 2'000.0);
+                    edit->value("Closing lag", closingMs, " ms", 0, 10.0, 1.0, 0.0, 2'000.0);
+                    edit->note += juce::String(edit->note.isEmpty() ? "" : " ")
+                        + "Opening and closing lag: how the plate follows the pedal and the ECU, a time constant (it "
+                          "covers 90 % of its travel in 2.3 times it); 0 follows at once.";
+                }
+                partEditor_ = [part, pathId, cylinderIndex, carburetted = tune.has_value(), hole, coefficient, lags,
+                               openingMs, closingMs](EngineConfig& edited, const std::vector<double>& values) {
+                    if (lags && values.size() >= 3U) {
+                        // Left as shown, a lag stays unset.
+                        const auto opening = values[values.size() - 2U];
+                        const auto closing = values[values.size() - 1U];
+                        if (std::abs(opening - openingMs) >= 0.5) edited.throttleOpeningTimeConstantS = opening / 1'000.0;
+                        if (std::abs(closing - closingMs) >= 0.5) edited.throttleClosingTimeConstantS = closing / 1'000.0;
+                    }
                     if (part == IntakePart::runner)
                         return resizeIntakePart(edited, pathId, part, cylinderIndex, values[0], values[1]);
                     if (!carburetted || values.size() < 6U)
@@ -3394,10 +3585,9 @@ void EngineViewport::updateInspector() {
             const auto drawn = render::polylineLength(duct.centreline);
             if (drawn > 1.03F * duct.authoredLengthMm)
                 add("Drawn", millimetres(model_.units, drawn) + " (stretched to reach)");
-            // A long one is drawn broken (the two collars): the sound keeps
-            // its full length.
+            // A long one is drawn short of its length: the sound keeps it all.
             else if (duct.foldedMm > 1.0F)
-                add("Drawn", millimetres(model_.units, drawn) + " (shown broken: "
+                add("Drawn", millimetres(model_.units, drawn) + " (drawn shorter: "
                                  + millimetres(model_.units, duct.foldedMm) + " left out)");
         }
         if (exhaust) {
@@ -3597,6 +3787,7 @@ void EngineViewport::showSettingsMenu() {
 void EngineViewport::refresh() {
     takeBuiltScene();
     const auto now = wallSeconds();
+    if (scenes_.pending() && !scene_) repaint(buildingArea());
     const auto use3d = context_.getTargetComponent() != nullptr;
     std::shared_ptr<const GasFieldSnapshot> newField;
     if (use3d && gasFieldSource_) {
@@ -3725,6 +3916,35 @@ void EngineViewport::paint(juce::Graphics& g) {
     g.setColour(colours::label);
     g.setFont(uiFont(12.5F));
     g.drawText(infoText_, infoArea(), juce::Justification::centredBottom, true);
+    // A big engine's pipes take seconds to route: an empty view said nothing
+    // (owner 2026-12-23).
+    if (scenes_.pending() && !scene_) {
+        const auto panel = buildingArea().toFloat();
+        g.setColour(colours::panelRaised);
+        g.fillRoundedRectangle(panel, 6.0F);
+        g.setColour(colours::lineStrong);
+        g.drawRoundedRectangle(panel.reduced(0.5F), 6.0F, 1.0F);
+        auto inner = panel.reduced(18.0F, 14.0F);
+        const auto elapsed = std::max(0.0, wallSeconds() - buildingSinceWall_);
+        const auto title = inner.removeFromTop(20.0F);
+        g.setColour(colours::text);
+        g.setFont(uiFont(15.0F));
+        g.drawText("Drawing " + juce::String::fromUTF8(latestConfig_ ? latestConfig_->name.c_str() : "the engine"),
+                   title.withTrimmedRight(52.0F), juce::Justification::centredLeft, true);
+        g.setColour(colours::label);
+        g.drawText(juce::String(elapsed, 1) + " s", title, juce::Justification::centredRight, false);
+        g.setFont(uiFont(12.5F));
+        g.drawText("The engine already runs; its 3-D view is on its way.", inner.removeFromTop(20.0F),
+                   juce::Justification::centredLeft, true);
+        // How long it takes is not known beforehand: a bar that moves, not one that fills.
+        const auto track = inner.removeFromBottom(4.0F);
+        g.setColour(colours::unlit);
+        g.fillRoundedRectangle(track, 2.0F);
+        const auto place = static_cast<float>(0.5 - 0.5 * std::cos(elapsed * std::numbers::pi / 1.2));
+        g.setColour(colours::accent);
+        g.fillRoundedRectangle(track.withWidth(0.25F * track.getWidth()).translated(0.75F * track.getWidth() * place, 0.0F),
+                               2.0F);
+    }
 }
 
 void EngineViewport::resized() {

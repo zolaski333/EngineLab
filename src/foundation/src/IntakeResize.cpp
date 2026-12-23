@@ -83,8 +83,8 @@ std::string resizeIntakePart(EngineConfig& config, std::uint32_t pathId, IntakeP
     auto& geometry = path->geometry;
     switch (part) {
     case IntakePart::runner: {
-        if (!within(first, 30.0, 2'000.0)) return "A runner is 30 to 2,000 mm long.";
-        if (!within(second, 10.0, 200.0)) return "A runner is 10 to 200 mm across.";
+        if (!within(first, 5.0, 10'000.0)) return "A runner is 5 to 10,000 mm long.";
+        if (!within(second, 2.5, 750.0)) return "A runner is 2.5 to 750 mm across.";
         auto* cylinder = cylinderIndex < config.cylinders.size() ? &config.cylinders[cylinderIndex] : nullptr;
         // The cylinder's own size where it has one; the path's, which every
         // runner without its own shares, otherwise.
@@ -95,11 +95,11 @@ std::string resizeIntakePart(EngineConfig& config, std::uint32_t pathId, IntakeP
         break;
     }
     case IntakePart::plenum:
-        if (!within(first, 0.05, 40.0)) return "A plenum holds 0.05 to 40 litres.";
+        if (!within(first, smallestPlenumVolumeLitres, 6'000.0)) return "A plenum holds 0.001 to 6,000 litres.";
         geometry.plenumVolumeLitres = first;
         break;
     case IntakePart::throttle: {
-        if (!within(first, 10.0, 150.0)) return "A throttle bore is 10 to 150 mm.";
+        if (!within(first, smallestThrottleDiameterMm, 750.0)) return "A throttle bore is 2 to 750 mm.";
         auto& carburettor = geometry.carburettor;
         if (carburettor.enabled && !(carburettor.venturiDiameterMm > 0.0) && geometry.throttleDiameterMm > 0.0) {
             const auto ratio = first / geometry.throttleDiameterMm;
@@ -139,8 +139,8 @@ std::string tuneCarburettor(EngineConfig& config, std::uint32_t pathId, const Ca
     if (path == nullptr) return "The engine has no intake path " + std::to_string(pathId) + ".";
     auto& carburettor = path->geometry.carburettor;
     if (!carburettor.enabled) return "Intake path " + std::to_string(pathId) + " has no carburettor.";
-    if (!within(tune.mainJetFlowNumber, 50.0, 1'000.0)) return "A main jet is a 50 to a 1,000.";
-    if (!within(tune.pilotJetFlowNumber, 10.0, 150.0)) return "A pilot jet is a 10 to a 150.";
+    if (!within(tune.mainJetFlowNumber, 5.0, 5'000.0)) return "A main jet is a 5 to a 5,000.";
+    if (!within(tune.pilotJetFlowNumber, 1.0, 2'000.0)) return "A pilot jet is a 1 to a 2,000.";
     if (!within(tune.needleClipPosition, 1.0, 5.0)) return "The needle clip is in position 1 to 5.";
     if (!within(tune.airScrewTurns, 0.0, 5.0)) return "The air screw is 0 to 5 turns out.";
     if (!within(tune.idleScrewTurns, 0.0, carburettorMaximumIdleScrewTurns))

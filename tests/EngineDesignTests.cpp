@@ -1670,6 +1670,30 @@ void twoStrokeOptionsAreDesigned() {
     require(!designEngine(stray, parts()).config, "a petal size without petals is an unknown value");
 }
 
+/** Two turbos on a straight six: each has the collector of three
+ *  neighbouring cylinders. Both sat on the one collector, the second without
+ *  a turbine (owner 2026-12-23). A sequential pair keeps one manifold. */
+void inlineTwinTurboHasTwoCollectors() {
+    EngineSpec spec;
+    spec.name = "Twin six";
+    spec.layout = EngineLayout::inlineLayout;
+    spec.cylinderCount = 6;
+    spec.displacementLitres = 3.0;
+    spec.induction = Induction::turbocharged;
+    const auto single = designed(spec);
+    require(single.config->exhaustPaths.size() == 1U && EngineSimulator::turbinePlaceCount(*single.config) == 1U,
+            "one turbo keeps one collector, and has room for one");
+    spec.turbochargerCount = 2;
+    const auto twin = designed(spec);
+    require(twin.config->exhaustPaths.size() == 2U && EngineSimulator::turbinePlaceCount(*twin.config) == 2U,
+            "two turbos get a collector each");
+    require(twin.config->exhaustPaths[0].cylinderIds == std::vector<std::uint32_t> { 1, 2, 3 }
+                && twin.config->exhaustPaths[1].cylinderIds == std::vector<std::uint32_t> { 4, 5, 6 },
+            "the front three and the rear three");
+    spec.sequentialTurbochargers = true;
+    require(designed(spec).config->exhaustPaths.size() == 1U, "a sequential pair shares one manifold");
+}
+
 int main() {
     crankEditsOnAnExistingEngine();
     crankBalanceMatchesTheTextbook();
@@ -1683,6 +1707,7 @@ int main() {
     exhaustIsDesigned();
     hPipeFlowsBothWays();
     twinTurboTakesABalancePipe();
+    inlineTwinTurboHasTwoCollectors();
     fuelSystemsAreDesigned();
     fuelSystemsAreRefitted();
     designedValuesSurviveASave();

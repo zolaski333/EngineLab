@@ -911,6 +911,18 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
+    if (config.throttleOpeningTimeConstantS)
+        document["engine"]["intake"]["throttle_opening_time_constant_s"] = *config.throttleOpeningTimeConstantS;
+    if (config.starterFreeSpeedRpm > 0.0)
+        document["engine"]["starter_free_speed_rpm"] = config.starterFreeSpeedRpm;
+    if (config.transmission.variatorCruiseRpm > 0.0)
+        document["engine"]["transmission"]["variator_cruise_rpm"] = config.transmission.variatorCruiseRpm;
+    if (config.transmission.variatorFullThrottleRpm > 0.0)
+        document["engine"]["transmission"]["variator_full_throttle_rpm"] = config.transmission.variatorFullThrottleRpm;
+    if (config.transmission.variatorRollerMassGrams > 0.0)
+        document["engine"]["transmission"]["variator_roller_mass_g"] = config.transmission.variatorRollerMassGrams;
+    if (config.transmission.variatorSpringForceRatio != 1.0)
+        document["engine"]["transmission"]["variator_spring_force_ratio"] = config.transmission.variatorSpringForceRatio;
     if (config.vehicle.drivenAxleBrakeFraction > 0.0)
         document["engine"]["vehicle"]["driven_axle_brake_fraction"] = config.vehicle.drivenAxleBrakeFraction;
     if (config.solver.exhaustOutletRefinementMm > 0.0)
@@ -1030,6 +1042,7 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
         config.firingOrder = engine.at("firing_order").get<std::vector<std::uint32_t>>();
         config.idleRpm = engine.at("idle_rpm"); config.redlineRpm = engine.at("redline_rpm");
         config.rotatingInertiaKgM2 = engine.at("rotating_inertia_kg_m2");
+        config.starterFreeSpeedRpm = engine.value("starter_free_speed_rpm", config.starterFreeSpeedRpm);
         config.frictionCoefficient = engine.at("friction_coefficient"); config.octaneRating = engine.at("octane_rating");
         config.ambientPressureKpa = engine.value("ambient_pressure_kpa", 101.325);
         config.ambientTemperatureC = engine.value("ambient_temperature_c", 22.0);
@@ -1308,6 +1321,8 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.intake.throttleGamma = intake.value("throttle_gamma", config.intake.throttleGamma);
             if (intake.contains("throttle_closing_time_constant_s"))
                 config.throttleClosingTimeConstantS = intake.at("throttle_closing_time_constant_s").get<double>();
+            if (intake.contains("throttle_opening_time_constant_s"))
+                config.throttleOpeningTimeConstantS = intake.at("throttle_opening_time_constant_s").get<double>();
         }
         if (engine.contains("crankshafts")) {
             for (const auto& item : engine.at("crankshafts")) {
@@ -1381,6 +1396,14 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 "centrifugal_clutch", config.transmission.centrifugalClutch);
             config.transmission.centrifugalClutchEngageRpm = transmission.value(
                 "centrifugal_clutch_engage_rpm", config.transmission.centrifugalClutchEngageRpm);
+            config.transmission.variatorCruiseRpm = transmission.value(
+                "variator_cruise_rpm", config.transmission.variatorCruiseRpm);
+            config.transmission.variatorFullThrottleRpm = transmission.value(
+                "variator_full_throttle_rpm", config.transmission.variatorFullThrottleRpm);
+            config.transmission.variatorRollerMassGrams = transmission.value(
+                "variator_roller_mass_g", config.transmission.variatorRollerMassGrams);
+            config.transmission.variatorSpringForceRatio = transmission.value(
+                "variator_spring_force_ratio", config.transmission.variatorSpringForceRatio);
         }
         if (engine.contains("vehicle")) {
             const auto& vehicle = engine.at("vehicle");

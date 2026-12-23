@@ -290,6 +290,8 @@ public:
     void setPartsLibrary(PartsLibrary parts) { parts_ = std::move(parts); }
     /** Selects cylinder 1's combustion chamber, with the fuel's inspector. */
     bool showFuel();
+    /** Selects the first part of a role (the screen bench); false: none. */
+    bool showPart(render::PartRole);
     /** Why an edit was refused or what became of it, under the inspector's
         steppers; empty clears it. */
     void setEditStatus(juce::String status) { inspector_.setEditStatus(std::move(status)); }
@@ -325,6 +327,9 @@ public:
      *  a scene held the whole window 0.1-0.7 s for a catalogue engine,
      *  2.3 s for an X16, 12.6 s for a V16 two-stroke (S12, 2026-12-06). */
     void setEngine(const EngineConfig&);
+    /** The same engine restarted by an edit: its scene, camera and selection
+     *  stay until the edited one is built, unless its cylinders changed. */
+    void setEditedEngine(const EngineConfig&);
     /** The same for an edit the running engine takes live, the old scene
      *  drawn meanwhile. Built here, a scene took 15-420 ms of the message
      *  thread, twice for an edit touching two groups, and the view froze on
@@ -481,6 +486,14 @@ private:
         std::optional<render::PartRole> role {};
     };
     std::optional<Reselect> reselect_;
+    /** The scene being built is an edit of the one shown: the camera stays. */
+    bool keepCamera_ { false };
+    /** The engine as last handed over, ahead of scene_ while its scene is
+     *  built: a second quick edit starts from it, not from the one drawn. */
+    std::optional<EngineConfig> latestConfig_;
+    double buildingSinceWall_ { 0.0 };
+    [[nodiscard]] EngineConfig editableConfig() const;
+    [[nodiscard]] juce::Rectangle<int> buildingArea() const;
     void showScene(std::shared_ptr<const render::EngineModel3D>, const EngineConfig&);
     /** Shows the worker's scene when it is ready and the latest asked for. */
     void takeBuiltScene();

@@ -566,14 +566,18 @@ private:
 
 /** One throttle body for the engine, or one plate in each cylinder's runner
  *  (withThrottleLayout): a four-stroke spark engine's, and a restart. Under
- *  it, how fast the plate closes (EngineConfig::throttleClosingTimeConstantS):
+ *  it, how fast the plate opens and closes
+ *  (EngineConfig::throttleOpeningTimeConstantS, throttleClosingTimeConstantS):
  *  every engine with a plate. */
 class ThrottleSection final : public Section {
 public:
     explicit ThrottleSection(EquipmentWindow::Callbacks& callbacks)
         : Section(utf8("THROTTLES")), callbacks_(callbacks),
           closingTime_(*this, {
-            { "Closing lag", " s", 0.005, 2.0, 0.005, 3,
+            { "Opening lag", " s", 0.0, 2.0, 0.005, 3,
+              "The time constant of the plate's opening: it covers 90 % of its travel in 2.3 times this. 0 "
+              "follows the pedal at once, as a cable does; a slow one softens the engine's answer." },
+            { "Closing lag", " s", 0.0, 2.0, 0.005, 3,
               "The time constant of the plate's closing: it covers 90 % of its travel in 2.3 times this. "
               "Bosch's DV-E electronic throttle bodies quote a 90 % actuation time under 100 ms (under "
               "0.043 s here); the default 0.1 s lag is not sourced." },
@@ -585,17 +589,18 @@ public:
                                          "sharpest response. Wide open each runner is as if it had no plate."));
         layout_.onChange = [this](int index) { choose(index); };
         addAndMakeVisible(layout_);
-        closing_.setOptionTooltip(0, utf8("The plate closes as it opens, through a 0.1 s lag: it is under 2 % "
+        closing_.setOptionTooltip(0, utf8("The plate opens and closes through a 0.1 s lag: it is under 2 % "
                                           "0.39 s after a lift, and the overrun fuel cut waits for that."));
-        closing_.setOptionTooltip(1, utf8("The plate closes through its own lag, set below."));
-        closing_.setOptionTooltip(2, utf8("The plate shuts the moment the pedal or the ECU asks: the overrun "
-                                          "fuel cut follows at once."));
+        closing_.setOptionTooltip(1, utf8("The plate opens and closes through its own lags, set below."));
+        closing_.setOptionTooltip(2, utf8("The plate follows the pedal and the ECU at once both ways, as a "
+                                          "cable-pulled one: the overrun fuel cut follows a lift at once."));
         closing_.onChange = [this](int index) { chooseClosing(index); };
         addAndMakeVisible(closing_);
         closingTime_.onEdited = [this](std::size_t) {
             if (locked_) return;
             auto edited = config_;
-            edited.throttleClosingTimeConstantS = closingTime_.value(0);
+            edited.throttleOpeningTimeConstantS = closingTime_.value(0);
+            edited.throttleClosingTimeConstantS = closingTime_.value(1);
             commit(edited);
         };
     }
@@ -613,17 +618,20 @@ public:
         const auto individual = layout == ThrottleLayout::individual;
         layout_.setSelected(indexOf(layout));
         const auto& closing = config.throttleClosingTimeConstantS;
-        closing_.setSelected(!closing ? 0 : *closing > 0.0 ? 1 : 2);
-        if (closing && *closing > 0.0) closingTime_.setValues({ *closing });
+        const auto& opening = config.throttleOpeningTimeConstantS;
+        // Two lags dialled to zero stay two lags, until another choice is made.
+        const auto instant = closing && opening && *closing <= 0.0 && *opening <= 0.0;
+        const auto ownLag = (closing || opening) && !(instant && !ownLag_);
+        closing_.setSelected(ownLag ? 1 : instant ? 2 : 0);
+        if (ownLag) closingTime_.setValues({ opening.value_or(0.1), closing.value_or(0.1) });
         const auto bore = ui::fixed(intake.throttleDiameterMm, 0) + utf8(" mm");
         const auto fourStroke = config.cycle == EngineCycle::fourStroke;
-        setStatus(!fourStroke ? utf8("How fast the plate closes when the pedal is let go.")
+        setStatus(!fourStroke ? utf8("How fast the plate follows the pedal.")
                   : individual ? juce::String(intake.throttleCount) + utf8(" plates of ") + bore
                                    + utf8(", one in each runner. The engine restarts on a change.")
                              : (intake.throttleCount > 1 ? juce::String(intake.throttleCount) + utf8(" bodies of ")
                                                          : utf8("One body of "))
                                    + bore + utf8(" ahead of the plenum. The engine restarts on a change."));
-        const auto ownLag = closing && *closing > 0.0;
         if (fourStroke == layoutShown_ && ownLag == ownLag_ && shown_) return;
         shown_ = true;
         layoutShown_ = fourStroke;
@@ -671,14 +679,23 @@ private:
         }
     }
 
-    /** The default lag, the engine's own (0.05 s when first chosen), or none. */
+    /** The default lags, the engine's own (0.05 s when first chosen), or none. */
     void chooseClosing(int index) {
         if (locked_) return;
         auto edited = config_;
-        if (index == 0) edited.throttleClosingTimeConstantS.reset();
-        else if (index == 2) edited.throttleClosingTimeConstantS = 0.0;
-        else if (!edited.throttleClosingTimeConstantS || *edited.throttleClosingTimeConstantS <= 0.0)
-            edited.throttleClosingTimeConstantS = 0.05;
+        ownLag_ = false;
+        if (index == 0) {
+            edited.throttleOpeningTimeConstantS.reset();
+            edited.throttleClosingTimeConstantS.reset();
+        } else if (index == 2) {
+            edited.throttleOpeningTimeConstantS = 0.0;
+            edited.throttleClosingTimeConstantS = 0.0;
+        } else {
+            ownLag_ = true;
+            if (edited.throttleOpeningTimeConstantS.value_or(0.0) <= 0.0) edited.throttleOpeningTimeConstantS = 0.05;
+            if (edited.throttleClosingTimeConstantS.value_or(0.0) <= 0.0) edited.throttleClosingTimeConstantS = 0.05;
+        }
+        shown_ = false;
         commit(edited);
     }
 
@@ -686,7 +703,7 @@ private:
     void commit(const EngineConfig& edited) {
         if (!callbacks_.applyEngine || !callbacks_.applyEngine(edited)) {
             setEngine(config_, {});
-            setStatus(utf8("The engine did not take the closing time."));
+            setStatus(utf8("The engine did not take the plate's timing."));
         }
     }
 
@@ -701,7 +718,7 @@ private:
     bool shown_ { false };
     ui::SegmentedControl layout_ {
         juce::StringArray { "One for the engine", "One per cylinder, plenum", "One in each runner" } };
-    ui::SegmentedControl closing_ { juce::StringArray { "Closes as it opens", "Own closing lag", "Instant" } };
+    ui::SegmentedControl closing_ { juce::StringArray { "Default, 0.1 s", "Own lags", "Instant" } };
     FieldGrid closingTime_;
 };
 

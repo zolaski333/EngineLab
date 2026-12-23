@@ -675,6 +675,7 @@ private:
     std::uint64_t passByStartsConsumed_ { 0 };
     std::uint64_t passByStopsConsumed_ { 0 };
     bool passByStarter_ { false };
+    StarterCutout starterCutout_;
     std::optional<bool> passByRestoreAutomatic_;
     std::uint64_t cruiseTogglesConsumed_ { 0 };
     std::uint64_t tripResetsConsumed_ { 0 };

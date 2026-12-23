@@ -1135,9 +1135,11 @@ since the first commit and not sourced. On a lift it is under 2 % only after
 0.39 s, and the overrun fuel cut waits for the plate under 2 %
 (`SimpleEcuModel`), so a lift from full load keeps fuelling for that long.
 `intake.throttle_closing_time_constant_s` (unset by default; in the engine
-file and in scripts; the THROTTLES inspector's *Own closing lag* and *Instant*) sets the
-lag of a closing plate only: a time constant in seconds (0 to 2), or 0 to
-shut it at once. Opening keeps the 0.1 s. It is engine-wide, stored beside
+file and in scripts) sets the lag of a closing plate, and
+`intake.throttle_opening_time_constant_s` of an opening one: a time constant
+in seconds (0 to 2), or 0 to follow at once. The THROTTLES section's *Own
+lags* and *Instant* and the throttle body's inspector set both. They are
+engine-wide, stored beside
 `throttleDiameterMm` and not in an intake path, and a change is taken live as
 an intake edit. Bosch's DV-E/RKL-E electronic throttle valves quote an
 actuation time t90 under 100 ms (data sheet 292000P1GO-2015-DS, direction
@@ -1338,14 +1340,23 @@ selecting first from neutral does not.
 `shift_style: cvt` makes the gearbox a belt variator whose ratio runs anywhere
 between the first gear ratio (lowest) and the last (tallest); the selector
 has drive, neutral and reverse only (the UI shows D). `VariatorControl` holds
-the engine at a speed scheduled from the driver's pedal: max(1.5 × idle,
-0.25 × limit) foot-light, 0.85 × the active rev limit flat out, along
-pedal^1.5, never under a centrifugal clutch's lock speed. The ratio moves
+the engine at a speed set by the driver's pedal, by one of two laws. A car's
+(hydraulic) goes from max(1.5 × idle, 0.25 × limit) foot-light to 0.85 × the
+active rev limit flat out, along pedal^1.5; `variator_cruise_rpm` and
+`variator_full_throttle_rpm` (0: those) set the two ends. A scooter's
+(`centrifugal_clutch`) is its parts': six rollers' centrifugal force against
+the rear spring and the torque cam, so the speed held goes as
+sqrt(`variator_spring_force_ratio` / roller mass), and at a closed pedal it is
+sqrt(0.54) = 0.73 of its full-throttle speed. `variator_roller_mass_g` is one
+roller's mass; 0 takes the mass that holds 0.85 × the limit. The balance uses
+15 N of belt force per cc and a roller radius of 9.5 mm × cc^(1/3): orders of
+magnitude chosen so that a 50 cc's rollers weigh near 6 g and a 125 cc's near
+11 g, not a measured unit's, and the 0.54 is a choice too. Neither law goes
+under a centrifugal clutch's lock speed. The ratio moves
 toward the one that gives that speed at the current road speed, at most the
 whole range in 1.5 s (not measured), and goes back to its lowest whenever the
-start clutch is not holding. A car's or a scooter's mechanical balance
-(hydraulics; roller weights, spring and torque cam) is not modelled, only the
-engine speed it holds.
+start clutch is not holding. The belt's own slip, grip and losses are not
+modelled, only the engine speed held.
 
 The moving ratio lives inside the clutch model: through a frame the ratio is
 interpolated over the 1 ms mechanical steps, and the stick constraint makes

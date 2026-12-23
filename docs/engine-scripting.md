@@ -111,9 +111,10 @@ families currently supported cover:
 
 - engine: idle, mechanical rev limiter, inertia, friction, octane, ambient,
   cooling, bank angle, layout and name;
-- global intake and exhaust geometry, and the throttle plate's closing lag
-  (`intake.throttle_closing_time_constant_s`, a time; 0 shuts it at once;
-  unset, it closes as it opens, through 0.1 s);
+- global intake and exhaust geometry, and the throttle plate's opening and
+  closing lags (`intake.throttle_opening_time_constant_s`,
+  `intake.throttle_closing_time_constant_s`, times; 0 follows at once; unset,
+  0.1 s);
 - rev limiter and spark curve;
 - injection mode, window, rail, flow, film and cooling;
 - physical cycle-to-cycle combustion variability and physical afterfire;

@@ -566,6 +566,10 @@ template <typename T>
     assignIfPresent(node, "dual_clutch_upshift_cylinder_cut", value.dualClutchUpshiftCylinderCutFraction);
     assignIfPresent(node, "centrifugal_clutch", value.centrifugalClutch);
     assignIfPresent(node, "centrifugal_clutch_engage_rpm", value.centrifugalClutchEngageRpm);
+    assignIfPresent(node, "variator_cruise_rpm", value.variatorCruiseRpm);
+    assignIfPresent(node, "variator_full_throttle_rpm", value.variatorFullThrottleRpm);
+    assignIfPresent(node, "variator_roller_mass_g", value.variatorRollerMassGrams);
+    assignIfPresent(node, "variator_spring_force_ratio", value.variatorSpringForceRatio);
     return value;
 }
 
@@ -1000,6 +1004,7 @@ void applyCrankOffsets(EngineConfig& config) {
     assignIfPresent(engine, "idle_rpm", config.idleRpm);
     assignIfPresent(engine, "redline_rpm", config.redlineRpm);
     assignIfPresent(engine, "rotating_inertia_kg_m2", config.rotatingInertiaKgM2);
+    assignIfPresent(engine, "starter_free_speed_rpm", config.starterFreeSpeedRpm);
     assignIfPresent(engine, "friction_coefficient", config.frictionCoefficient);
     assignIfPresent(engine, "octane_rating", config.octaneRating);
     assignIfPresent(engine, "ambient_pressure_kpa", config.ambientPressureKpa);
@@ -1032,6 +1037,8 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(intake, "throttle_gamma", config.intake.throttleGamma);
         if (intake["throttle_closing_time_constant_s"])
             config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
+        if (intake["throttle_opening_time_constant_s"])
+            config.throttleOpeningTimeConstantS = intake["throttle_opening_time_constant_s"].as<double>();
         config.plenumVolumeLitres = config.intake.plenumVolumeLitres;
         config.throttleDiameterMm = config.intake.throttleDiameterMm;
     }

@@ -587,6 +587,27 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // kept losing the same cylinders (audit PHY-10). A diesel has no spark to
     // cut: only its hard limiter acts.
     const auto alternatingCut = softLimit && sparkEnabled && fuelEnabled && config.fuel != FuelType::diesel;
+    // Pulling a car in a high gear, half of the torque still gained speed: the
+    // engine climbed to the hard cut in 2-8 s, fell 180 rpm and began again
+    // (owner 2026-12-23). Once the half cut has run a quarter of a second
+    // without holding, it deepens over the band's upper half, to every firing
+    // at the limit, and the engine settles there. A free engine crosses the
+    // band in under a tenth of a second and bounces on the hard cut as before.
+    auto deeperCut = 0.0;
+    if (!alternatingCut) {
+        softLimiterSince_.store(-1.0, std::memory_order_relaxed);
+    } else {
+        constexpr double softLimiterPatienceSeconds = 0.25;
+        auto since = softLimiterSince_.load(std::memory_order_relaxed);
+        if (since < 0.0 || since > state.simulationTimeSeconds) {
+            since = state.simulationTimeSeconds;
+            softLimiterSince_.store(since, std::memory_order_relaxed);
+        }
+        if (!launchActive && state.simulationTimeSeconds - since >= softLimiterPatienceSeconds) {
+            const auto halfBand = 110.0 * limiterBandScale;
+            deeperCut = std::clamp((state.rpm - (cutRpm - halfBand)) / halfBand, 0.0, 1.0);
+        }
+    }
     auto decelerationFuelCut = decelerationFuelCutLatched_.load(
         std::memory_order_relaxed);
     const auto decelerationFuelCutWasActive = decelerationFuelCut;
@@ -897,6 +918,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
              lambdaLearningAllowed,
              decelerationFuelResumeEvent };
     command.revLimitRpm = revLimit;
+    command.softLimiterDeeperCut = deeperCut;
     // A dual clutch's upshift asks for less torque than the retard floor
     // leaves: the rest is met by suppressing injection on a share of the
     // firings. A cut cylinder's air is no lambda observation.

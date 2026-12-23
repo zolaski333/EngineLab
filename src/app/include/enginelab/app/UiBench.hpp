@@ -29,6 +29,9 @@ struct UiBenchSettings final {
     /** A tool window opened after the warm-up: ecu, exhaust, fuel, equipment,
         passby, vehicle, audio or designer. */
     juce::String open;
+    /** A part selected after the warm-up, its panel open: crankshaft, gearbox,
+        turbo, plug or throttle. */
+    juce::String part;
     /** The engine view's layer: all, combustion, mechanical or gas; empty leaves it. */
     juce::String layer;
     /** 2d shows the 2-D cutaway instead of the 3-D view (not saved). */

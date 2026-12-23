@@ -12,6 +12,7 @@
 // settle time can be shorter than a cold measurePoint. Absolutes still come
 // from here, not from the --trace instrument, which changes substep structure.
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/calibration/CalibrationEditing.hpp>
 #include <enginelab/calibration/CalibrationStore.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
@@ -1174,6 +1175,9 @@ int main(int argc, char** argv) {
     auto boostHoldMargin = -1.0;
     // Fits sizedTurbocharger() to every engine without forced induction.
     auto addTurbo = false;
+    // Refits every engine as the app's fuel-system choice does
+    // (withFuelSystem): port, direct or carburettor.
+    std::optional<enginelab::FuelSystem> fuelSystem;
     // Degrees added to the whole ignition curve: how far it is from the best
     // torque (journal 2026-10-19).
     auto advanceOffset = 0.0;
@@ -1206,6 +1210,13 @@ int main(int argc, char** argv) {
         else if (argument == "--boost-hold-margin" && index + 1 < argc)
             boostHoldMargin = std::stod(argv[++index]);
         else if (argument == "--add-turbo") addTurbo = true;
+        else if (argument == "--fuel-system" && index + 1 < argc) {
+            fuelSystem = enginelab::parseFuelSystem(argv[++index]);
+            if (!fuelSystem) {
+                std::cerr << "--fuel-system is one of the engine designer's fuel systems\n";
+                return 2;
+            }
+        }
         else if (argument == "--advance-offset" && index + 1 < argc)
             advanceOffset = std::stod(argv[++index]);
         else if (argument == "--octane" && index + 1 < argc)
@@ -1276,7 +1287,7 @@ int main(int argc, char** argv) {
                          " [--filter name-fragment] [--saved-engine file.json [--saved-ecu]] [--step rpm]"
                          " [--reference-file csv] [--report-only] [--schema-only]"
                          " [--well-mixed-junctions] [--boost-hold-margin ratio]"
-                         " [--add-turbo] [--advance-offset deg] [--octane ron]"
+                         " [--add-turbo] [--fuel-system name] [--advance-offset deg] [--octane ron]"
                          " [--settle seconds] [--sample seconds]"
                          " [--exhaust-cell-mm mm] [--accuracy profile] [--mass-ledger]"
                          " [--taper-refine k] [--min-duct-cells n] [--intake-cell-mm mm]"
@@ -1382,6 +1393,15 @@ int main(int argc, char** argv) {
     if (addTurbo)
         for (auto& engine : engines)
             if (!engine.forcedInduction.enabled) engine = enginelab::withTurbocharger(engine);
+    if (fuelSystem)
+        for (auto& engine : engines) {
+            auto refitted = enginelab::withFuelSystem(engine, *fuelSystem, std::filesystem::path(catalogRoot));
+            if (!refitted.config) {
+                std::cerr << engine.name << ": " << refitted.error << '\n';
+                return 2;
+            }
+            engine = std::move(*refitted.config);
+        }
     for (auto& engine : engines)
         for (auto& sample : engine.ignition.timingCurve) sample.advanceDegrees += advanceOffset;
     // A saved engine on its own ECU tables sparks from the tables, not from

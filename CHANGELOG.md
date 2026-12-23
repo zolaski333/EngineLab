@@ -9,6 +9,27 @@ file formats, always with an in-memory migration).
 
 ### Fixed
 
+- **Editing a part no longer throws the view away.** A change that restarts the
+  engine (a valve's diameter, for one) keeps the camera, the drawn engine and
+  the selected part.
+- **A big engine says it is being drawn**, with its name and the time so far,
+  instead of an empty view.
+- **The limits of the part editors are wide open**: bore and stroke to a metre,
+  inertia to 20,000 kg.m2, carburettor jets, runners, plenums, throttles, cams,
+  clutch, turbine and exhaust sizes far past any engine built.
+- **Each gearbox shows only its own settings.** A manual one no longer has an
+  ignition cut.
+- **A turbocharger needs a collector of its own.** Several could be fitted on
+  an exhaust with one place; the others had no turbine. The inspector and the
+  designer now say how many fit, and the designer gives a straight engine's
+  parallel turbos a collector each. A sequential pair still shares one. Engine
+  files that already have more load as before.
+- **The starter key does nothing to a running engine.** It opened the cold
+  start's air.
+- The starter motor's hum is gone.
+- Spark plugs grow with a bore past 117 mm, and the rings on some exhaust
+  pipes are gone (they marked a pipe drawn shorter than it is; its inspector
+  says so).
 - **The program starts from a folder with any name.** From a folder with an
   accent it could miss its engines, and from one named in Greek, Cyrillic or
   Polish it did not start at all on a French or English Windows. Engines,
@@ -43,9 +64,20 @@ file formats, always with an in-memory migration).
   3.3 % faster there. An engine revved with no load can now bounce on it.
 - **A damaged impulse response no longer freezes the program.** A sound file
   whose header claims thousands of channels was read for ever; it is refused.
+- **The rev limiter holds in a high gear.** Pulling a car, some engines still
+  gained speed on it, hit the hard cut, fell back and began again. The soft
+  cut now deepens when it does not hold; revved in neutral, the limiter is as
+  it was.
 
 ### Added
 
+- **A scooter's CVT is no longer a car's.** Its engine speed comes from its
+  rollers' mass and its rear spring, both adjustable, as is the speed its
+  clutch bites at. By default it revs higher foot-light than it did. A car's
+  CVT has the speeds it holds foot-light and flat out.
+- **The throttle's opening time**, beside its closing time: in *Design >
+  Equipment > THROTTLES* and on the throttle body. 0.1 s both ways unless set.
+- **The starter's speed**, on the crankshaft.
 - **The first start says how to start an engine.** Until one has run on this
   computer, the engine view shows the three steps, with your own keys.
 - **Help in the program**: the ⋯ menu has the user guide, the folder of your

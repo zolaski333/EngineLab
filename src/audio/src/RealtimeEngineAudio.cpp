@@ -721,7 +721,7 @@ void RealtimeEngineAudio::release() noexcept {
     passByToneLowLeft_ = passByToneLowRight_ = 0.0F;
     pressureTailLeft_ = 0.0F; pressureTailRight_ = 0.0F;
     mechanicalPhase_ = 0.0; valvetrainPhase_ = 0.0;
-    starterPhase_ = 0.0; smoothedRpm_ = 0.0F; intakeFilter_ = 0.0F;
+    smoothedRpm_ = 0.0F; intakeFilter_ = 0.0F;
     intakeSvfLow_ = 0.0F; intakeSvfBand_ = 0.0F;
     levelEnvelope_ = 0.0F; levelGain_ = 1.0F;
     antiAliasLeftA_ = antiAliasLeftB_ = antiAliasRightA_ = antiAliasRightB_ = 0.0F;
@@ -1147,7 +1147,6 @@ void RealtimeEngineAudio::renderSynthesis(
     const auto throttle = realtimeState_.throttle.load(std::memory_order_relaxed);
     const auto load = realtimeState_.load.load(std::memory_order_relaxed);
     const auto stress = realtimeState_.mechanicalStress.load(std::memory_order_relaxed);
-    const auto starter = realtimeState_.starter.load(std::memory_order_relaxed);
     const auto timeScale = std::clamp(publishedTimeScale, 0.0F, 4.0F);
     const auto physicalReferenceMonitor = static_cast<AudioMonitorMode>(
         realtimeState_.monitorMode.load(std::memory_order_relaxed))
@@ -1563,8 +1562,6 @@ void RealtimeEngineAudio::renderSynthesis(
         float intakeRight = 0.0F;
         float mechanicalLeft = 0.0F;
         float mechanicalRight = 0.0F;
-        float starterLeft = 0.0F;
-        float starterRight = 0.0F;
         float physicalStructural = 0.0F;
         float physicalIntakeLeft = 0.0F;
         float physicalIntakeRight = 0.0F;
@@ -2460,10 +2457,8 @@ void RealtimeEngineAudio::renderSynthesis(
         const auto rotationHz = std::max(0.0F, smoothedRpm_) / 60.0F;
         mechanicalPhase_ += 2.0 * std::numbers::pi * static_cast<double>(rotationHz) / sampleRate_;
         valvetrainPhase_ += 2.0 * std::numbers::pi * static_cast<double>(rotationHz * 2.0F) / sampleRate_;
-        starterPhase_ += 2.0 * std::numbers::pi * 92.0 / sampleRate_;
         if (mechanicalPhase_ >= 2.0 * std::numbers::pi) mechanicalPhase_ -= 2.0 * std::numbers::pi;
         if (valvetrainPhase_ >= 2.0 * std::numbers::pi) valvetrainPhase_ -= 2.0 * std::numbers::pi;
-        if (starterPhase_ >= 2.0 * std::numbers::pi) starterPhase_ -= 2.0 * std::numbers::pi;
         const auto speedGain = std::clamp(smoothedRpm_ / redline, 0.0F, 1.25F);
         // Production engines use solver-resolved gas, inertia, bearing and
         // torque excitation through StructuralModalRadiator. The old shaped
@@ -2500,13 +2495,10 @@ void RealtimeEngineAudio::renderSynthesis(
                 * intakeResonanceAmp * (0.05F + intakeDepression * 0.05F);
             intake = whoosh + intakeHonk;
         }
-        // The starter keeps the level it had under the old default mechanical
-        // gain, now that the mechanical layer is off by default.
-        constexpr auto starterGain = 0.70F;
-        const auto starterSound = starterGain
-            * starter * (static_cast<float>(std::sin(starterPhase_)) * 0.028F + noise() * 0.006F);
-        starterLeft += starterSound;
-        starterRight += starterSound * 0.94F;
+        // The starter motor is silent (owner 2026-12-23): it was a 92 Hz tone
+        // and some noise, not a recording's. Its noise draw stays, so every
+        // other layer reads the noise sequence it always read.
+        (void)noise();
         mechanicalLeft += mechanical;
         mechanicalRight += mechanical * 0.96F;
         intakeLeft += intake * 0.92F;
@@ -2835,19 +2827,19 @@ void RealtimeEngineAudio::renderSynthesis(
                 physicalForcedInduction * intakeGain,
                 physicalForcedInduction * intakeGain);
             writeStem(writable.mechanical, sample,
-                (mechanicalLeft * mechanicalGain + starterLeft) * legacyMonitorScale
+                mechanicalLeft * mechanicalGain * legacyMonitorScale
                     + physicalStructural * mechanicalGain,
-                (mechanicalRight * mechanicalGain + starterRight) * legacyMonitorScale
+                mechanicalRight * mechanicalGain * legacyMonitorScale
                     + physicalStructural * mechanicalGain);
         }
         auto left = (combustionLeft * combustionGain + intakeLeft * intakeGain
-            + mechanicalLeft * mechanicalGain + starterLeft) * legacyMonitorScale
+            + mechanicalLeft * mechanicalGain) * legacyMonitorScale
             + physicalStructural * mechanicalGain
             + physicalIntakeLeft * intakeGain
             + physicalForcedInduction * intakeGain
             + radiatedExhaustLeft * exhaustGain * exhaustMonitorScale;
         auto right = (combustionRight * combustionGain + intakeRight * intakeGain
-            + mechanicalRight * mechanicalGain + starterRight) * legacyMonitorScale
+            + mechanicalRight * mechanicalGain) * legacyMonitorScale
             + physicalStructural * mechanicalGain
             + physicalIntakeRight * intakeGain
             + physicalForcedInduction * intakeGain

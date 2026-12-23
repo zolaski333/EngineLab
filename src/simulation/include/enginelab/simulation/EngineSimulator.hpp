@@ -283,6 +283,10 @@ public:
      * expansion chamber needs the finer mesh for its suction and plugging
      * waves (RD350 at 8,000 rpm: 9.8 N.m at 360 mm, 12.3 at 100). */
     [[nodiscard]] static double productionExhaustCellLengthM(const EngineConfig& config) noexcept;
+    /** How many turbochargers `config`'s exhaust can drive: its collectors
+     * (a path without one: where its one pipe starts; a path whose banks meet
+     * after them: one a bank). At least 1. */
+    [[nodiscard]] static std::size_t turbinePlaceCount(const EngineConfig& config);
     /** The finest exhaust cell the simulator cuts, metres: a request below
      * it is held there (and reads so in exhaustLayout()). */
     static constexpr double finestExhaustCellLengthM = 0.010;

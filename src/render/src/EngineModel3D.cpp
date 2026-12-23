@@ -2105,10 +2105,11 @@ void EngineModel3D::buildValvetrain() {
 
 void EngineModel3D::appendSparkPlug(Mesh& steel, Mesh& ceramic, Vec3 seat, Vec3 axis, float hexAbove, float boreMm) const {
     // A real plug's proportions on a 10-14 mm thread (a 14 mm one is 0.16 of
-    // an 86 mm bore): the threaded steel body in the head, its electrodes in
+    // an 86 mm bore), then growing with a bore past 117 mm: an 18 mm thread,
+    // the largest sold, was lost on a ship's 374 mm (owner 2026-12-23). The threaded steel body in the head, its electrodes in
     // the chamber, the seat and the hex, then the long white ribbed
     // insulator and the terminal. `hexAbove` < 0: the four-stroke's reach.
-    const auto p = std::clamp(0.16F * boreMm, 10.0F, 14.0F) / 0.16F;
+    const auto p = std::clamp(0.16F * boreMm, 10.0F, std::max(14.0F, 0.12F * boreMm)) / 0.16F;
     const auto hex = hexAbove < 0.0F ? 0.30F * p : std::max(0.12F * p, hexAbove);
     const auto frame = [&](float along) { return cylinderFrame(seat + axis * along, axis); };
     appendCylinder(steel, frame(-0.035F * p), 0.008F * p, 0.008F * p, 0.035F * p, 6);

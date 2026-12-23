@@ -456,7 +456,8 @@ void checkDucts(const EngineModel3D& model) {
                     label + ": a pipe is folded by less than its length");
             ++checkedPipes;
             if (drawn > 1.03F * duct.authoredLengthMm) ++stretchedPipes;
-            // A pipe drawn broken shows it: collars stand proud of it.
+            // A pipe drawn short stays plain: the two collars that marked it read
+            // as big rings on every primary (owner 2026-12-23).
             if (duct.foldedMm > 0.0F && !duct.radii.empty()) {
                 const auto radius = *std::max_element(duct.radii.begin(), duct.radii.end());
                 const auto& mesh = model.parts()[duct.part].mesh;
@@ -471,7 +472,7 @@ void checkDucts(const EngineModel3D& model) {
                     }
                     return nearest > 1.1F * radius;
                 });
-                require(proud || drawn < 4.6F * radius, label + ": a pipe drawn broken is marked so");
+                require(!proud, label + ": a pipe drawn short of its length carries no collar");
                 ++markedFolds;
             }
         }

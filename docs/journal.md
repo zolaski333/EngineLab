@@ -5,6 +5,21 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — The owner's thirteen remarks: what was measured
+
+- Starter key held on an idling CP2 (runtime, 2 s): 1,425 to 2,514 rpm before, no flare now (`EngineLab.DynoHold`). It put the ECU back into cranking, its start-up air open.
+- Five fixes switched off one by one in one build: `LimiterCut`, `ThrottleClosing`, `Cvt`, `EngineDesign` and `DynoHold` fail; back on, they pass.
+- Defaults: with the limiter moved to 19,500 rpm, the dyno CSVs of five of the owner's engines and of the TDI are byte-identical to 0.16.0's binary. With the limiter in place the petrol sweeps move (RD350 0.3 % at 6,000 rpm): the start flares into the limiter A13 changed. K20A and RD350 sound renders: every sample identical from 1.5 s, the starter's hum gone before.
+- In the application (`--ui-bench`, new `--part`): HUGE BOAT I6 shows 1.8 s after it is chosen, the view held 0.2 s; the V84 has no ring; the manual box has no ignition cut. Not tried by hand: the camera kept after a valve edit, the variators' and dual clutch's panels, the "Drawing" panel itself.
+- A big engine's plug is drawn at 0.12 x bore; a real one stays at 18 mm at most. Asked for, so kept.
+
+## 2026-12-23 — The rev limiter in a high gear; what the fuel system changes
+
+- Owner: in fifth on the limiter the engine keeps gaining speed. Drives at full throttle (`DriveScenarioHarness`), 25 s on the limiter. The LS3 in third and the Hayabusa in fourth and fifth do it: half of the sparks still pull the car, so they climb to the hard cut, fall 180 rpm and begin again (LS3 6,545-6,700 rpm, 8 s a turn). The K20A in fourth holds at 8,482.
+- Now the soft cut deepens over the upper half of its band once it has run 0.25 s without holding: LS3 6,599-6,621 rpm in third, 6,480 in fourth, Hayabusa 10,974-10,998 in fifth. `EngineLab.LimiterCut` holds an LS3 carrying a car.
+- Fuel systems (`DynoSweepHarness --fuel-system`, full throttle, g/kWh carburettor / port / direct): RD350 at 8,000 rpm 488 / 494 / 281 for 26.2 / 26.7 / 25.7 kW, at 2,000 rpm 1,005 / 1,430 / 315; K20A at 5,000 rpm 278 / 248 / 244 for 102 / 105 / 110 kW.
+- So a two-stroke's direct injection saves 40-75 % of the fuel at the same power: the loss through the exhaust port is fuel, not air kept. No defect found. 242-260 g/kWh on two designed two-strokes is lower than I would expect of a real one; not compared with a source.
+
 ## 2026-12-23 — A34: damaged files (TST-02); a WAV header that read for ever
 
 - `EngineLab.DamagedFiles` changes files of the repository from a fixed seed. No crash and nothing over 32 ms in 1,000,000 inputs each for JSON engines, scripts, ECU tables and datalogs, 120,000 YAML engines, 20,000 sounds. A million was asked for all six: the YAML and the sounds are short of it.

@@ -525,8 +525,8 @@ void intakePartsResize() {
     require(!resizeIntakePart(refused, pathId, IntakePart::airbox, 0, 0.0).empty()
                 && !resizeIntakePart(refused, pathId, IntakePart::inletDuct, 0, 250.0, 1.0).empty(),
             "an empty airbox or a pinhole duct is refused");
-    require(!resizeIntakePart(refused, pathId, IntakePart::plenum, 0, 0.01).empty()
-                && !resizeIntakePart(refused, pathId, IntakePart::runner, 0, 10.0, 40.0).empty()
+    require(!resizeIntakePart(refused, pathId, IntakePart::plenum, 0, 0.0001).empty()
+                && !resizeIntakePart(refused, pathId, IntakePart::runner, 0, 1.0, 40.0).empty()
                 && !resizeIntakePart(refused, pathId + 7, IntakePart::throttle, 0, 40.0).empty(),
             "out of range or no such path is refused");
     require(engineEditScope(config, refused).any() == false, "a refused edit changes nothing");

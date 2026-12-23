@@ -779,7 +779,9 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     selectedPresetIndex_ = presetIndexOf(config_.name);
     topBar_.setEngine(config_, selectedPresetIndex_);
     const auto handed = juce::Time::getMillisecondCounterHiRes();
-    viewport_.setEngine(config_);
+    // An edit keeps the view it was made in.
+    if (preserveCalibration) viewport_.setEditedEngine(config_);
+    else viewport_.setEngine(config_);
     viewport_.refresh();
     lastLoadViewMs_ = juce::Time::getMillisecondCounterHiRes() - handed;
     configChanged_ = true;
@@ -928,6 +930,7 @@ bool MainComponent::applySettingsEdit(const EngineConfig& edited) {
     config_.exhaustAfterfire = running.exhaustAfterfire;
     config_.crankshafts = running.crankshafts;
     config_.rotatingInertiaKgM2 = running.rotatingInertiaKgM2;
+    config_.starterFreeSpeedRpm = running.starterFreeSpeedRpm;
     config_.ambientPressureKpa = running.ambientPressureKpa;
     config_.ambientTemperatureC = running.ambientTemperatureC;
     config_.transmission = running.transmission;
@@ -953,6 +956,7 @@ bool MainComponent::applyIntakeEdit(const EngineConfig& edited) {
     config_.plenumVolumeLitres = running.plenumVolumeLitres;
     config_.throttleDiameterMm = running.throttleDiameterMm;
     config_.throttleClosingTimeConstantS = running.throttleClosingTimeConstantS;
+    config_.throttleOpeningTimeConstantS = running.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size() && index < running.cylinders.size(); ++index) {
         config_.cylinders[index].intakeRunnerLengthMm = running.cylinders[index].intakeRunnerLengthMm;
         config_.cylinders[index].intakeRunnerDiameterMm = running.cylinders[index].intakeRunnerDiameterMm;
@@ -2844,6 +2848,12 @@ void MainComponent::stepUiBench() {
             else if (settings.open == "vehicle") showVehicleWindow();
             else if (settings.open == "audio") showAudioWorkshop();
             else if (settings.open == "designer") showEngineDesigner();
+            static const std::array<std::pair<const char*, render::PartRole>, 5> benchParts { {
+                { "crankshaft", render::PartRole::crankshaft }, { "gearbox", render::PartRole::gearbox },
+                { "turbo", render::PartRole::turbo }, { "plug", render::PartRole::sparkPlug },
+                { "throttle", render::PartRole::throttlePlate } } };
+            for (const auto& [name, role] : benchParts)
+                if (settings.part == name) (void)viewport_.showPart(role);
             if (auto* window = toolWindow()) {
                 window->setAlwaysOnTop(true);
                 if (auto* main = findParentComponentOfClass<juce::TopLevelWindow>()) {

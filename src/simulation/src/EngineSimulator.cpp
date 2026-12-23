@@ -1,4 +1,5 @@
 #include <enginelab/simulation/EngineSimulator.hpp>
+#include <enginelab/simulation/DynoAbsorberController.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/foundation/ForcedInductionFlow.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
@@ -1645,6 +1646,7 @@ bool EngineSimulator::replaceIntake(LiveIntake& intake, EngineConfig& config) no
     std::swap(config_.plenumVolumeLitres, config.plenumVolumeLitres);
     std::swap(config_.throttleDiameterMm, config.throttleDiameterMm);
     std::swap(config_.throttleClosingTimeConstantS, config.throttleClosingTimeConstantS);
+    std::swap(config_.throttleOpeningTimeConstantS, config.throttleOpeningTimeConstantS);
     for (std::size_t index = 0; index < count; ++index) {
         std::swap(config_.cylinders[index].intakeRunnerLengthMm, config.cylinders[index].intakeRunnerLengthMm);
         std::swap(config_.cylinders[index].intakeRunnerDiameterMm, config.cylinders[index].intakeRunnerDiameterMm);
@@ -1781,6 +1783,17 @@ double EngineSimulator::productionExhaustCellLengthM(const EngineConfig& config)
     return config.cycle == EngineCycle::twoStroke
         ? twoStrokeCellLengthM
         : gasdynamics::realtimeExhaustFeedbackDiscretisation().targetCellLengthM;
+}
+
+std::size_t EngineSimulator::turbinePlaceCount(const EngineConfig& config) {
+    try {
+        auto mesh = gasdynamics::realtimeExhaustFeedbackDiscretisation();
+        mesh.targetCellLengthM = productionExhaustCellLengthM(config);
+        const auto layout = gasdynamics::ExhaustNetworkLayout::compile(ExhaustGraph::makeForEngine(config), mesh);
+        return std::max<std::size_t>(1, collectorTurbineFaces(layout).size());
+    } catch (const std::exception&) {
+        return 1;
+    }
 }
 
 void EngineSimulator::configurePhysicalExhaustNetwork() {
@@ -2165,6 +2178,7 @@ bool EngineSimulator::replaceSettings(EngineConfig& config) noexcept {
         crankshaft.flywheelMassKg = source.flywheelMassKg;
     }
     config_.rotatingInertiaKgM2 = config.rotatingInertiaKgM2;
+    config_.starterFreeSpeedRpm = config.starterFreeSpeedRpm;
     // The knock model reads the octane at every step.
     config_.octaneRating = config.octaneRating;
     return true;
@@ -2513,8 +2527,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         // terms are the last resolved shaft values; no physics state is
         // advanced or discarded to choose the duration.
         const auto predictedStarterTorqueNm = safeControls.starterEngaged
-            && state_.rpm < 620.0 && state_.damage < 1.0
-            ? starterPeakTorqueNm * std::clamp(1.0 - state_.rpm / 760.0, 0.18, 1.0)
+            && state_.rpm < starterMaximumCrankingRpm(config_) && state_.damage < 1.0
+            ? starterPeakTorqueNm * std::clamp(1.0 - state_.rpm / starterFreeSpeedRpm(config_), 0.18, 1.0)
             : 0.0;
         const auto predictedNetTorqueNm = state_.torqueNm
             + predictedStarterTorqueNm - state_.loadTorqueNm
@@ -2700,11 +2714,12 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             ecuCommand.decelerationFuelCutActive;
         // The plate follows the ECU's command through a 0.1 s first-order lag
         // (since the first commit, unsourced). An engine may set its own
-        // closing lag, or zero to shut at once; opening keeps the 0.1 s.
-        if (config_.throttleClosingTimeConstantS && ecuCommand.effectiveThrottle < state_.throttle) {
-            const auto closing = *config_.throttleClosingTimeConstantS;
-            state_.throttle = closing > 0.0
-                ? smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 1.0 / closing)
+        // closing and opening lags, zero to follow at once.
+        const auto& ownLag = ecuCommand.effectiveThrottle < state_.throttle
+            ? config_.throttleClosingTimeConstantS : config_.throttleOpeningTimeConstantS;
+        if (ownLag) {
+            state_.throttle = *ownLag > 0.0
+                ? smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 1.0 / *ownLag)
                 : ecuCommand.effectiveThrottle;
         } else {
             state_.throttle = smooth(state_.throttle, ecuCommand.effectiveThrottle, subDt, 10.0);
@@ -3758,7 +3773,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 && std::isfinite(ecuCommand.dieselFuelQuantityLimitMgPerCycle)
             ? ecuCommand.dieselFuelQuantityLimitMgPerCycle
             : configuredDieselFullLoadFuelLimitMg;
-        const auto cranking = safeControls.starterEngaged && state_.rpm < 620.0 && state_.damage < 1.0;
+        const auto cranking = safeControls.starterEngaged && state_.rpm < starterMaximumCrankingRpm(config_)
+            && state_.damage < 1.0;
         const auto displacement = engineDisplacementLitres(config_);
         const auto rotatingInertia =
             effectiveRotatingInertiaKgM2(config_)
@@ -4226,8 +4242,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     if (ecuCommand.alternatingSparkCutActive) {
                         const auto cylinders = static_cast<std::int64_t>(config_.cylinders.size());
                         const auto ahead = cuts * cylinders - limiterCutTotal_;
-                        const auto cut = ahead <= -cylinders
+                        auto cut = ahead <= -cylinders
                             || (ahead < cylinders && ((injectionStartCount_[cylinderIndex] + place) & 1U) != 0U);
+                        // The deeper cut: a share of the cycles left, spread
+                        // over each cylinder's own.
+                        if (const auto deeper = std::clamp(ecuCommand.softLimiterDeeperCut, 0.0, 1.0);
+                            !cut && deeper > 0.0) {
+                            const auto left = std::floor(0.5 * ownCycle);
+                            cut = std::floor((left + 1.0) * deeper + stagger) > std::floor(left * deeper + stagger);
+                        }
                         if (cut) {
                             ++cuts;
                             limiterCutPlanned_[cylinderIndex] = true;
@@ -7547,7 +7570,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             / static_cast<double>(std::max<std::size_t>(1, config_.cylinders.size()));
         const auto starterPeakTorque = 45.0 + displacement * 52.0
             + perCylinderDisplacement * 350.0;
-        const auto starterTorque = cranking ? starterPeakTorque * std::clamp(1.0 - state_.rpm / 760.0, 0.18, 1.0) : 0.0;
+        const auto starterTorque = cranking ? starterPeakTorque
+            * std::clamp(1.0 - state_.rpm / starterFreeSpeedRpm(config_), 0.18, 1.0) : 0.0;
         const auto normalizedCombustionPulse = std::clamp(combustionPulseSum * 8.0
             / static_cast<double>(config_.cylinders.size()), 0.0, 2.8);
         const auto modeledIndicatedTorque = combustion.indicatedTorqueNm * normalizedCombustionPulse;
@@ -9154,7 +9178,7 @@ RunningState EngineSimulator::determineRunningState(const EngineControls& contro
     if (state_.damage > 0.5) return RunningState::damaged;
     if (state_.coolantTemperatureC > 118.0) return RunningState::overheating;
     if (state_.knockLevel > 0.45) return RunningState::knocking;
-    if (controls.starterEngaged && state_.rpm < 620.0) return RunningState::cranking;
+    if (controls.starterEngaged && state_.rpm < starterMaximumCrankingRpm(config_)) return RunningState::cranking;
     if (state_.rpm < 250.0) return RunningState::stopped;
     if (state_.rpm < config_.idleRpm * 1.2) return state_.misfireRate > 0.18 ? RunningState::unstable : RunningState::idling;
     return RunningState::running;

@@ -593,7 +593,17 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << config.transmission.dualClutchUpshiftCylinderCutFraction
         << YAML::Key << "centrifugal_clutch" << YAML::Value << config.transmission.centrifugalClutch
         << YAML::Key << "centrifugal_clutch_engage_rpm" << YAML::Value
-        << config.transmission.centrifugalClutchEngageRpm << YAML::EndMap
+        << config.transmission.centrifugalClutchEngageRpm;
+    // Written only when set, as the throttle's lags below.
+    if (config.transmission.variatorCruiseRpm > 0.0)
+        out << YAML::Key << "variator_cruise_rpm" << YAML::Value << config.transmission.variatorCruiseRpm;
+    if (config.transmission.variatorFullThrottleRpm > 0.0)
+        out << YAML::Key << "variator_full_throttle_rpm" << YAML::Value << config.transmission.variatorFullThrottleRpm;
+    if (config.transmission.variatorRollerMassGrams > 0.0)
+        out << YAML::Key << "variator_roller_mass_g" << YAML::Value << config.transmission.variatorRollerMassGrams;
+    if (config.transmission.variatorSpringForceRatio != 1.0)
+        out << YAML::Key << "variator_spring_force_ratio" << YAML::Value << config.transmission.variatorSpringForceRatio;
+    out << YAML::EndMap
         << YAML::Key << "vehicle" << YAML::Value << YAML::BeginMap
         << YAML::Key << "mass_kg" << YAML::Value << config.vehicle.massKg
         << YAML::Key << "drag_coefficient" << YAML::Value << config.vehicle.dragCoefficient
@@ -649,7 +659,12 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         out << YAML::Key << "throttle_closing_time_constant_s" << YAML::Value << *config.throttleClosingTimeConstantS;
-    out << YAML::EndMap
+    if (config.throttleOpeningTimeConstantS)
+        out << YAML::Key << "throttle_opening_time_constant_s" << YAML::Value << *config.throttleOpeningTimeConstantS;
+    out << YAML::EndMap;
+    if (config.starterFreeSpeedRpm > 0.0)
+        out << YAML::Key << "starter_free_speed_rpm" << YAML::Value << config.starterFreeSpeedRpm;
+    out
         << YAML::Key << "intake_paths" << YAML::Value << YAML::BeginSeq;
     for (const auto& path : config.intakePaths)
         out << YAML::BeginMap << YAML::Key << "id" << YAML::Value << path.id
@@ -1117,6 +1132,8 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         else return { std::nullopt, "Unknown engine layout: " + layout };
         config.idleRpm = engine["idle_rpm"].as<double>(); config.redlineRpm = engine["redline_rpm"].as<double>();
         config.rotatingInertiaKgM2 = engine["rotating_inertia_kg_m2"].as<double>();
+        if (engine["starter_free_speed_rpm"])
+            config.starterFreeSpeedRpm = engine["starter_free_speed_rpm"].as<double>();
         config.frictionCoefficient = engine["friction_coefficient"].as<double>(); config.octaneRating = engine["octane_rating"].as<double>();
         if (engine["ambient_pressure_kpa"]) config.ambientPressureKpa = engine["ambient_pressure_kpa"].as<double>();
         if (engine["ambient_temperature_c"]) config.ambientTemperatureC = engine["ambient_temperature_c"].as<double>();
@@ -1421,6 +1438,14 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             if (transmission["centrifugal_clutch_engage_rpm"])
                 config.transmission.centrifugalClutchEngageRpm =
                     transmission["centrifugal_clutch_engage_rpm"].as<double>();
+            if (transmission["variator_cruise_rpm"])
+                config.transmission.variatorCruiseRpm = transmission["variator_cruise_rpm"].as<double>();
+            if (transmission["variator_full_throttle_rpm"])
+                config.transmission.variatorFullThrottleRpm = transmission["variator_full_throttle_rpm"].as<double>();
+            if (transmission["variator_roller_mass_g"])
+                config.transmission.variatorRollerMassGrams = transmission["variator_roller_mass_g"].as<double>();
+            if (transmission["variator_spring_force_ratio"])
+                config.transmission.variatorSpringForceRatio = transmission["variator_spring_force_ratio"].as<double>();
         }
         if (const auto vehicle = engine["vehicle"]) {
             if (vehicle["mass_kg"]) config.vehicle.massKg = vehicle["mass_kg"].as<double>();
@@ -1501,6 +1526,8 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.intake.throttleGamma = intake["throttle_gamma"].as<double>(config.intake.throttleGamma);
             if (intake["throttle_closing_time_constant_s"])
                 config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
+            if (intake["throttle_opening_time_constant_s"])
+                config.throttleOpeningTimeConstantS = intake["throttle_opening_time_constant_s"].as<double>();
         }
         if (const auto paths = engine["intake_paths"]) {
             for (const auto& item : paths) {

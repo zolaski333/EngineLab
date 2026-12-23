@@ -630,6 +630,7 @@ bool EngineRuntime::applyLiveSettings(const EngineConfig& edited) {
     change->config.exhaustAfterfire = edited.exhaustAfterfire;
     change->config.crankshafts = edited.crankshafts;
     change->config.rotatingInertiaKgM2 = edited.rotatingInertiaKgM2;
+    change->config.starterFreeSpeedRpm = edited.starterFreeSpeedRpm;
     change->config.ambientPressureKpa = edited.ambientPressureKpa;
     change->config.ambientTemperatureC = edited.ambientTemperatureC;
     change->config.transmission = edited.transmission;
@@ -655,6 +656,7 @@ bool EngineRuntime::applyLiveSettings(const EngineConfig& edited) {
     for (std::size_t index = 0; index < config_.crankshafts.size(); ++index)
         config_.crankshafts[index] = change->config.crankshafts[index];
     config_.rotatingInertiaKgM2 = change->config.rotatingInertiaKgM2;
+    config_.starterFreeSpeedRpm = change->config.starterFreeSpeedRpm;
     config_.ambientPressureKpa = change->config.ambientPressureKpa;
     config_.ambientTemperatureC = change->config.ambientTemperatureC;
     // Same gear count: the ratios are copied into the existing storage.
@@ -727,6 +729,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     change->config.plenumVolumeLitres = edited.plenumVolumeLitres;
     change->config.throttleDiameterMm = edited.throttleDiameterMm;
     change->config.throttleClosingTimeConstantS = edited.throttleClosingTimeConstantS;
+    change->config.throttleOpeningTimeConstantS = edited.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         auto& cylinder = change->config.cylinders[index];
         cylinder.intakeRunnerLengthMm = edited.cylinders[index].intakeRunnerLengthMm;
@@ -747,6 +750,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     config_.plenumVolumeLitres = change->config.plenumVolumeLitres;
     config_.throttleDiameterMm = change->config.throttleDiameterMm;
     config_.throttleClosingTimeConstantS = change->config.throttleClosingTimeConstantS;
+    config_.throttleOpeningTimeConstantS = change->config.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         const auto& source = change->config.cylinders[index];
         config_.cylinders[index].intakeRunnerLengthMm = source.intakeRunnerLengthMm;
@@ -1674,7 +1678,8 @@ void EngineRuntime::simulate(std::stop_token stopToken) {
         // the driveline's own devices are arbitrated in one place.
         EngineControls controls;
         controls.ignitionEnabled = ignition_.load();
-        controls.starterEngaged = starter_.load() || passByStarter_;
+        controls.starterEngaged = starterCutout_.engaged(starter_.load() || passByStarter_, controls.ignitionEnabled,
+                                                         simulator_.state().rpm, simulator_.config());
         controls.exhaustValveMode = exhaustValveMode_.load(std::memory_order_relaxed);
         controls.nitrousArmed = nitrousArmed_.load(std::memory_order_relaxed);
         controls.nitrousButton = nitrousButton_.load(std::memory_order_relaxed);

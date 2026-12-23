@@ -50,6 +50,29 @@ EngineConfig findEngine(const EngineCatalogLoadResult& catalog, std::string_view
     return config;
 }
 
+/** The driver's starter key: it cranks a stopped engine, lets go once it
+ *  runs, and does nothing to a running one (it put the ECU back into its cold
+ *  start's air, owner 2026-12-23). A faster starter cranks faster. */
+void starterKeyLeavesARunningEngineAlone() {
+    EngineConfig config;
+    config.idleRpm = 850.0;
+    StarterCutout starter;
+    require(!starter.engaged(true, true, 850.0, config), "the key does nothing to an idling engine");
+    StarterCutout fresh;
+    require(fresh.engaged(true, true, 0.0, config), "it cranks a stopped engine");
+    require(fresh.engaged(true, true, 400.0, config), "and goes on under the cut-out");
+    require(!fresh.engaged(true, true, 700.0, config), "it lets go once the engine runs");
+    require(!fresh.engaged(true, true, 650.0, config), "held, it does not mesh again on a running engine");
+    require(!fresh.engaged(false, true, 0.0, config), "let go, it stops");
+    StarterCutout dry;
+    require(dry.engaged(true, false, 0.0, config) && dry.engaged(true, false, 620.0, config),
+            "ignition off, it turns the engine for as long as it is held");
+    require(starterFreeSpeedRpm(config) == 760.0 && starterMaximumCrankingRpm(config) == 620.0,
+            "unset, the starter is today's");
+    config.starterFreeSpeedRpm = 380.0;
+    require(std::abs(starterMaximumCrankingRpm(config) - 310.0) < 1.0e-9, "half the speed cranks half as fast");
+}
+
 /** Wide-open throttle held at `rpm` by a fresh absorber, as the dyno-sweep
  *  harness holds each point: the standard deviation of the absorber's
  *  filtered speed over `sampleSeconds` after `settleSeconds`, its
@@ -81,6 +104,7 @@ double heldRpmStandardDeviation(EngineSimulator& simulator, const EngineConfig& 
 } // namespace
 
 int main() {
+    starterKeyLeavesARunningEngineAlone();
     const auto catalog = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
     require(catalog.errors.empty() && !catalog.entries.empty(), "the shipped catalogue loads");
 
@@ -136,6 +160,35 @@ int main() {
         std::cout << "dyno starts cancelled before their session began: "
                   << cancelledBeforeBegin << " of " << starts << '\n';
         require(cancelledBeforeBegin == 0, "every dyno start begins its session");
+    }
+    // The key on an idling engine: its start-up air stayed shut, no flare.
+    {
+        auto runtime = std::make_unique<EngineRuntime>(findEngine(catalog, "Yamaha CP2"));
+        runtime->setRealtimeThrottleEnabled(false);
+        runtime->setRealtimeLoadProtectionEnabled(false);
+        runtime->setIgnitionEnabled(true);
+        runtime->setStarterEngaged(true);
+        runtime->start();
+        const auto begun = std::chrono::steady_clock::now();
+        const auto highestUntil = [&](double seconds) {
+            auto highest = 0.0;
+            while (runtime->snapshot().simulationTimeSeconds < seconds) {
+                require(std::chrono::steady_clock::now() - begun < std::chrono::seconds(60), "the engine runs");
+                highest = std::max(highest, runtime->snapshot().rpm);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return highest;
+        };
+        (void)highestUntil(2.0);
+        runtime->setStarterEngaged(false);
+        (void)highestUntil(9.0);
+        const auto idling = highestUntil(11.0);
+        runtime->setStarterEngaged(true);
+        const auto pressed = highestUntil(13.0);
+        runtime->stop();
+        std::cout << "highest speed idling " << idling << " rpm, with the starter key held " << pressed << " rpm\n";
+        require(idling > 700.0, "the engine idles");
+        require(pressed < 1.1 * idling, "the starter key leaves a running engine alone");
     }
     std::cout << "PASS: the dyno absorber holds light shafts and every start begins\n";
     return EXIT_SUCCESS;

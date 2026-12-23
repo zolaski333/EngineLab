@@ -99,9 +99,17 @@ double targetRpm(const enginelab::EngineConfig& config, double pedal) {
     input.driverThrottle = pedal;
     input.idleRpm = config.idleRpm;
     input.revLimitRpm = config.ignition.revLimitRpm;
-    if (config.transmission.centrifugalClutch)
+    if (config.transmission.centrifugalClutch) {
+        input.rollerWeights = true;
+        input.rollerMassGrams = config.transmission.variatorRollerMassGrams;
+        input.springForceRatio = config.transmission.variatorSpringForceRatio;
+        input.displacementLitres = enginelab::engineDisplacementLitres(config);
         input.centrifugalLockRpm = enginelab::VariatorControl::centrifugalLockRpm(
             config.transmission.centrifugalClutchEngageRpm, config.idleRpm);
+    } else {
+        input.cruiseRpm = config.transmission.variatorCruiseRpm;
+        input.fullThrottleRpm = config.transmission.variatorFullThrottleRpm;
+    }
     return enginelab::VariatorControl::targetEngineRpm(input);
 }
 
@@ -134,6 +142,47 @@ void checkPureFunctions() {
         "a centrifugal clutch is open at idle");
     require(enginelab::VariatorControl::centrifugalClutchPressure(1.35 * engage, 0.0, 1'700.0) == 1.0,
         "and fully shut at its lock speed");
+}
+
+/** A scooter's speed is its rollers' and spring's, a car's the two speeds
+    it is given: they were the same law (owner 2026-12-23). */
+void checkTwoVariators() {
+    using enginelab::VariatorControl;
+    enginelab::VariatorInput car;
+    car.idleRpm = 1'700.0;
+    car.revLimitRpm = 8'500.0;
+    car.centrifugalLockRpm = VariatorControl::centrifugalLockRpm(0.0, 1'700.0);
+    auto scooter = car;
+    car.centrifugalLockRpm = 0.0;
+    scooter.rollerWeights = true;
+    scooter.displacementLitres = 0.125;
+    const auto carLight = VariatorControl::targetEngineRpm(car);
+    const auto scooterLight = VariatorControl::targetEngineRpm(scooter);
+    require(carLight == 1.5 * 1'700.0, "a car's default stays 1.5 x idle foot-light");
+    require(scooterLight > 1.8 * carLight, "a scooter revs foot-light where a car hums");
+    scooter.driverThrottle = car.driverThrottle = 1.0;
+    const auto full = VariatorControl::targetEngineRpm(scooter);
+    require(std::abs(full - 0.85 * 8'500.0) < 1.0e-6, "unset, the rollers hold 0.85 x the limit flat out");
+
+    const auto fitted = VariatorControl::rollerMassGramsFor(full, 0.125);
+    require(fitted > 8.0 && fitted < 15.0, "a 125 cc's fitted rollers weigh what a 125's do");
+    require(VariatorControl::rollerMassGramsFor(full, 0.050) < 8.0, "and a 50 cc's less");
+    scooter.rollerMassGrams = fitted;
+    require(std::abs(VariatorControl::targetEngineRpm(scooter) - full) < 1.0e-6, "the fitted mass holds that speed");
+    scooter.rollerMassGrams = 0.8 * fitted;
+    const auto lighter = VariatorControl::targetEngineRpm(scooter);
+    require(std::abs(lighter / full - std::sqrt(1.0 / 0.8)) < 1.0e-6, "lighter rollers hold it higher, as the root");
+    scooter.rollerMassGrams = 1.3 * fitted;
+    require(VariatorControl::targetEngineRpm(scooter) < full, "heavier ones lower");
+    scooter.rollerMassGrams = fitted;
+    scooter.springForceRatio = 1.2;
+    require(VariatorControl::targetEngineRpm(scooter) > 1.09 * full, "a stiffer rear spring raises it");
+
+    car.cruiseRpm = 2'200.0;
+    car.fullThrottleRpm = 6'000.0;
+    require(VariatorControl::targetEngineRpm(car) == 6'000.0, "a car's CVT holds the speed it is given flat out");
+    car.driverThrottle = 0.0;
+    require(VariatorControl::targetEngineRpm(car) == 2'200.0, "and the one it is given foot-light");
 }
 
 /** Launch at a steady pedal and drive until the vehicle passes `speedKmh`. */
@@ -230,11 +279,12 @@ void checkSelector() {
 
 int main() {
     checkPureFunctions();
+    checkTwoVariators();
     checkSelector();
     std::printf("launches\n");
     checkLaunchAndHold(false, 0.3, 55.0);
     checkLaunchAndHold(false, 1.0, 120.0);
-    checkLaunchAndHold(true, 0.3, 50.0);
+    checkLaunchAndHold(true, 0.3, 80.0);
     checkLaunchAndHold(true, 1.0, 100.0);
     checkCreepAndIdle();
     std::printf("stops\n");

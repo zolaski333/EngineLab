@@ -214,7 +214,15 @@ the crank and flywheel, injectors, throttles, intake runners and plenum,
 the airbox and inlet duct, the turbo, the gearbox, the air (altitude and
 temperature). Changes that the running engine can take are applied live;
 others restart it (speed and temperatures start over). The inspector's
-*Reset* button goes back to the values the part had when you selected it.
+*Reset* button goes back to the values the part had when you selected it. The
+camera stays where you left it, even when the engine restarts.
+
+The gearbox shows only what its type has: a clutch time and a torque lift on a
+manual, the ignition cut on a quickshifter, the hand-over and its torque cut
+on a dual clutch. A CVT has its two end ratios and the engine speeds it holds
+foot-light and flat out. A scooter's CVT has its rollers' mass (lighter ones
+let the engine rev higher), its rear spring and the speed its clutch bites at.
+The crankshaft has the starter's speed.
 
 **Design > Edit engine JSON…** shows the whole engine file and applies it the
 same way. Every change shows the amber lamp on the engine plate until you save
@@ -335,7 +343,7 @@ these parts runs and sounds as before.
 | Nitrous | *Fit a kit...* (100 hp wet shot, 10 lb bottle, disarmed) | arm it with *Nitrous* in Drive; with *Push button* on, it sprays only while `=` is held |
 | Active exhaust valve | *Fit a bypass valve* | *Automatic / Shut / Open* here, in Drive, or `-` |
 | Engine brake | *Fit an engine brake* (four-stroke) | `0` steps through its stages, then off |
-| Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how the plate closes: *Closes as it opens* (0.1 s, the default), *Own closing lag* (seconds), *Instant* | taken live |
+| Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how fast the plate moves: *Default, 0.1 s*, *Own lags* (opening and closing, in seconds), *Instant* | taken live |
 | VTEC | *Fit VTEC cams* (not on a two-stroke) | *VTEC on / off*, engagement speed, hysteresis, minimum throttle |
 | Anti-lag | turbocharged petrol only | *Rally* or *Launch*; on/off here or in Drive |
 | Launch control | set a launch speed (0 = off) | holds that speed standing in gear under throttle |
