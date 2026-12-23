@@ -774,6 +774,7 @@ private:
         }
 
         pathSelector_.setTextWhenNothingSelected("Exhaust path");
+        pathSelector_.setComponentID("exhaust-path");
         pathSelector_.onChange = [this] {
             const auto nextPathIndex = std::max(0, pathSelector_.getSelectedItemIndex());
             if (nextPathIndex != selectedPathIndex_ && !commitSelectedComponentEdits()) {
@@ -788,6 +789,7 @@ private:
             rebuildAll();
         };
         newPathButton_.setButtonText("+ PATH");
+        newPathButton_.setComponentID("exhaust-new-path");
         newPathButton_.setTooltip(
             "Creates a path and moves the selected cylinder into it, so no path is ever empty.");
         newPathButton_.onClick = [this] { createPath(); };
@@ -1138,7 +1140,7 @@ private:
                 juce::dontSendNotification);
         }
         const auto canLeaveSourceNonEmpty = path != nullptr && path->cylinderIds.size() > 1U;
-        newPathButton_.setEnabled(canLeaveSourceNonEmpty && working_.exhaustPaths.size() < 8U);
+        newPathButton_.setEnabled(canLeaveSourceNonEmpty);
         moveCylinderButton_.setEnabled(canLeaveSourceNonEmpty
             && destinationPathSelector_.getNumItems() > 0);
         deletePathButton_.setEnabled(working_.exhaustPaths.size() > 1U);
