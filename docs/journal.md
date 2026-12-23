@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A09: real-time margin of the 18 catalogue engines, on a quiet machine
+
+- `RealtimeBudgetHarness --free-run --with-audio --gas-view`, 3 s then 4 s, six rounds with the order of the two speeds alternating, the first dropped; the machine was otherwise idle (nothing over 0.3 % of the CPU before rounds 1-5). Factor: worst of five rounds at 95 % / 80 % of redline (1 = break-even).
+- Tightest: Hayabusa 1.10 / 1.18, CP4 1.10 / 1.26, K20A 1.15 / 1.30, flat-6 1.18 / 1.28, 13B 1.18 / 1.30, 2JZ 1.19 / 1.36. Then Audi I5 1.28 / 1.37, LS3 1.30 / 1.46, CP3 1.41 / 1.55, EJ25 1.44 / 1.50, RD350 1.45 / 1.65; the other seven about 1.8 or more.
+- None is under 1, and the rounds of one point agree within 5 %. Six of 18 are under 1.2 at 95 %, so a margin of 1.3 (proposed, not adopted) would be missed by seven at that speed and by four at 80 %.
+- Sound thread: 18-41 % of its block on average, 31-65 % at the 99th percentile; the V12 57-59 % and 65-88 %. In four of five kept rounds the V12's free run at 95 % lost pressure samples and is not a valid point; at the normal pace, twice for 10 s, it lost none.
+- Not measured: where the five tightest engines spend their time (needs a build with symbols), the 3-D view's motion blur, another PC. The audit's figures came from a loaded machine and do not compare.
+
 ## 2026-12-23 — A04: five small errors of the audit (LOG-02, LOG-03, INT-14, INT-15, SON-04)
 
 - LOG-02: the mean-work torque shown divided a cycle's work by 4 pi whatever the engine: half on a two-stroke, 1.5 times on a rotary. LOG-03: every cylinder showed the engine's average exhaust temperature; now its own port's, over the same time, so their mean is the engine's. A K20A with cylinder 1 advanced 22 deg: 592 C against 600 (all within 0.01 C before).
