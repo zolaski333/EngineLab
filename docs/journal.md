@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed, not fixed
+
+- Cuts counted per cylinder over 10 s, 17 petrol engines, held 110 rpm under the limit and free at it. Spread = (most - least) / mean. The 120 Hz clock locks to an engine near 7,200 rpm: the flat-6 at its limiter reads 7,200.06 rpm and 150 %, the Audi I5 59 %, a K20A limited at 7,310 165 %. The others at the limiter: 0.4-7 %, the big twin 15 %.
+- Two tries at a cut counted in each cylinder's own cycles, on `claude/inacheve-A13`: with anti-lag's golden-ratio stagger (spread at the limiter 2-14 %, held 0-21 %), then every other firing in the firing order (2-12 %, held 0-21 %). The locked engines are mended (flat-6 10 %, I5 11 %), but the RD350 goes from 0.4 to 12 % and the 13B from 3.5 to 9.5 %: the 5 % asked is not met.
+- Freed from the clock, the flat-6's limiter speed rises 1.5 % and the I5's 3.3 % (1 % asked).
+- Rendered clips, same scenario, 0.16.0 against the second try: the flat-6 at the limiter loses 10 dB in 20-80 Hz (a 60 Hz line), its total -0.5 dB; the I5 -1.4 dB. Not listened to.
+- Not tried: a cut owed to the cylinder that has had the fewest, hard cuts included.
+
 ## 2026-12-23 — A14: both axles brake with the tyre grip limit on (PHY-03)
 
 - With the limit on, a two-wheel drive braked through its driven wheels only. 100-0 km/h, clutch in, friction 0.95, brakes able to give 1 g (`EngineLab.VehicleDynamics`): front drive 0.65 g and 60 m before (first version of the test, the driven wheel spinning at the start), 0.96 g and 41 m after; rear drive 0.94 g, all-wheel 0.96 g, motorcycle 0.88 g (its front tyre at its limit, the driven wheel's inertia the catalogue's).
