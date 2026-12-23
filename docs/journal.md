@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — Where the five tightest engines spend their step (A09)
+
+- `SamplingProfiler` on the `/Zi` tree, 12 s an engine, free run at 95 % of the redline, audio and gas view on, one run each. Shares of the CPU sampled inside `EngineSimulator::step` on the simulation thread.
+- Outside the worker pool: Hayabusa 80 %, CP4 77 %, K20A 87 %, flat-6 73 %, 13B 85 %; the Merlin 46 %.
+- The first line on all five is the cylinder pass's sequential loop: 38, 35, 40, 47 and 41 % of the step. The Merlin's cylinder pass is not in its serial list. The exhaust network's own call follows (4-13 %), then the publishing of the cylinders' state (6-9 %).
+- `pow` is the first function of that serial part on the five (11-13 %).
+- Nothing was changed: a lead, not a gain. Fork-join per cylinder with woken threads is refuted; what the resident pool would cost on 4 to 6 cylinders was not measured here.
+
 ## 2026-12-23 — A10: the energy balance reaches the gas networks
 
 - `DynoSweepHarness --energy-balance` now books each network: energy through the valves and the openings, turbine work, wall heat to the air, fuel burnt in the pipes, energy stored in gas and walls. 18 engines, 48 full-load points (step 2,500 rpm, 1 s settling, 1 s window).
