@@ -1286,6 +1286,17 @@ target_compile_definitions(EngineLabEngineFileVersionTests PRIVATE
 enginelab_set_warnings(EngineLabEngineFileVersionTests)
 add_test(NAME EngineLab.EngineFileVersion COMMAND EngineLabEngineFileVersionTests)
 
+# No damaged engine file, script, ECU table, datalog or impulse response closes
+# the program or holds it: files of the repository, changed from a fixed seed.
+add_executable(EngineLabDamagedFilesTests DamagedFilesTests.cpp)
+target_link_libraries(EngineLabDamagedFilesTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog EngineLab::Calibration
+    EngineLab::Scripting EngineLab::Runtime EngineLab::Audio nlohmann_json::nlohmann_json)
+target_compile_definitions(EngineLabDamagedFilesTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabDamagedFilesTests)
+add_test(NAME EngineLab.DamagedFiles COMMAND EngineLabDamagedFilesTests)
+set_tests_properties(EngineLab.DamagedFiles PROPERTIES TIMEOUT 300)
+
 # Every off-by-default switch of an engine file is in the list the app's
 # "Features off by default" window shows (OffByDefaultFeatures.hpp).
 add_executable(EngineLabOffByDefaultFeaturesTests OffByDefaultFeaturesTests.cpp)

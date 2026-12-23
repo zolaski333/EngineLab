@@ -41,6 +41,8 @@ file formats, always with an in-memory migration).
   cylinders over and over: the flat-6 cut one 598 times in 10 s and another 37.
   The flat-6 and the Audi I5 sound different at the limiter, and turn 1.5 and
   3.3 % faster there. An engine revved with no load can now bounce on it.
+- **A damaged impulse response no longer freezes the program.** A sound file
+  whose header claims thousands of channels was read for ever; it is refused.
 
 ### Added
 

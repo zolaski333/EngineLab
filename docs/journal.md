@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A34: damaged files (TST-02); a WAV header that read for ever
+
+- `EngineLab.DamagedFiles` changes files of the repository from a fixed seed. No crash and nothing over 32 ms in 1,000,000 inputs each for JSON engines, scripts, ECU tables and datalogs, 120,000 YAML engines, 20,000 sounds. A million was asked for all six: the YAML and the sounds are short of it.
+- Found: a WAV of 12,801 channels never ended. JUCE's WAV and AIFF readers fill a 5,760-byte buffer by whole frames; a larger frame fits none. `loadImpulseResponseFile` now refuses over 64 channels or 64 bits; the test holds that header.
+- Under MSVC's memory checker (`-DENGINELAB_ENABLE_SANITIZERS=ON`): 30,000 JSON, 60,000 scripts, 100,000 tables, 200,000 datalogs, 6,000 YAML and 1,500 sounds, nothing reported.
+- The test reports the input of a crash or of 60 s without progress (checked with an abort and a bad write put in on purpose). Not covered: the settings file, the crash recovery file, FLAC, Ogg and MP3 headers, engines played after a damaged load.
+
 ## 2026-12-23 — A32: engine files that last (FIC-02, FIC-04)
 
 - A key this version does not read is kept with its place and value (`EngineConfig::unreadSettings`) and written back by a save; the notice stays. Checked in JSON and YAML, at the top, in the engine, in a known block and in every cylinder; a list whose length changed keeps none, or a value could land on another element. Without the write-back 7 checks fail.
