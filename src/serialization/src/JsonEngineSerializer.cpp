@@ -885,6 +885,8 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
+    if (config.vehicle.drivenAxleBrakeFraction > 0.0)
+        document["engine"]["vehicle"]["driven_axle_brake_fraction"] = config.vehicle.drivenAxleBrakeFraction;
     if (config.solver.exhaustOutletRefinementMm > 0.0)
         document["engine"]["solver"]["exhaust_outlet_refinement_mm"] = config.solver.exhaustOutletRefinementMm;
     // Only a measured limit: an uncalibrated file is unchanged.
@@ -1358,6 +1360,7 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 vehicle.value("driven_axle_layout",
                     std::string { drivenAxleLayoutName(
                         config.vehicle.drivenAxleLayout) }));
+            config.vehicle.drivenAxleBrakeFraction = vehicle.value("driven_axle_brake_fraction", config.vehicle.drivenAxleBrakeFraction);
             config.vehicle.drivenAxleWeightFraction = vehicle.value("driven_axle_weight_fraction", config.vehicle.drivenAxleWeightFraction);
             config.vehicle.wheelbaseM =
                 vehicle.value("wheelbase_m", config.vehicle.wheelbaseM);

@@ -583,7 +583,10 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "driven_axle_weight_fraction" << YAML::Value << config.vehicle.drivenAxleWeightFraction
         << YAML::Key << "wheelbase_m" << YAML::Value << config.vehicle.wheelbaseM
         << YAML::Key << "center_of_gravity_height_m" << YAML::Value << config.vehicle.centerOfGravityHeightM
-        << YAML::Key << "maximum_brake_force_n" << YAML::Value << config.vehicle.maximumBrakeForceN << YAML::EndMap
+        << YAML::Key << "maximum_brake_force_n" << YAML::Value << config.vehicle.maximumBrakeForceN;
+    if (config.vehicle.drivenAxleBrakeFraction > 0.0)
+        out << YAML::Key << "driven_axle_brake_fraction" << YAML::Value << config.vehicle.drivenAxleBrakeFraction;
+    out << YAML::EndMap
         << YAML::Key << "intake" << YAML::Value << YAML::BeginMap
         << YAML::Key << "plenum_volume_l" << YAML::Value << config.intake.plenumVolumeLitres
         << YAML::Key << "throttle_diameter_mm" << YAML::Value << config.intake.throttleDiameterMm
@@ -1417,6 +1420,7 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             if (vehicle["center_of_gravity_height_m"])
                 config.vehicle.centerOfGravityHeightM =
                     vehicle["center_of_gravity_height_m"].as<double>();
+            if (vehicle["driven_axle_brake_fraction"]) config.vehicle.drivenAxleBrakeFraction = vehicle["driven_axle_brake_fraction"].as<double>();
             if (vehicle["maximum_brake_force_n"]) config.vehicle.maximumBrakeForceN = vehicle["maximum_brake_force_n"].as<double>();
         }
         if (const auto valve = engine["exhaust_valve"]) {

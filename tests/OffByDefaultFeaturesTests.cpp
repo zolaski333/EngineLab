@@ -77,6 +77,7 @@ constexpr DesignChoice designChoices[] {
     { "engine.rotary", "a rotary's rotors: the engine's cycle" },
     { "engine.forced_induction.unit_sizes", "turbocharger sizes, all 1 by default: not on or off" },
     { "engine.ignition.knock_limit_curve", "a measured knock limit, written by the designer" },
+    { "engine.vehicle.driven_axle_brake_fraction", "a brake split typed in; 0, derived from the weight" },
 };
 
 [[nodiscard]] std::string parentOf(const std::string& path) {

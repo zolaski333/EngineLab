@@ -519,6 +519,18 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         return std::clamp(dynamicNormalForce, 0.0, totalNormalForce);
     };
     const auto brakeForceCapacity = vehicle.maximumBrakeForceN * brakePressure;
+    // With the grip limit, each axle brakes through its own tyres. The driven
+    // one through its wheel, below; the other has no wheel of its own here and
+    // brakes the vehicle. Without it, one rigid road contact takes it all.
+    const auto splitBrakes = vehicle.tyreGripLimitEnabled && vehicle.drivenAxleLayout != DrivenAxleLayout::all;
+    auto drivenBrakeShare = 1.0;
+    if (splitBrakes) {
+        const auto transfer = vehicle.tireFrictionCoefficient * vehicle.centerOfGravityHeightM / vehicle.wheelbaseM;
+        drivenBrakeShare = vehicle.drivenAxleBrakeFraction > 0.0 ? vehicle.drivenAxleBrakeFraction
+            : std::clamp(vehicle.drivenAxleWeightFraction
+                  + (vehicle.drivenAxleLayout == DrivenAxleLayout::front ? transfer : -transfer), 0.0, 1.0);
+    }
+    const auto drivenBrakeCapacity = splitBrakes ? brakeForceCapacity * drivenBrakeShare : brakeForceCapacity;
     // The tire relaxation time is much shorter than the public simulation step.
     // Integrating that stiff coupling at 1 ms keeps the result stable at every time scale
     // without weakening the physical tire stiffness or hiding instability behind clamps.
@@ -599,7 +611,7 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
             ? std::copysign(1.0, previousWheelOmega)
             : (std::abs(previousVehicleSpeed) > 0.01
                 ? std::copysign(1.0, previousVehicleSpeed) : 0.0);
-        const auto brakeTorque = brakeForceCapacity
+        const auto brakeTorque = drivenBrakeCapacity
             * vehicle.tireRadiusM * motionSign;
 
         // Driven-tyre longitudinal force and wheel-brake torque are resolved
@@ -736,13 +748,18 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
                 ? std::copysign(1.0, previousVehicleSpeed)
                 : (std::abs(unretardedForce) > 1.0e-6
                     ? std::copysign(1.0, unretardedForce) : 0.0);
+            const auto freeAxleBrakeCapacity = splitBrakes
+                ? std::min(brakeForceCapacity - drivenBrakeCapacity,
+                      vehicle.tireFrictionCoefficient * std::max(0.0, totalNormalForce - normalForce))
+                : 0.0;
             const auto roadLoadCapacity =
-                requestedLoad * vehicle.maximumBrakeForceN;
+                requestedLoad * vehicle.maximumBrakeForceN + freeAxleBrakeCapacity;
             const auto roadLoadMagnitude = vehicleIsMoving
                 ? roadLoadCapacity
                 : std::min(roadLoadCapacity, std::abs(unretardedForce));
             roadLoadForce = roadLoadMagnitude * loadDirection;
-            lastRoadLoadForce = roadLoadForce;
+            // The gauge shows the load asked for, not the brakes.
+            lastRoadLoadForce = std::min(roadLoadMagnitude, requestedLoad * vehicle.maximumBrakeForceN) * loadDirection;
             longitudinalAccelerationMps2_ =
                 (lastTireForce - aeroForce - rollingForce - roadLoadForce)
                 / vehicle.massKg;
@@ -790,7 +807,7 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         wheelInputWork += wheelTorque * meanWheelOmega * mechanicalDt;
         roadWork += (std::abs(aeroForce) + std::abs(rollingForce)) * std::abs(meanVehicleSpeed) * mechanicalDt;
         roadLoadWork += std::abs(roadLoadForce * meanVehicleSpeed) * mechanicalDt;
-        brakeWork += brakeForceCapacity * vehicle.tireRadiusM * std::abs(meanWheelOmega) * mechanicalDt;
+        brakeWork += drivenBrakeCapacity * vehicle.tireRadiusM * std::abs(meanWheelOmega) * mechanicalDt;
         if (vehicle.tyreGripLimitEnabled)
             tireSlipWork += std::abs(lastTireForce * slipVelocity)
                 * mechanicalDt;

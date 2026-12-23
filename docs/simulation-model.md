@@ -1208,6 +1208,10 @@ bounded by grip. The normal load on the driven axle responds to traction and to
 the quasi-static transfer `m*a*h/L`; forward acceleration loads a rear-wheel
 drive, unloads a front-wheel drive and keeps the total weight available for
 all-wheel drive. Drag, rolling resistance and brakes then dissipate the energy.
+With the grip limit on, a two-wheel drive brakes on both axles: the driven one
+through its wheel, the other straight on the vehicle, each within its own
+tyres' grip. The driven axle's share is `vehicle.driven_axle_brake_fraction`,
+or, at 0 (default), its share of the load at the hardest stop the tyres allow.
 The runtime sub-samples this coupling at 1 ms.
 
 ### Shift styles

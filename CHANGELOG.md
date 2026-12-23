@@ -28,6 +28,10 @@ file formats, always with an in-memory migration).
   cylinders**; it stopped at eight.
 - **Interpolate in the ECU maps follows the axis values**, not the cell
   numbers, so unevenly spaced speeds fill in a straight line.
+- With the tyre grip limit on, a two-wheel-drive vehicle brakes on both axles.
+  Only the driven axle braked: a front-driven car needed 60 m to stop from
+  100 km/h where it now takes 41. *Vehicle… > Driven axle braking* sets the
+  split; left at 0 it follows the weight. Nothing changes with the limit off.
 
 ### Added
 

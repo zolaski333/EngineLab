@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A14: both axles brake with the tyre grip limit on (PHY-03)
+
+- With the limit on, a two-wheel drive braked through its driven wheels only. 100-0 km/h, clutch in, friction 0.95, brakes able to give 1 g (`EngineLab.VehicleDynamics`): front drive 0.65 g and 60 m before (first version of the test, the driven wheel spinning at the start), 0.96 g and 41 m after; rear drive 0.94 g, all-wheel 0.96 g, motorcycle 0.88 g (its front tyre at its limit, the driven wheel's inertia the catalogue's).
+- The other axle has no wheel of its own in the model: it brakes the vehicle, within its tyres' grip. It cannot lock, and its wheel's inertia is not counted.
+- The split: `vehicle.driven_axle_brake_fraction`, 0 = the load's share at the hardest stop; written in a file only when set.
+- Limit off (the default): K20A, LS3 and 2JZ, the harness's `cruise` and `pull` runs, six CSVs byte-identical to 0.16.0's binary.
+- Not measured: a real vehicle's stopping distance, the brakes' heat, the field in *Vehicle…* by eye.
+
 ## 2026-12-23 — A09: real-time margin of the 18 catalogue engines, on a quiet machine
 
 - `RealtimeBudgetHarness --free-run --with-audio --gas-view`, 3 s then 4 s, six rounds with the order of the two speeds alternating, the first dropped; the machine was otherwise idle (nothing over 0.3 % of the CPU before rounds 1-5). Factor: worst of five rounds at 95 % / 80 % of redline (1 = break-even).
@@ -16,7 +24,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 ## 2026-12-23 — A04: five small errors of the audit (LOG-02, LOG-03, INT-14, INT-15, SON-04)
 
 - LOG-02: the mean-work torque shown divided a cycle's work by 4 pi whatever the engine: half on a two-stroke, 1.5 times on a rotary. LOG-03: every cylinder showed the engine's average exhaust temperature; now its own port's, over the same time, so their mean is the engine's. A K20A with cylinder 1 advanced 22 deg: 592 C against 600 (all within 0.01 C before).
-- INT-14: "+ PATH" stopped at eight paths; a V16 now gets sixteen. INT-15: *Interpolate* went by cell number, not by the axis: on 0-800-1,500-2,500 rpm its middle cells were off by up to 2 of 25.
+- INT-14: "+ PATH" stopped at eight paths; a V16 now gets sixteen. INT-15: *Interpolate* went by cell number, not by the axis: on 0-800-1,500-2,500 rpm its middle cells were off by up to 1.7 of 25.
 - SON-04: the turbo's sound holds its pressure ratio under 3.5; the catalogue asks 2.5 at most, so the bound is written down, not moved.
 - `EngineLab.CylinderTelemetry` (new) and the added checks in `EngineLab.CalibrationEditing` and `EngineLab.AudioWorkshop` failed before each fix. Dyno sweeps of K20A, RD350, 13B, TDI and the K20A's six stems and mix: byte-identical to 0.16.0's binaries.
 - Not measured: the designer's sixteen-path drawing by eye, real time.

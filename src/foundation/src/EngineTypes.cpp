@@ -1221,6 +1221,7 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("vehicle.centerOfGravityHeightM", config.vehicle.centerOfGravityHeightM, 0.05, 3.0)
         || config.vehicle.centerOfGravityHeightM >= config.vehicle.wheelbaseM
         || outOfRange("vehicle.maximumBrakeForceN", config.vehicle.maximumBrakeForceN, 0.0, 1.0e8)
+        || outOfRange("vehicle.drivenAxleBrakeFraction", config.vehicle.drivenAxleBrakeFraction, 0.0, 1.0)
         || outOfRange("combustionCalibration.baseIgnitionDelaySeconds", config.combustionCalibration.baseIgnitionDelaySeconds, 0.0, 0.02)
         || outOfRange("combustionCalibration.ignitionDelayTemperatureExponent", config.combustionCalibration.ignitionDelayTemperatureExponent, 0.0, 5.0)
         || outOfRange("combustionCalibration.ignitionDelayPressureExponent", config.combustionCalibration.ignitionDelayPressureExponent, 0.0, 3.0)

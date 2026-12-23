@@ -1116,6 +1116,10 @@ struct VehicleConfig final {
     double wheelbaseM { 2.65 };
     double centerOfGravityHeightM { 0.52 };
     double maximumBrakeForceN { 14'000.0 };
+    /** The driven axle's share of the brake force, with the grip limit on;
+     * the other axle brakes the vehicle itself. 0: each axle in proportion to
+     * its load at the hardest stop the tyres allow. All-wheel drive: unused. */
+    double drivenAxleBrakeFraction { 0.0 };
     /** Whether the driven tyre may break traction and spin.
      *
      * Off by default, and deliberately so: the grip limit is a VEHICLE feature

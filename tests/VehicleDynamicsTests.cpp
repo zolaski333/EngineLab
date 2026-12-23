@@ -145,6 +145,15 @@ int main() {
             && std::abs(yamlResult.config->vehicle
                 .centerOfGravityHeightM - 0.49) < 1.0e-9,
         "schema 5 JSON/YAML must preserve vehicle load-transfer geometry");
+    require(json.encode(roundTripConfig).find("driven_axle_brake_fraction") == std::string::npos,
+        "an unset brake split is not written");
+    roundTripConfig.vehicle.drivenAxleBrakeFraction = 0.72;
+    const auto jsonSplit = json.decode(json.encode(roundTripConfig));
+    const auto yamlSplit = yaml.decode(yaml.encode(roundTripConfig));
+    require(jsonSplit && yamlSplit
+            && std::abs(jsonSplit.config->vehicle.drivenAxleBrakeFraction - 0.72) < 1.0e-9
+            && std::abs(yamlSplit.config->vehicle.drivenAxleBrakeFraction - 0.72) < 1.0e-9,
+        "JSON/YAML keep a brake split that is set");
 
     auto invalid = roundTripConfig;
     invalid.vehicle.centerOfGravityHeightM =
@@ -316,6 +325,61 @@ int main() {
         state.rpm = 2'500.0;
         require(!reportsBackPressure(turbocharged, state),
             "a pre-spool pressure transient must not latch the turbo diagnostic");
+    }
+
+    // Brakes flat to the floor from 100 km/h, clutch in, on a dry road: every
+    // tyre brakes. With the grip limit on, only the driven axle did (audit
+    // PHY-03): a rear-driven car stopped in twice the distance.
+    {
+        struct Vehicle { const char* name; enginelab::DrivenAxleLayout layout; double mass, driven, wheelbase, height; };
+        for (const auto& vehicle : { Vehicle { "front", enginelab::DrivenAxleLayout::front, 1'280.0, 0.61, 2.67, 0.52 },
+                 Vehicle { "rear", enginelab::DrivenAxleLayout::rear, 1'560.0, 0.48, 2.55, 0.52 },
+                 Vehicle { "all", enginelab::DrivenAxleLayout::all, 1'570.0, 1.0, 2.63, 0.52 },
+                 Vehicle { "motorcycle", enginelab::DrivenAxleLayout::rear, 265.0, 0.52, 1.40, 0.60 } }) {
+            for (const auto grip : { false, true }) {
+                auto config = launchConfig(vehicle.layout);
+                config.transmission.gearRatios = { 1.0 };
+                // Under 0.35 g of thrust: the driven wheel must not be spinning
+                // when the brakes come on.
+                config.transmission.maxClutchTorqueNm = 0.25 * vehicle.mass;
+                // A motorcycle's one driven wheel (the catalogue's), not a car's axle.
+                if (vehicle.mass < 500.0) config.transmission.drivenWheelInertiaKgM2 = 1.2;
+                config.vehicle.tyreGripLimitEnabled = grip;
+                config.vehicle.massKg = vehicle.mass;
+                config.vehicle.drivenAxleWeightFraction = vehicle.driven;
+                config.vehicle.wheelbaseM = vehicle.wheelbase;
+                config.vehicle.centerOfGravityHeightM = vehicle.height;
+                config.vehicle.tireFrictionCoefficient = 0.95;
+                config.vehicle.maximumBrakeForceN = vehicle.mass * 9.80665;
+                enginelab::DrivelineModel model(config);
+                model.requestGear(0);
+                enginelab::EngineState engine;
+                engine.rpm = 9'000.0;
+                engine.angularVelocityRadPerSecond = engine.rpm * 2.0 * std::numbers::pi / 60.0;
+                engine.torqueNm = 500.0;
+                enginelab::DrivelineOutput output;
+                for (int step = 0; step < 20'000 && output.vehicleSpeedMps < 100.0 / 3.6; ++step)
+                    output = model.advance(1.0 / 240.0, engine, 0.0, 1.0, 0.0);
+                require(output.vehicleSpeedMps >= 100.0 / 3.6, "the car reaches 100 km/h");
+                const auto speed = output.vehicleSpeedMps;
+                const auto from = output.vehicleDistanceM;
+                auto worstResidual = 0.0;
+                auto seconds = 0.0;
+                for (; seconds < 20.0 && output.vehicleSpeedMps > 0.01; seconds += 1.0 / 240.0) {
+                    output = model.advance(1.0 / 240.0, engine, 0.0, 0.0, 1.0);
+                    worstResidual = std::max(worstResidual, std::abs(output.energyResidualJoules));
+                }
+                const auto distance = output.vehicleDistanceM - from;
+                const auto meanG = speed * speed / (2.0 * distance) / 9.80665;
+                std::cout << "stop from 100 km/h, " << vehicle.name << (grip ? ", grip limit: " : ", no limit: ")
+                          << distance << " m, " << meanG << " g, " << seconds << " s, worst energy residual "
+                          << worstResidual << " J\n";
+                require(std::abs(output.vehicleSpeedMps) <= 0.01, "the car stops");
+                require(meanG > 0.8 && meanG < (grip ? 1.0 : 1.1), "a dry stop is 0.8 to 1.0 g");
+                for (int step = 0; step < 240; ++step) output = model.advance(1.0 / 240.0, engine, 0.0, 0.0, 1.0);
+                require(std::abs(output.vehicleSpeedMps) <= 0.01, "and stays there");
+            }
+        }
     }
 
     // A stalled engine left in gear with the clutch out: its friction holds

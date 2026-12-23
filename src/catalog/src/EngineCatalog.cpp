@@ -594,6 +594,7 @@ template <typename T>
         node, "center_of_gravity_height_m",
         value.centerOfGravityHeightM);
     assignIfPresent(node, "maximum_brake_force_n", value.maximumBrakeForceN);
+    assignIfPresent(node, "driven_axle_brake_fraction", value.drivenAxleBrakeFraction);
     return value;
 }
 
