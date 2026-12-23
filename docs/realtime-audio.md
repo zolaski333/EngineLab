@@ -300,7 +300,9 @@ stay semi-empirical until a component measurement replaces them. Its noise
 sources are independent, its telemetry steps are reconstructed at audio rate
 and the total flow is conserved when it splits between turbine and wastegate.
 The broadband filter now keeps the RMS pressure derived from its configured
-power. See also §21–24 of the architecture document.
+power. See also §21–24 of the architecture document. Its pressure ratio stops at
+3.5, a single stage's range: the catalogue asks 2.5 at most, and a designed
+engine's turbocharger above that (a file may ask 6) sounds as at 3.5.
 
 Every jet of a turbocharger (inducer, turbine, wastegate, blow-off valve)
 forms, by default, in one gas: the intake runners' mean density and speed of

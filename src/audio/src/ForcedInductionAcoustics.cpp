@@ -214,6 +214,8 @@ void ForcedInductionAcoustics::smoothTelemetry(const Input& input) noexcept {
     target.shaftSpeedRpm = std::max(0.0F, target.shaftSpeedRpm);
     target.correctedAirFlowKgPerSecond = std::max(
         0.0F, target.correctedAirFlowKgPerSecond);
+    // A single stage's range: the catalogue asks 2.5 at most. A designed
+    // engine may ask up to 6; above 3.5 its turbo sounds as at 3.5.
     target.pressureRatio = std::clamp(target.pressureRatio, 1.0F, 3.5F);
     target.compressorPowerWatts = std::max(0.0F, target.compressorPowerWatts);
     target.turbinePowerWatts = std::max(0.0F, target.turbinePowerWatts);
