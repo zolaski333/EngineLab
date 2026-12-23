@@ -329,7 +329,8 @@ on the whole selection at once:
 - `Smooth`: each cell becomes the mean of itself and its four neighbours
   (selected or not), read before the pass so the order does not matter;
 - `Interpolate`: fills the selection's rectangle bilinearly from its four
-  corner cells (a curve: linearly between its two ends);
+  corner cells (a curve: linearly between its two ends), by the axes' own
+  values: between 0 and 2,500 rpm, the 800 rpm cell is 32 % of the way;
 - a number in the field beside them, then `Set` (or Enter), `Add` or `%`:
   the selection is set to it, raised by it, or scaled by it in percent. It
   is typed as the cells read (a methanol AFR map in methanol AFR); a decimal
