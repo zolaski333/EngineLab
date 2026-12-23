@@ -22,6 +22,12 @@ file formats, always with an in-memory migration).
   stops, the sound stops, and your edits can still be saved.
 - **A graphics card that cannot draw the 3-D view shows the 2-D cutaway**
   with the reason, instead of a black view.
+- **Each cylinder shows its own exhaust temperature**, not the engine's
+  average, and the mean-work torque is right on two-strokes and rotaries.
+- **The exhaust designer splits an engine into as many paths as it has
+  cylinders**; it stopped at eight.
+- **Interpolate in the ECU maps follows the axis values**, not the cell
+  numbers, so unevenly spaced speeds fill in a straight line.
 
 ### Added
 

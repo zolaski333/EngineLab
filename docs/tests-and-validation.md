@@ -126,6 +126,7 @@ The main registered tests are:
 | `EngineLab.SessionRecovery` | (Windows) the program killed with an edit not saved, then started again: the copy is offered, restored as unsaved or refused for good; half a copy is set aside and the start is normal; Return alone does not drop the edit |
 | `EngineLab.RuntimeFailure` | an exception on the physics thread stops the engine (0 rpm, the dyno run ended), says why, and leaves the program able to stop and be destroyed |
 | `EngineLab.IncidentReport` | (Windows) the program crashed on purpose (access violation, exception, `abort`): one incident file each with the version, the error and the stack, announced at the next start; refused 3-D buffers fall back on the 2-D view |
+| `EngineLab.CylinderTelemetry` | the mean-work torque counts the work over the engine's own cycle (four-stroke, two-stroke, rotary), and each cylinder shows its own exhaust temperature, their mean the engine's |
 | `EngineLab.SourceEncoding` | no source file under `src`, `tools` or `tests` holds UTF-8 text decoded as Windows-1252 and saved again (`â€¦` for an ellipsis, `Â·` for a middle dot) |
 
 `ctest --preset windows-release -N` lists the complete set.

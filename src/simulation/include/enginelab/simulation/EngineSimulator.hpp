@@ -595,6 +595,8 @@ private:
     std::array<double, 32> exhaustRunnerPressureKpa_ {};
     std::array<double, 32> exhaustRunnerVelocityMps_ {};
     std::array<double, 32> exhaustRunnerTemperatureK_ {};
+    /** The same, over the seconds a gauge takes: shown per cylinder. */
+    std::array<double, 32> cylinderExhaustTemperatureC_ {};
     /** Network-side exhaust boundary at the two most recent network solutions.
      *
      * The exhaust network is integrated on a multirate stride, so its state is

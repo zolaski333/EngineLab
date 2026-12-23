@@ -7781,6 +7781,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             state_.coolingFanOn = false;
         }
         state_.exhaustTemperatureC = smooth(state_.exhaustTemperatureC, exhaustTarget, subDt, 0.18);
+        // Each cylinder's own, over the same time: their mean is the engine's.
+        const auto exhaustTemperatureStep = 1.0 - std::exp(-subDt * 0.18);
+        for (std::size_t index = 0; index < config_.cylinders.size(); ++index)
+            cylinderExhaustTemperatureC_[index] += (exhaustRunnerTemperatureK_[index] - 273.15
+                - cylinderExhaustTemperatureC_[index]) * exhaustTemperatureStep;
         if (exhaustTurbineFaces_.empty()) {
             state_.turbineInletTemperatureC = state_.exhaustTemperatureC;
             state_.turbineInletGasTemperatureC = state_.exhaustTemperatureC;
@@ -7850,9 +7855,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 pulse, cylinderMisfires_[index] ? 1.0 : 0.0,
                 intakeLift, exhaustLift, intakeFlowMgPerCycle_[index], exhaustFlowMgPerCycle_[index],
                 exhaustRunnerPressureKpa_[index],
-                config_.ambientTemperatureC + (state_.exhaustTemperatureC - config_.ambientTemperatureC)
-                    * std::clamp(1.0 + cylinder.efficiencyOffset, 0.8, 1.2)
-                    + (cylinderWallTemperatureC_[index] - config_.ambientTemperatureC) * 0.18,
+                cylinderExhaustTemperatureC_[index],
                 gas.temperatureK() - 273.15, gas.massKg() * 1.0e6,
                 gas.mixture().oxygenMoles, gas.mixture().fuelMoles, gas.mixture().burnedMoles,
                 intakeValveColumnVelocityMps_[index],
@@ -8901,6 +8904,7 @@ void EngineSimulator::reset() noexcept {
     reedBackflowKg_.fill(0.0);
     exhaustRunnerVelocityMps_.fill(0.0);
     exhaustRunnerTemperatureK_.fill(config_.ambientTemperatureC + 273.15);
+    cylinderExhaustTemperatureC_.fill(config_.ambientTemperatureC);
     cylinderFlowCycleStarted_.fill(false);
     instantaneousCombustionPulse_.fill(0.0);
     injectedFuelMolesThisCycle_.fill(0.0);
