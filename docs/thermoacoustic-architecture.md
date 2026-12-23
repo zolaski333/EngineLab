@@ -364,7 +364,10 @@ budget. It takes precedence over any earlier claim in this document.
 
 The LS3 holds the budget on average but its maximum reaches 5.09 ms, 22 % above
 the rate. **The Merlin V12 exceeds the budget on average** at 2,880 rpm and its
-p95 already exceeds it at 1,760 rpm: this engine does not sustain real time.
+p95 already exceeds it at 1,760 rpm. These are the figures of the day this
+section was written; the solver has been made faster since, and the V12 now
+holds real time on the reference PC (factor 1.65-1.83 in the quiet rounds of
+the journal, `RealtimeBudgetHarness --free-run`).
 Do not quote the LS3 averages alone as proof of compliance.
 
 ### Audio path

@@ -53,7 +53,8 @@ Then:
 4. press `D` for an automatic dyno run, `Tab` to cycle the side panel
    (dyno, telemetry, audio, diagnostics).
 
-Large engines (V8, V12) can fall below real time on a modest CPU; the realtime
+Large engines (V8, V12) cost the physics thread the most. They run in real time
+on the reference PC (Core i5-10600) and may not on a slower one; the realtime
 factor is shown in the diagnostics.
 
 New to EngineLab? The [user guide](docs/user-guide.md) walks through every
@@ -412,8 +413,9 @@ holds the working rules, build notes and verified traps of this repository.
   its GUI has not been checked on screen, and an unprivileged Linux run cannot raise the physics thread, so its
   real-time factor can read lower for the same engine
   (see [docs/platforms.md](docs/platforms.md)); macOS is not built at all;
-- large engines (V8, V12) are expensive for the physics thread; the application
-  shows its realtime factor so that cost is visible.
+- large engines (V8, V12) are expensive for the physics thread: the largest of
+  the catalogue have a margin on the reference PC, a slower one may not follow.
+  The application shows its realtime factor so that cost is visible.
 
 ---
 

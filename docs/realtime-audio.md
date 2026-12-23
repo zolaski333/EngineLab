@@ -351,16 +351,16 @@ out/build/windows-vs2022/tools/Release/EngineLabAudioRenderHarness.exe `
   --output out/validation/audio-stems-k20
 ```
 
-Release proof of 29 July 2026:
+Release proof of 23 December 2026 (0.16.0):
 
 | K20 stem | RMS | Peak |
 |---|---:|---:|
 | direct combustion | 0.000000 | 0.000000 |
-| dry exhaust | 0.030013 | 0.316187 |
-| exhaust IR | 0.003014 | 0.015993 |
-| intake | 0.030953 | 0.522270 |
+| dry exhaust | 0.032208 | 0.172307 |
+| exhaust IR | 0.004069 | 0.020179 |
+| intake | 0.003516 | 0.021671 |
 | forced induction | 0.000000 | 0.000000 |
-| mechanical/structure | 0.027226 | 0.114039 |
+| mechanical/structure | 0.025840 | 0.083215 |
 
 Both zeros are expected: the K20 is naturally aspirated and, as soon as the
 physical boundary takes over, cylinder pressure drives the exhaust and the

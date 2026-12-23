@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A05: stale figures in the documents, and the dependencies' commits
+
+- Remeasured on 0.16.0's own binaries, K20A and 13B: the 13B reads 210 N.m at 5,500 and 155 kW at 8,500 (the document said 233 and 169), BSFC 272-304 g/kWh for 245-278, 6 % (8,000 rpm) to 25 % (2,000) above the K20A's. The K20 stem table is redone: the intake stem is 19 dB under July's figure (RMS), the other stems within 3 dB.
+- Corrected from this journal: the turbulence term has no load in it, knock's delay under boost, the V8's and V12's real-time factors, the sequential turbos.
+- `CMakeLists.txt`: the three dependencies are checked against the commit their tag named (JUCE 8.0.13, json 3.12.0, yaml-cpp 0.8.0); a wrong commit stops the configure (a warning for a builder's own copy; both shown on yaml-cpp with a false hash). The tag stays: a shallow clone cannot ask for a hash.
+- Not done: a configure from an empty folder, the hashes compared with GitHub (no download this session), the 13B's idle.
+
 ## 2026-12-23 — A03: a failure is caught, reported and survived (LOG-04, LOG-05, INT-13)
 
 - An exception on the physics thread ended the whole program. It now stops the engine (0 rpm, a running dyno run ended), the sound is shut down and the view says so; the edits can still be saved. `EngineLab.RuntimeFailure` (new) throws on that thread.

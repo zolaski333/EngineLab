@@ -656,11 +656,12 @@ all follow it. Four-strokes and two-strokes are bit-identical to before.
   1,080 deg cycle, so a designed rotary can stage its ports; the catalogue's
   does not: Mazda's published port areas, staged, move 8,500 rpm by 0.4 %
   (journal 2026-11-01). Measured
-  (`DynoSweepHarness`, WOT): 233 N.m at 5,500 (+10 %), 169 kW at 8,500
-  (-8 %), idle 801 rpm. Its torque is flat from 2,000 to 5,500 rpm and falls
-  to 190 N.m at 8,500, where the real engine's variable intake keeps about
-  206. Its BSFC reads 245-278 g/kWh at lambda 0.9, 15-20 % above the
-  catalogue K20's: the chamber's heat loss. A real rotary at full load is
+  (`DynoSweepHarness`, WOT, 0.16.0): 210 N.m at 5,500 (-0.4 %), 155 kW at
+  8,500 (-16 %, an accepted exception), idle 801 rpm. Its torque is nearly
+  flat from 2,000 to 6,500 rpm and falls to 174 N.m at 8,500, where the real
+  engine's variable intake keeps about 206. Its BSFC reads 272-304 g/kWh at
+  lambda 0.9, 25 % above the catalogue K20's at 2,000 rpm and 6 % at 8,000:
+  the chamber's heat loss. A real rotary at full load is
   usually quoted above 300 (no measured map at a known speed was found):
   the petrol over-efficiency every engine shows, with no crevice or
   trailing-edge quench loss modelled.
@@ -783,9 +784,10 @@ spark to 10 % burned, is the measured quantity; the model's reads 13-22 deg at
 full load (`DynoSweepHarness --energy-balance`, `spark_to_ca10_deg`). The laminar
 speed follows a Metghalchi-Keck type correlation; a closure based on mean
 piston speed adds turbulence, while dilution reduces speed and efficiency. The
-turbulence term grows with load up to a full cylinder and no further: the
-piston stirs the charge, not the intake pressure, so boost does not burn it
-faster.
+turbulence term has no load in it: the piston stirs the charge, not the intake
+pressure (Tabaczynski, SAE 770647), so neither a throttle nor boost changes
+it. A throttled flame is slow because its charge holds more residual, which
+the dilution term carries.
 
 A spark misfires at random, with a probability built from the mixture's
 distance to its lean and rich limits, cranking speed, and the charge's
@@ -834,8 +836,11 @@ ECU's knock control retards in steps and gives the advance back slowly
 knock limit. Only knock above 0.45 (the diagnostics' "severe") adds damage,
 which lowers efficiency for good.
 
-The correlation is global, not multi-species kinetics, and it over-predicts
-knock under boost: the Audi I5 knocks heavily at its maker's 2.5 bar even at
+The correlation is global, not multi-species kinetics. It was once held to
+over-predict knock under boost; as used here (twice the published prefactor,
+from the spark) its delay at 118-250 bar is instead 1.4-2.8 times the ones
+published for boosted engines ([refuted.md](refuted.md), Knock; journal
+2026-11-14). What is still not explained: the Audi I5 knocks heavily at its maker's 2.5 bar even at
 the ECU's -10 deg floor, where the real engine (10:1, direct injection) holds
 it on 98 RON (journal 2026-10-22).
 
@@ -928,8 +933,8 @@ the parallel solve, each shaft its own inertia, each turbine face its own
 area, and the overspeed line is each unit's. A smaller unit spins faster and
 spools sooner. All sizes 1 run the identical-unit arithmetic unchanged (the
 catalogue bit for bit). The turbocharger's sound and its 3-D drawing stay the
-authored unit's. A sequential system (one unit cut in at speed) is not
-modelled: both units always run.
+authored unit's. Here both units always run; one that
+is cut in at speed is a sequential pair, [below](#sequential-turbochargers).
 
 `compressor_surge` (off by default) resolves the compressor duct and the
 charge in time, Greitzer's model (ASME J. Eng. Power 98, 1976): the duct's
