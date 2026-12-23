@@ -131,6 +131,9 @@ struct EngineSimulatorOptions final {
      * exhaustLedgerErrorKg): two inventory sums per coupling advance.
      * Absent: off. A diagnostic; it reads the network and changes nothing. */
     std::optional<bool> exhaustMassLedger;
+    /** Keep every gas network's energy ledger (EngineSimulator::energyAudit).
+     * Absent: off. A diagnostic; it reads the networks and changes nothing. */
+    std::optional<bool> networkEnergyLedger;
     /** Diagnostic exhaust Courant number. Absent keeps the production 0.8. */
     std::optional<double> exhaustMaximumCourantNumber;
     /** Diagnostic exhaust time integration: true takes one forward-Euler
@@ -428,6 +431,18 @@ public:
         return physicalExhaustNetwork_ ? physicalExhaustNetwork_->unburnedPocketCounters()
                                        : gasdynamics::UnburnedPocketCounters {};
     }
+    /** The gas networks' energy ledgers since they were built, and the energy
+     *  the cylinders' gas holds now. Read on the simulation thread. */
+    struct EnergyAudit final {
+        gasdynamics::NetworkEnergyLedger exhaust;
+        /** The runners and manifolds: `fromCylindersJ` is negative when they
+         *  feed the cylinders. */
+        gasdynamics::NetworkEnergyLedger intake;
+        /** A two-stroke's tract up to the crankcase. */
+        gasdynamics::NetworkEnergyLedger inletTract;
+        double cylinderGasJ { 0.0 };
+    };
+    [[nodiscard]] EnergyAudit energyAudit() const noexcept;
     [[nodiscard]] std::size_t exhaustActiveUnburnedPocketCount() const noexcept {
         return physicalExhaustNetwork_ ? physicalExhaustNetwork_->activeUnburnedPocketCount() : 0;
     }

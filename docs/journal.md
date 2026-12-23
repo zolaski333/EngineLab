@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-23 — A10: the energy balance reaches the gas networks
+
+- `DynoSweepHarness --energy-balance` now books each network: energy through the valves and the openings, turbine work, wall heat to the air, fuel burnt in the pipes, energy stored in gas and walls. 18 engines, 48 full-load points (step 2,500 rpm, 1 s settling, 1 s window).
+- Networks: no gap at the fourth decimal of the fuel's energy on any point. Cylinders (heat released less work, wall heat and valve flows, against what their gas holds): 0.5 % or less on 47 points; the TDI at 4,500 rpm 0.66 %. Ring blow-by and the injected fuel's own enthalpy are not named, so they are in that gap; which of them makes the TDI's was not measured.
+- After 1 s of settling the exhaust still stores 1-21 % of the fuel's energy (the pipes warming): a balance at the outlet needs a longer hold.
+- The main CSV is byte-identical with the instrument on, off, and on 0.16.0's binary. `EngineLab.EnergyBalance` now checks both gaps and that a 2 % leak of the outflow is seen (-0.53 % of the fuel on the K20A).
+- Not done: PHY-04 (no dissociation in the two-stroke, rotary and diesel). `tools/fuel_air_cycle.py` needs Cantera, not installed, and the harness's petrol table takes the full, not the trapped, compression ratio and stops at 14:1.
+
 ## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed, not fixed
 
 - Cuts counted per cylinder over 10 s, 17 petrol engines, held 110 rpm under the limit and free at it. Spread = (most - least) / mean. The 120 Hz clock locks to an engine near 7,200 rpm: the flat-6 at its limiter reads 7,200.06 rpm and 150 %, the Audi I5 59 %, a K20A limited at 7,310 165 %. The others at the limiter: 0.4-7 %, the big twin 15 %.

@@ -119,6 +119,12 @@ public:
                                              double efficiency,
                                              bool nozzleAndRotor = false) noexcept;
     [[nodiscard]] double restrictionWorkJ(std::size_t interfaceIndex) const noexcept;
+    /** The parts' ledgers together (ExhaustGasNetworkConfig::keepEnergyLedger). */
+    [[nodiscard]] NetworkEnergyLedger energyLedger() const noexcept {
+        NetworkEnergyLedger total;
+        for (const auto& part : parts_) total.add(part->energyLedger());
+        return total;
+    }
 
 private:
     struct Place final {

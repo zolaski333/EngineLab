@@ -114,7 +114,7 @@ std::optional<double> fixedLambda;
 // --map-kpa: the pedal its integral controller moves, carried from point to
 // point as the sweep's warm start is; each engine starts a third open.
 double heldThrottle = 0.35;
-constexpr std::array<std::string_view, 34> energyColumnNames {
+constexpr std::array<std::string_view, 51> energyColumnNames {
     "engine", "mode", "target_rpm", "actual_rpm", "throttle", "map_kpa", "lambda",
     "compression_ratio", "power_kw", "bsfc_g_kwh", "fuel_kw", "completeness",
     "flame_efficiency", "eta_gross_metered", "eta_gross_burnt", "eta_net_metered",
@@ -122,6 +122,11 @@ constexpr std::array<std::string_view, 34> energyColumnNames {
     "share_wall", "share_wall_sealed", "share_exhaust", "share_unburnt", "share_sum",
     "exhaust_fuel_share", "diluent_at_spark", "advance_deg",
     "spark_to_ignition_deg", "spark_to_ca10_deg", "ca10_to_ca90_deg", "ca50_atdc_deg",
+    // Shares of the fuel's power, gas networks included. `_gap` is what a
+    // box gained that its named flows do not explain.
+    "exh_from_cylinders", "exh_to_outlets", "exh_turbine", "exh_wall_to_air", "exh_reaction", "exh_stored", "exh_gap",
+    "int_to_cylinders", "int_from_plenum", "int_wall_to_air", "int_stored", "int_gap",
+    "tract_gap", "cyl_stored", "cyl_gap", "leak_injected", "network_gap",
 };
 constexpr std::array<std::string_view, 40> dynoColumnNames {
     "engine", "cylinders", "target_rpm", "actual_rpm", "torque_nm",
@@ -212,7 +217,20 @@ struct EnergyWindow final {
     double sparkToBurn50Deg {};
     double burn10To90Deg {};
     double burnAngleSamples {};
+    /** The gas networks and the cylinders' gas over the window. */
+    enginelab::EngineSimulator::EnergyAudit audit {};
 };
+
+/** --energy-leak s: the share of the exhaust's outflow left out of the books,
+ *  to see that the ledger finds it. */
+double energyLeakShare = 0.0;
+
+void captureAudit(EnergyWindow& window, const enginelab::EngineSimulator::EnergyAudit& audit, double sign) noexcept {
+    window.audit.exhaust.add(audit.exhaust, sign);
+    window.audit.intake.add(audit.intake, sign);
+    window.audit.inletTract.add(audit.inletTract, sign);
+    window.audit.cylinderGasJ += sign * audit.cylinderGasJ;
+}
 
 /** Forward crank angle from `from` to `to` within one cycle; NaN if either
  *  phase is missing (-1). */
@@ -430,7 +448,10 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
             absorberOutput.brakeTorqueNm;
         if (step == settleSteps) {
             sampleStartTimeSeconds = simulator.state().simulationTimeSeconds;
-            if (energyBalance) captureLedger(energy, simulator.state(), -1.0);
+            if (energyBalance) {
+                captureLedger(energy, simulator.state(), -1.0);
+                captureAudit(energy, simulator.energyAudit(), -1.0);
+            }
         }
         const auto frame = simulator.step(dt, controls);
         if (energyBalance && step >= settleSteps) {
@@ -670,6 +691,7 @@ Sample holdPoint(enginelab::EngineSimulator& simulator,
     acc.endGasPeakTemperatureK = endGasAcc / d;
     if (energyBalance) {
         captureLedger(energy, simulator.state(), 1.0);
+        captureAudit(energy, simulator.energyAudit(), 1.0);
         energy.flameEfficiency /= d;
         energy.diluentAtSpark /= d;
         const auto burnSamples = energy.burnAngleSamples > 0.0
@@ -777,6 +799,16 @@ void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
     for (const auto& cylinder : config.cylinders) compressionRatio += cylinder.compressionRatio;
     compressionRatio /= std::max<double>(1.0, static_cast<double>(config.cylinders.size()));
     const auto powerKw = window.brakePowerW / 1'000.0;
+    const auto& exhaust = window.audit.exhaust;
+    const auto& intake = window.audit.intake;
+    const auto share = [&](double joules) { return perFuel(joules / seconds); };
+    const auto leakJ = energyLeakShare * exhaust.toOutletsJ;
+    // The cylinders' own box: heat released, less the work and the wall's
+    // heat, less what went out through the valves, against what they hold.
+    const auto cylinderGapJ = window.audit.cylinderGasJ - (window.heatReleaseJoules
+        - window.indicatedWorkJoules - window.wallHeatJoules
+        - exhaust.fromCylindersJ - intake.fromCylindersJ);
+    const auto exhaustGapJ = exhaust.unexplainedJ - leakJ;
     output << std::quoted(config.name) << ',' << mode << ',' << targetRpm << ',' << sample.actualRpm
            << ',' << window.throttle << ',' << sample.mapKpa << ',' << sample.lambda
            << ',' << compressionRatio << ',' << powerKw
@@ -796,6 +828,15 @@ void writeEnergyRow(std::ostream& output, const enginelab::EngineConfig& config,
            << ',' << window.diluentAtSpark << ',' << sample.advanceDegrees
            << ',' << window.sparkToIgnitionDeg << ',' << window.sparkToBurn10Deg
            << ',' << window.burn10To90Deg << ',' << window.sparkToBurn50Deg - sample.advanceDegrees
+           << ',' << share(exhaust.fromCylindersJ) << ',' << share(exhaust.toOutletsJ - leakJ)
+           << ',' << share(exhaust.turbineWorkJ) << ',' << share(exhaust.wallToAmbientJ)
+           << ',' << share(exhaust.reactionJ) << ',' << share(exhaust.storedChangeJ)
+           << ',' << share(exhaustGapJ)
+           << ',' << share(-intake.fromCylindersJ) << ',' << share(-intake.toOutletsJ)
+           << ',' << share(intake.wallToAmbientJ) << ',' << share(intake.storedChangeJ)
+           << ',' << share(intake.unexplainedJ) << ',' << share(window.audit.inletTract.unexplainedJ)
+           << ',' << share(window.audit.cylinderGasJ) << ',' << share(cylinderGapJ) << ',' << share(leakJ)
+           << ',' << share(exhaustGapJ + intake.unexplainedJ + window.audit.inletTract.unexplainedJ)
            << '\n' << std::flush;
 }
 
@@ -851,6 +892,7 @@ SweepSummary sweepEngine(const enginelab::EngineConfig& baseConfig, double stepR
     const auto resolution =
         enginelab::applyAccuracyProfile(accuracyProfile, config, simulatorOptions);
     if (massLedgerReport) simulatorOptions.exhaustMassLedger = true;
+    if (energyBalanceOutput.is_open()) simulatorOptions.networkEnergyLedger = true;
     if (taperedDuctRefinement) simulatorOptions.exhaustTaperedDuctRefinement = taperedDuctRefinement;
     if (minimumCellsPerDuct) simulatorOptions.exhaustMinimumCellsPerDuct = minimumCellsPerDuct;
     if (intakeCellMillimetres) simulatorOptions.intakeTargetCellLengthM = *intakeCellMillimetres * 0.001;
@@ -1220,6 +1262,8 @@ int main(int argc, char** argv) {
                 energyBalanceOutput << (column != 0U ? "," : "") << energyColumnNames[column];
             energyBalanceOutput << '\n';
         }
+        else if (argument == "--energy-leak" && index + 1 < argc)
+            energyLeakShare = std::stod(argv[++index]);
         else if (argument == "--throttle" && index + 1 < argc)
             fixedThrottle = std::clamp(std::stod(argv[++index]), 0.0, 1.0);
         else if (argument == "--map-kpa" && index + 1 < argc)
@@ -1239,7 +1283,7 @@ int main(int argc, char** argv) {
                          " [--crank-degrees deg] [--coupling-us us] [--frame-hz hz]"
                          " [--exhaust-whole] [--pipe-temperature] [--scavenging]"
                          " [--exhaust-port-plateau fraction] [--intake-port-plateau fraction]"
-                         " [--ambient-kpa kPa] [--ambient-c C] [--energy-balance file.csv]"
+                         " [--ambient-kpa kPa] [--ambient-c C] [--energy-balance file.csv [--energy-leak share]]"
                          " [--throttle 0-1 | --map-kpa kpa | --idle] [--lambda l]\n";
             return EXIT_FAILURE;
         }

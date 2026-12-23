@@ -1229,6 +1229,7 @@ std::unique_ptr<gasdynamics::ExhaustGasNetwork> EngineSimulator::buildIntakeMani
     std::vector<gasdynamics::CompiledExhaustJunction> passages;
     std::vector<gasdynamics::CompiledExhaustInterface> passageFaces;
     gasdynamics::ExhaustGasNetworkConfig networkConfig;
+    networkConfig.keepEnergyLedger = options_.networkEnergyLedger.value_or(false);
     const auto rotary = config.cycle == EngineCycle::rotary;
     for (std::size_t index = 0; index < config.cylinders.size(); ++index) {
         if (intakePathIndexFor(config, config.cylinders[index]) != pathIndex) continue;
@@ -1455,6 +1456,7 @@ std::unique_ptr<gasdynamics::ExhaustGasNetwork> EngineSimulator::buildIntakeRunn
         auto network = std::make_unique<gasdynamics::ExhaustGasNetwork>(
             exhaustThermodynamicsFor(config));
         gasdynamics::ExhaustGasNetworkConfig networkConfig;
+        networkConfig.keepEnergyLedger = options_.networkEnergyLedger.value_or(false);
         networkConfig.initialPressurePa = config.ambientPressureKpa * 1'000.0;
         networkConfig.initialTemperatureK = config.ambientTemperatureC + 273.15;
         networkConfig.absoluteRoughnessM = 1.5e-6; // smooth aluminium/plastic
@@ -1548,6 +1550,7 @@ std::unique_ptr<gasdynamics::ExhaustGasNetwork> EngineSimulator::buildInletTract
     if (!layout.valid()) throw std::runtime_error("failed to assemble two-stroke inlet tract layout");
     auto network = std::make_unique<gasdynamics::ExhaustGasNetwork>(exhaustThermodynamicsFor(config));
     gasdynamics::ExhaustGasNetworkConfig networkConfig;
+    networkConfig.keepEnergyLedger = options_.networkEnergyLedger.value_or(false);
     networkConfig.initialPressurePa = config.ambientPressureKpa * 1'000.0;
     networkConfig.initialTemperatureK = config.ambientTemperatureC + 273.15;
     networkConfig.absoluteRoughnessM = 1.5e-6;
@@ -1657,6 +1660,21 @@ bool EngineSimulator::replaceIntake(LiveIntake& intake, EngineConfig& config) no
     return true;
 }
 
+EngineSimulator::EnergyAudit EngineSimulator::energyAudit() const noexcept {
+    EnergyAudit audit;
+    if (physicalExhaustNetwork_) audit.exhaust = physicalExhaustNetwork_->energyLedger();
+    for (const auto& network : intakeRunnerNetworks_)
+        if (network) audit.intake.add(network->energyLedger());
+    for (const auto& network : intakeManifoldNetworks_)
+        if (network) audit.intake.add(network->energyLedger());
+    for (const auto& network : inletTractNetworks_)
+        if (network) audit.inletTract.add(network->energyLedger());
+    for (std::size_t index = 0; index < config_.cylinders.size(); ++index)
+        audit.cylinderGasJ += cylinderGas_[index].internalEnergyJoules()
+            + cylinderGas_[index].bulkKineticEnergyJoules();
+    return audit;
+}
+
 std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildPhysicalExhaustNetwork(
     const EngineConfig& config, double targetCellLengthM) const {
     const auto physicalGraph = ExhaustGraph::makeForEngine(config);
@@ -1705,6 +1723,7 @@ std::unique_ptr<gasdynamics::PartitionedExhaustNetwork> EngineSimulator::buildPh
     auto network = std::make_unique<gasdynamics::PartitionedExhaustNetwork>(
         exhaustThermodynamicsFor(config));
     gasdynamics::ExhaustGasNetworkConfig networkConfig;
+    networkConfig.keepEnergyLedger = options_.networkEnergyLedger.value_or(false);
     networkConfig.initialPressurePa = config.ambientPressureKpa * 1'000.0;
     networkConfig.initialTemperatureK = config.ambientTemperatureC + 273.15;
     networkConfig.absoluteRoughnessM = 4.5e-5;
