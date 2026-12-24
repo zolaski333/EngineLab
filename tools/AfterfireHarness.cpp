@@ -201,6 +201,10 @@ struct Metrics final {
     double meanHeatKw { 0.0 };
     double crest { 0.0 };
     double dutyCycle { 0.0 };
+    /** Share of the settled overrun's frames that release over 1 kW: near
+     * one is a steady flame, whatever its ripple. */
+    double flameShare { 0.0 };
+    double settledHeatKj { 0.0 };
     int eventCount { 0 };
     double largestEventRiseMs { 0.0 };
     double largestEventPeakKw { 0.0 };
@@ -561,6 +565,8 @@ struct Options final {
     double warmupSeconds { 30.0 };
     std::optional<double> lateSparkDegrees;
     bool backfires { false };
+    /** The profile the Audio workshop installs, as it installs it. */
+    bool workshopProfile { false };
     std::optional<double> cycleCov;
     std::optional<double> pocketMixMs;
     std::optional<double> sparkCutFraction;
@@ -572,6 +578,8 @@ struct Options final {
     /** Same-binary null for the schema-8 induction correlation. */
     bool flatInductionControl { false };
     bool reactionAcousticsEnabled { true };
+    /** Wide open with the clutch down in place of the lift: the wet limiter. */
+    bool limiterHold { false };
     /** Same-binary A/B of the generic crack band only. */
     bool reactionCrackEnabled { true };
     // Speed the measured overrun opens at. Must be controlled: left to the
@@ -600,6 +608,17 @@ struct Options final {
 void applyCalibrationOverrides(enginelab::EngineConfig& config,
                                const Options& options) {
     auto& afterfire = config.exhaustAfterfire;
+    if (options.workshopProfile) {
+        using Profile = enginelab::MeasuredBackfireProfile;
+        afterfire.ignitionTemperatureK = Profile::ignitionTemperatureK;
+        afterfire.reactionTimeConstantSeconds = Profile::reactionTimeConstantSeconds;
+        afterfire.overrunSparkAdvanceDegrees = Profile::overrunSparkAdvanceDegrees;
+        afterfire.pocketMixingTimeSeconds = Profile::pocketMixingTimeSeconds;
+        afterfire.overrunSparkCutFraction = Profile::overrunSparkCutFraction;
+        afterfire.overrunAirCharge = Profile::overrunAirCharge;
+        afterfire.burnDurationSeconds = Profile::burnDurationSeconds;
+        afterfire.overrunFiringRateHz = Profile::overrunFiringRateHz;
+    }
     if (options.ignitionTemperatureK)
         afterfire.ignitionTemperatureK = *options.ignitionTemperatureK;
     if (options.reactionMilliseconds)
@@ -608,7 +627,7 @@ void applyCalibrationOverrides(enginelab::EngineConfig& config,
     if (options.inductionMilliseconds)
         afterfire.inductionTimeSeconds =
             *options.inductionMilliseconds * 0.001;
-    if (options.correlatedInduction) {
+    if (options.correlatedInduction || options.workshopProfile) {
         afterfire.inductionActivationTemperatureK = 13'340.0;
         afterfire.inductionPressureExponent = 0.989;
         afterfire.inductionEquivalenceRatioExponent = -0.577;
@@ -622,7 +641,7 @@ void applyCalibrationOverrides(enginelab::EngineConfig& config,
             2.0 * afterfire.inductionTimeSeconds;
     }
 
-    if (options.backfires) {
+    if (options.backfires || options.workshopProfile) {
         afterfire.strategy =
             enginelab::ExhaustAfterfireStrategy::lateSparkOverrun;
         afterfire.enabled = true;
@@ -708,6 +727,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         || options.reactionMilliseconds || options.inductionMilliseconds
         || options.correlatedInduction
         || options.lateSparkDegrees || options.cycleCov || options.backfires
+        || options.workshopProfile
         || options.pocketMixMs || options.sparkCutFraction || options.minimumPhi
         || options.flatInductionControl;
     metrics.reactionAcousticsEnabled = options.reactionAcousticsEnabled;
@@ -968,7 +988,9 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
          step < static_cast<int>(options.overrunSeconds / stepSeconds);
          ++step, t += stepSeconds) {
         const auto simulationStart = std::chrono::steady_clock::now();
-        auto tick = coupledStep(simulator, driveline, 0.0, 1.0, false);
+        auto tick = options.limiterHold
+            ? coupledStep(simulator, driveline, 1.0, 0.0, false)
+            : coupledStep(simulator, driveline, 0.0, 1.0, false);
         const auto simulationEnd = std::chrono::steady_clock::now();
         overrunSimulationDurationsSeconds.push_back(
             std::chrono::duration<double>(
@@ -976,7 +998,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         if (audio)
             audio->renderFrame(tick.frame, simulator, false,
                 tick.drive.requestedLoad);
-        record(tick, 0.0);
+        record(tick, options.limiterHold ? 1.0 : 0.0);
         // The overrun's fuelling every 0.25 s, the idle's columns with the
         // port film and vapour: a lift-off's rich spike is the film drying.
         if (options.trace && step % 60 == 0) {
@@ -1101,6 +1123,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
     auto heatSum = 0.0;
     auto wallIgnitedSum = 0.0;
     auto activeSteps = 0;
+    auto flameSteps = 0;
     std::vector<double> overrunHeat;
     overrunHeat.reserve(tipInIndex - steadyBegin);
     for (auto index = steadyBegin; index < tipInIndex; ++index) {
@@ -1116,6 +1139,7 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         // positive denormal-sized heat value even though no fuel is consumed;
         // treating that as 100 % duty and one burst makes the diagnostic lie.
         if (sample.heatKw > 1.0e-6) ++activeSteps;
+        if (sample.heatKw > 1.0) ++flameSteps;
         metrics.portPeakDuringOverrunKpa = std::max(
             metrics.portPeakDuringOverrunKpa, sample.exhaustPortPeakKpa);
         metrics.wallTemperatureMinDuringOverrunC =
@@ -1153,9 +1177,12 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
         / std::max(1.0e-6, metrics.troughHeatKw);
     const auto overrunSteps = std::max<std::size_t>(1, overrunHeat.size());
     metrics.meanHeatKw = heatSum / static_cast<double>(overrunSteps);
+    metrics.settledHeatKj = heatSum * stepSeconds;
     metrics.crest = metrics.peakHeatKw
         / std::max(1.0e-9, metrics.meanHeatKw);
     metrics.dutyCycle = static_cast<double>(activeSteps)
+        / static_cast<double>(overrunSteps);
+    metrics.flameShare = static_cast<double>(flameSteps)
         / static_cast<double>(overrunSteps);
 
     // Baseline port pressure from the second before lift-off, so the overrun
@@ -1499,6 +1526,10 @@ void report(const Metrics& metrics) {
     std::printf("    cylinder misfires %llu of %.0f firings over the settled overrun\n",
         static_cast<unsigned long long>(metrics.overrunMisfires),
         metrics.overrunFirings);
+    std::printf("    flame over 1 kW for %.1f %% of the settled overrun,"
+                " %.2f kJ in %d bursts\n",
+        metrics.flameShare * 100.0,
+        metrics.settledHeatKj, metrics.eventCount);
     if (metrics.eventCount > 1)
         std::printf("    burst spacing min %6.1f ms  max %6.1f ms"
                     "  stddev %6.1f ms\n",
@@ -1602,6 +1633,8 @@ void printUsage() {
         "  --list                         list catalogue engines\n"
         "  --outlets                      the afterfire and flame time of each exhaust outlet\n"
         "  --backfires                    the Audio workshop's switches: late spark + wet limiter\n"
+        "  --workshop-profile             the calibration those switches install on an engine\n"
+        "                                 that authored none (the flags below still override it)\n"
         "  --ignition-k K                 override ignition threshold\n"
         "  --reaction-ms MS               override reaction time constant\n"
         "  --induction-ms MS              override reference ignition delay\n"
@@ -1620,6 +1653,7 @@ void printUsage() {
         "  --overrun-seconds S            closed-throttle capture duration\n"
         "  --liftoff-rpm RPM              controlled lift-off speed\n"
         "  --no-reaction-acoustics        suppress only copied reaction events\n"
+        "  --limiter                      wide open, clutch down, instead of the lift: the wet limiter\n"
         "  --no-reaction-crack            keep the physical pop, drop the generic crack band\n"
         "  --pops-max-time S              ECU afterfire.max_time_s: the pops' time on one lift\n"
         "  --pops-decay S                 ECU afterfire.decay_s: the fuelled share then falls to none\n"
@@ -1650,8 +1684,11 @@ int main(int argc, char** argv) {
         else if (argument == "--audio") options.audioDirectory = next();
         else if (argument == "--ir") options.impulseResponsePath = next();
         else if (argument == "--backfires") options.backfires = true;
+        else if (argument == "--workshop-profile") options.workshopProfile = true;
         else if (argument == "--no-reaction-acoustics")
             options.reactionAcousticsEnabled = false;
+        else if (argument == "--limiter")
+            options.limiterHold = true;
         else if (argument == "--no-reaction-crack")
             options.reactionCrackEnabled = false;
         else if (argument == "--ignition-k")

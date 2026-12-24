@@ -109,6 +109,9 @@ AudioPhysicsSettings audioPhysicsSettingsFor(
         engine.exhaustAfterfire.overrunSparkAdvanceDegrees,
         engine.exhaustAfterfire.pocketMixingTimeSeconds,
         engine.exhaustAfterfire.overrunSparkCutFraction,
+        engine.exhaustAfterfire.overrunFiringRateHz,
+        engine.exhaustAfterfire.overrunAirCharge,
+        engine.exhaustAfterfire.burnDurationSeconds,
     };
 }
 
@@ -140,6 +143,9 @@ void applyAudioPhysicsSettings(
         settings.pocketMixingTimeSeconds;
     engine.exhaustAfterfire.overrunSparkCutFraction =
         settings.overrunSparkCutFraction;
+    engine.exhaustAfterfire.overrunFiringRateHz = settings.overrunFiringRateHz;
+    engine.exhaustAfterfire.overrunAirCharge = settings.overrunAirCharge;
+    engine.exhaustAfterfire.burnDurationSeconds = settings.burnDurationSeconds;
     if (enablingFlatInduction) {
         // A flat legacy induction timer is not what the late-spark profile
         // was measured with: enabling it installs the schema-8
@@ -424,11 +430,13 @@ public:
         addAndMakeVisible(proofLabel_);
         addAndMakeVisible(progressBar_);
 
-        const std::array<std::string_view, 8> physicsNames {
+        const std::array<std::string_view, 11> physicsNames {
             "Cycle variation (COV)", "Cycle correlation",
             "Afterfire ignition (K)", "Afterfire reaction (ms)",
             "Afterfire efficiency", "Overrun spark (deg BTDC)",
             "Pocket mixing (ms)", "Overrun spark cut",
+            "Pops per second", "Overrun air (share)",
+            "Pop burn time (ms)",
         };
         for (std::size_t index = 0; index < physicsLabels_.size(); ++index) {
             physicsLabels_[index].setText(
@@ -446,6 +454,9 @@ public:
         configureSlider(overrunSparkSlider_, -45.0, 10.0, 1.0);
         configureSlider(pocketMixingSlider_, 0.0, 50.0, 1.0);
         configureSlider(sparkCutSlider_, 0.0, 0.9, 0.05);
+        configureSlider(popRateSlider_, 0.0, 60.0, 1.0);
+        configureSlider(overrunAirSlider_, 0.0, 0.6, 0.01);
+        configureSlider(burnDurationSlider_, 0.0, 10.0, 0.1);
         cycleVariationSlider_.setTextValueSuffix(" ratio");
         cycleCorrelationSlider_.setTextValueSuffix(" ratio");
         afterfireTemperatureSlider_.setTextValueSuffix(" K");
@@ -454,6 +465,19 @@ public:
         overrunSparkSlider_.setTextValueSuffix(" deg");
         pocketMixingSlider_.setTextValueSuffix(" ms");
         sparkCutSlider_.setTextValueSuffix(" ratio");
+        popRateSlider_.setTextValueSuffix(" /s");
+        overrunAirSlider_.setTextValueSuffix(" ratio");
+        burnDurationSlider_.setTextValueSuffix(" ms");
+        popRateSlider_.setTooltip(
+            "Cycles a second the overrun map still fires, whatever the speed "
+            "and the cylinder count: each lights what the cut ones left. "
+            "0: the overrun spark cut decides.");
+        overrunAirSlider_.setTooltip(
+            "Air the map keeps drawing with the pedal up, as a share of a "
+            "full charge: more air, louder pops. 0: the throttle stays shut.");
+        burnDurationSlider_.setTooltip(
+            "Time a pop takes to burn: shorter is sharper, longer is duller. "
+            "0: the older instant burn of the afterfire reaction time.");
 
         afterfireToggle_.setColour(
             juce::ToggleButton::textColourId, ui::colours::muted);
@@ -498,7 +522,10 @@ public:
                 MeasuredBackfireProfile::reactionTimeConstantSeconds, 0.95,
                 MeasuredBackfireProfile::overrunSparkAdvanceDegrees,
                 MeasuredBackfireProfile::pocketMixingTimeSeconds,
-                MeasuredBackfireProfile::overrunSparkCutFraction });
+                MeasuredBackfireProfile::overrunSparkCutFraction,
+                MeasuredBackfireProfile::overrunFiringRateHz,
+                MeasuredBackfireProfile::overrunAirCharge,
+                MeasuredBackfireProfile::burnDurationSeconds });
             applyPhysics();
         };
         bypassPhysicsButton_.onClick = [this] {
@@ -720,6 +747,9 @@ public:
         };
         physicsRow(firstColumn, physicsLabels_[0], cycleVariationSlider_);
         physicsRow(firstColumn, physicsLabels_[1], cycleCorrelationSlider_);
+        physicsRow(firstColumn, physicsLabels_[8], popRateSlider_);
+        physicsRow(firstColumn, physicsLabels_[9], overrunAirSlider_);
+        physicsRow(firstColumn, physicsLabels_[10], burnDurationSlider_);
         physicsStatusLabel_.setBounds(firstColumn.reduced(0, 5));
         physicsRow(secondColumn, physicsLabels_[2], afterfireTemperatureSlider_);
         physicsRow(secondColumn, physicsLabels_[3], afterfireReactionSlider_);
@@ -854,6 +884,9 @@ private:
             overrunSparkSlider_.getValue(),
             pocketMixingSlider_.getValue() * 0.001,
             sparkCutSlider_.getValue(),
+            popRateSlider_.getValue(),
+            overrunAirSlider_.getValue(),
+            burnDurationSlider_.getValue() * 0.001,
         };
     }
 
@@ -884,19 +917,34 @@ private:
             juce::dontSendNotification);
         sparkCutSlider_.setValue(
             settings.overrunSparkCutFraction, juce::dontSendNotification);
+        popRateSlider_.setValue(
+            settings.overrunFiringRateHz, juce::dontSendNotification);
+        overrunAirSlider_.setValue(
+            settings.overrunAirCharge, juce::dontSendNotification);
+        burnDurationSlider_.setValue(
+            settings.burnDurationSeconds * 1'000.0,
+            juce::dontSendNotification);
     }
 
     /** An engine that never authored an afterfire calibration carries the
      *  clean defaults (900 K, 10 ms, no pockets), which were never measured
      *  as a backfire. Turning backfires on installs the measured profile
-     *  instead (`MeasuredBackfireProfile`); an authored calibration is
-     *  kept. */
+     *  instead (`MeasuredBackfireProfile`), as it does over the profile
+     *  installed until 2026-12 (0.5 ms, 40 ms pockets, a 70 % cut and none
+     *  of the later settings); an authored calibration is kept. */
     void prepareCleanAfterfireProfile() {
         const auto cleanProfile =
             std::abs(afterfireTemperatureSlider_.getValue() - 900.0) < 0.5
             && std::abs(afterfireReactionSlider_.getValue() - 10.0) < 0.5
             && pocketMixingSlider_.getValue() <= 0.0;
-        if (!cleanProfile) return;
+        const auto formerProfile =
+            std::abs(afterfireReactionSlider_.getValue() - 0.5) < 0.05
+            && std::abs(pocketMixingSlider_.getValue() - 40.0) < 0.5
+            && std::abs(sparkCutSlider_.getValue() - 0.70) < 0.01
+            && popRateSlider_.getValue() <= 0.0
+            && overrunAirSlider_.getValue() <= 0.0
+            && burnDurationSlider_.getValue() <= 0.0;
+        if (!cleanProfile && !formerProfile) return;
 
         afterfireTemperatureSlider_.setValue(
             MeasuredBackfireProfile::ignitionTemperatureK,
@@ -912,6 +960,15 @@ private:
             juce::dontSendNotification);
         sparkCutSlider_.setValue(
             MeasuredBackfireProfile::overrunSparkCutFraction,
+            juce::dontSendNotification);
+        popRateSlider_.setValue(
+            MeasuredBackfireProfile::overrunFiringRateHz,
+            juce::dontSendNotification);
+        overrunAirSlider_.setValue(
+            MeasuredBackfireProfile::overrunAirCharge,
+            juce::dontSendNotification);
+        burnDurationSlider_.setValue(
+            MeasuredBackfireProfile::burnDurationSeconds * 1'000.0,
             juce::dontSendNotification);
     }
 
@@ -1527,7 +1584,7 @@ private:
     juce::ProgressBar progressBar_;
     std::jthread exportThread_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
-    std::array<juce::Label, 8> physicsLabels_;
+    std::array<juce::Label, 11> physicsLabels_;
     juce::Slider cycleVariationSlider_;
     juce::Slider cycleCorrelationSlider_;
     juce::Slider afterfireTemperatureSlider_;
@@ -1536,6 +1593,9 @@ private:
     juce::Slider overrunSparkSlider_;
     juce::Slider pocketMixingSlider_;
     juce::Slider sparkCutSlider_;
+    juce::Slider popRateSlider_;
+    juce::Slider overrunAirSlider_;
+    juce::Slider burnDurationSlider_;
     juce::ToggleButton afterfireToggle_ { "Physical afterfire on" };
     juce::ToggleButton wetLimiterToggle_ {
         "Spark-cut limiter / fuel kept"

@@ -1675,6 +1675,12 @@ void RealtimeEngineAudio::renderSynthesis(
                     voice->axialPosition = reactionEvent.axialPosition;
                     voice->flowAreaM2 = reactionEvent.flowAreaM2;
                     voice->speedOfSoundMps = reactionEvent.speedOfSoundMps;
+                    voice->lengthM = voice->targetPowerW > 0.0
+                        ? std::max(voice->lengthM, reactionEvent.lengthM)
+                        : reactionEvent.lengthM;
+                    voice->spreadCoefficient =
+                        ThermoacousticHeatReleaseSource::spreadCoefficient(
+                            voice->lengthM, voice->speedOfSoundMps, sampleRate_);
                     voice->targetPowerW = static_cast<double>(
                         reactionEvent.releasedEnergyJoules)
                         / static_cast<double>(reactionEvent.durationSeconds);
@@ -2297,15 +2303,21 @@ void RealtimeEngineAudio::renderSynthesis(
                 // Physics owns when and how much (the resolved low band); the
                 // generic crack supplies only the band above the coupling
                 // crossover that the finite-volume network never computed.
+                // A pocket's front gets none: its pops hold 4-8 kHz where
+                // three recordings do without it, and 7-26 dB too much with it
+                // out of an open pipe (journal 2026-12-24).
+                const auto powerW = ThermoacousticHeatReleaseSource::spreadPowerW(
+                    voice.source, voice.targetPowerW, voice.spreadCoefficient);
                 const auto sourcePressurePa =
                     ThermoacousticHeatReleaseSource::process(
                         reactionSourceCoefficients_, voice.source,
-                        voice.targetPowerW, voice.flowAreaM2,
+                        powerW, voice.flowAreaM2,
                         voice.speedOfSoundMps)
                     + ReactionCrackSynthesiser::process(
                         reactionCrackCoefficients_, voice.crack,
-                        voice.targetPowerW, voice.flowAreaM2,
-                        voice.speedOfSoundMps, crackRatio);
+                        powerW, voice.flowAreaM2,
+                        voice.speedOfSoundMps,
+                        voice.lengthM > 0.0F ? 0.0 : crackRatio);
                 if (std::abs(sourcePressurePa)
                     > AcousticExhaustNetwork::maximumReactionSourcePressurePa)
                     reactionPressureLimitedSamples_.fetch_add(

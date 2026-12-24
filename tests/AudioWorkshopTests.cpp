@@ -62,6 +62,9 @@ int main() {
             && near(labSettings.overrunSparkAdvanceDegrees, 10.0)
             && near(labSettings.pocketMixingTimeSeconds, 0.040)
             && near(labSettings.overrunSparkCutFraction, 0.70)
+            && near(labSettings.overrunFiringRateHz, 12.0)
+            && near(labSettings.overrunAirCharge, 0.25)
+            && near(labSettings.burnDurationSeconds, 0.003)
             && audioLab->config.exhaustAfterfire.strategy
                 == enginelab::ExhaustAfterfireStrategy::cleanDfco
             && near(labSettings.cycleVariationCoefficientOfVariation, 0.06),
@@ -315,8 +318,8 @@ int main() {
             && content->getLocalBounds().contains(loopPackButton->getBounds()),
         "the loop pack export sits in the export panel, ready");
     require(
-        sliderCount == 17 && disabledSliderCount == 4,
-        "nine faders and eight physics controls exist; four no-op faders are disabled");
+        sliderCount == 20 && disabledSliderCount == 4,
+        "nine faders and eleven physics controls exist; four no-op faders are disabled");
     require(
         muteCount == 4 && soloCount == 4
             && disabledMuteCount == 1
@@ -359,7 +362,10 @@ int main() {
             && near(appliedPhysics.afterfireReactionTimeSeconds, 0.0005)
             && near(appliedPhysics.overrunSparkAdvanceDegrees, 10.0)
             && near(appliedPhysics.pocketMixingTimeSeconds, 0.040)
-            && near(appliedPhysics.overrunSparkCutFraction, 0.70),
+            && near(appliedPhysics.overrunSparkCutFraction, 0.70)
+            && near(appliedPhysics.overrunFiringRateHz, 12.0)
+            && near(appliedPhysics.overrunAirCharge, 0.25)
+            && near(appliedPhysics.burnDurationSeconds, 0.003),
         "enabling a clean afterfire installs the measured backfire profile");
     require(mixAfterfireToggle->getToggleState(),
             "the mix switch mirrors an afterfire applied from the physics group");
@@ -373,7 +379,10 @@ int main() {
             && near(appliedPhysics.afterfireReactionTimeSeconds, 0.0005)
             && near(appliedPhysics.overrunSparkAdvanceDegrees, 10.0)
             && near(appliedPhysics.pocketMixingTimeSeconds, 0.040)
-            && near(appliedPhysics.overrunSparkCutFraction, 0.70),
+            && near(appliedPhysics.overrunSparkCutFraction, 0.70)
+            && near(appliedPhysics.overrunFiringRateHz, 12.0)
+            && near(appliedPhysics.overrunAirCharge, 0.25)
+            && near(appliedPhysics.burnDurationSeconds, 0.003),
         "demo action publishes an intentionally audible physical calibration");
 
     mixAfterfireToggle->setToggleState(false, juce::dontSendNotification);
@@ -391,7 +400,10 @@ int main() {
             && afterfireToggle->getToggleState()
             && near(appliedPhysics.overrunSparkAdvanceDegrees, 10.0)
             && near(appliedPhysics.pocketMixingTimeSeconds, 0.040)
-            && near(appliedPhysics.overrunSparkCutFraction, 0.70),
+            && near(appliedPhysics.overrunSparkCutFraction, 0.70)
+            && near(appliedPhysics.overrunFiringRateHz, 12.0)
+            && near(appliedPhysics.overrunAirCharge, 0.25)
+            && near(appliedPhysics.burnDurationSeconds, 0.003),
         "switching afterfire back on applies at once and keeps the calibration");
     refusePhysics = true;
     mixAfterfireToggle->setToggleState(false, juce::dontSendNotification);

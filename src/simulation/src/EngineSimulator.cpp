@@ -8079,6 +8079,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     source.speedOfSoundMps);
                 event.flowAreaM2 = static_cast<float>(
                     source.flowAreaM2);
+                event.lengthM = static_cast<float>(source.lengthM);
             }
             }
             // The network's totals; this chunk's lanes start at `firstOutlet`

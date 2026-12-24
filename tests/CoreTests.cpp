@@ -1917,6 +1917,9 @@ int main() {
     extendedPhysicsConfig.exhaustAfterfire.overrunSparkAdvanceDegrees = -27.0;
     extendedPhysicsConfig.exhaustAfterfire.pocketMixingTimeSeconds = 0.013;
     extendedPhysicsConfig.exhaustAfterfire.overrunSparkCutFraction = 0.35;
+    extendedPhysicsConfig.exhaustAfterfire.overrunAirCharge = 0.19;
+    extendedPhysicsConfig.exhaustAfterfire.burnDurationSeconds = 0.0037;
+    extendedPhysicsConfig.exhaustAfterfire.overrunFiringRateHz = 17.0;
     extendedPhysicsConfig.exhaustAfterfire.inductionTimeSeconds = 0.0065;
     extendedPhysicsConfig.exhaustAfterfire.inductionReferencePressureKpa = 118.0;
     extendedPhysicsConfig.exhaustAfterfire.inductionActivationTemperatureK = 12'700.0;
@@ -1998,6 +2001,9 @@ int main() {
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.overrunSparkAdvanceDegrees + 27.0) < 0.001
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.pocketMixingTimeSeconds - 0.013) < 1.0e-9
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.overrunSparkCutFraction - 0.35) < 1.0e-9
+            && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.overrunAirCharge - 0.19) < 1.0e-9
+            && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.burnDurationSeconds - 0.0037) < 1.0e-9
+            && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.overrunFiringRateHz - 17.0) < 1.0e-9
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.inductionTimeSeconds - 0.0065) < 1.0e-9
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.inductionReferencePressureKpa - 118.0) < 0.001
             && std::abs(extendedJsonRoundTrip.config->exhaustAfterfire.inductionActivationTemperatureK - 12'700.0) < 0.001
@@ -2082,6 +2088,9 @@ int main() {
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.overrunSparkAdvanceDegrees + 27.0) < 0.001
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.pocketMixingTimeSeconds - 0.013) < 1.0e-9
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.overrunSparkCutFraction - 0.35) < 1.0e-9
+            && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.overrunAirCharge - 0.19) < 1.0e-9
+            && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.burnDurationSeconds - 0.0037) < 1.0e-9
+            && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.overrunFiringRateHz - 17.0) < 1.0e-9
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.inductionTimeSeconds - 0.0065) < 1.0e-9
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.inductionReferencePressureKpa - 118.0) < 0.001
             && std::abs(extendedYamlRoundTrip.config->exhaustAfterfire.inductionActivationTemperatureK - 12'700.0) < 0.001

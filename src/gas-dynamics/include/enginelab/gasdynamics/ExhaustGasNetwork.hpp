@@ -284,6 +284,10 @@ struct ExhaustFuelReactionSource final {
     double densityKgPerM3 { 0.0 };
     double speedOfSoundMps { 0.0 };
     double flowAreaM2 { 0.0 };
+    /** Length of this pipe the burning pockets would fill, past its own ends
+     * too: a slug enters the next element no faster. Zero for the cells'
+     * reaction and without `burnDurationSeconds`: a compact source. */
+    double lengthM { 0.0 };
 };
 
 struct ExhaustFuelReactionResult final {
@@ -831,6 +835,8 @@ private:
         double flameAgeSeconds { 0.0 };
         double flameDurationSeconds { 0.0 };
         double burnableFuelKg { 0.0 };
+        /** Its fuel and air as it left the cylinder. */
+        double gasMassKg { 0.0 };
     };
     static constexpr std::size_t maximumUnburnedPockets { 32 };
     std::array<UnburnedPocket, maximumUnburnedPockets> unburnedPockets_ {};

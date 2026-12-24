@@ -152,6 +152,34 @@ void testOffIsToday() {
     require(alike, "with backfires off the pops limits change nothing");
 }
 
+/** The map's own air (`overrunAirCharge`): the ECU holds the plate at the
+ *  opening that passes it, wider the faster the engine turns, and the map
+ *  goes on at that opening. At zero, or with the backfires off, nothing
+ *  moves the plate. */
+void testOverrunAir() {
+    auto config = popsEngine();
+    Lift shut(config);
+    config.exhaustAfterfire.overrunAirCharge = 0.25;
+    Lift held(config);
+    const auto without = shut.liftFor(0.20);
+    const auto with = held.liftFor(0.20);
+    require(without.overrunAfterfireActive && without.effectiveThrottle < 0.02,
+            "without its own air the map runs under a shut throttle");
+    require(with.overrunAfterfireActive && with.effectiveThrottle > 0.05
+                && with.effectiveThrottle < 0.60,
+            "with a quarter of a charge the map holds the plate part open");
+    held.state.rpm = 3'000.0;
+    const auto slower = held.step();
+    require(slower.overrunAfterfireActive
+                && slower.effectiveThrottle < with.effectiveThrottle - 0.005,
+            "and less open as the engine slows");
+    auto off = config;
+    disableBackfires(off);
+    Lift clean(off);
+    require(clean.liftFor(0.20).effectiveThrottle < 0.02,
+            "with backfires off the air setting opens nothing");
+}
+
 void testDuration() {
     Lift lift(popsEngine());
     lift.set(keys::afterfireMaximumSeconds, 0.5);
@@ -268,6 +296,7 @@ void testTables() {
 
 int main() {
     testOffIsToday();
+    testOverrunAir();
     testDuration();
     testDecay();
     testMaximumSpeed();

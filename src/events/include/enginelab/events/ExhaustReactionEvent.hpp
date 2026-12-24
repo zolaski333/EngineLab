@@ -22,6 +22,8 @@ struct ExhaustReactionEvent final {
     float densityKgPerM3 { 0.0F };
     float speedOfSoundMps { 0.0F };
     float flowAreaM2 { 0.0F };
+    /** Length of pipe the burning gas fills; zero for a compact source. */
+    float lengthM { 0.0F };
 };
 
 } // namespace enginelab

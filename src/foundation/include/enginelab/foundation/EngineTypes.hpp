@@ -757,13 +757,22 @@ struct ExhaustAfterfireConfig final {
  * never authored one, measured on the Lab Twin and the MT-07 (journal
  * 2026-10-25): an ignition cut on 70 % of the overrun cycles, the others
  * fired at +10 deg so that their exhaust is hot enough to light the slugs,
- * which stay pockets of their own for 40 ms and burn in 0.5 ms. */
+ * which stay pockets of their own for 40 ms. Since 2026-12-24 (journal) the
+ * map draws a quarter of a charge, fires 12 cycles a second whatever the
+ * engine, and a pocket burns as a 3 ms front along the pipe it fills. At
+ * 4-8 kHz those pops hold 29-36 dB less than at 120-500 Hz on the K20A, LS3
+ * and 2JZ, three real recordings 33-42 dB less; the 0.5 ms step held 10 dB
+ * more on the 2JZ, at full scale. The reaction time and the spark cut stay for
+ * anti-lag and for a firing rate of zero. */
 struct MeasuredBackfireProfile final {
     static constexpr double ignitionTemperatureK = 800.0;
     static constexpr double reactionTimeConstantSeconds = 0.0005;
     static constexpr double overrunSparkAdvanceDegrees = 10.0;
     static constexpr double pocketMixingTimeSeconds = 0.040;
     static constexpr double overrunSparkCutFraction = 0.70;
+    static constexpr double overrunAirCharge = 0.25;
+    static constexpr double burnDurationSeconds = 0.003;
+    static constexpr double overrunFiringRateHz = 12.0;
 };
 
 [[nodiscard]] constexpr bool afterfireRetainsFuel(

@@ -710,6 +710,9 @@ private:
         float axialPosition { 0.5F };
         float flowAreaM2 { 0.0F };
         float speedOfSoundMps { 0.0F };
+        /** Pipe the burning gas fills, the longest of the running burst. */
+        float lengthM { 0.0F };
+        double spreadCoefficient { 1.0 };
         double targetPowerW { 0.0 };
         double lastUpdateTimeSeconds { 0.0 };
         double holdSeconds { 0.001 };

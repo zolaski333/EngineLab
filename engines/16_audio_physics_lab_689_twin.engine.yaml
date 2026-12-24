@@ -47,8 +47,11 @@ engine:
     # 2026-10-25): the map cuts the spark of 70 % of the overrun cycles, fuel
     # kept, and fires the others at 10 deg before top dead centre, so that
     # their exhaust is hot enough to light the slug a cut cycle left in the
-    # primary. The slug stays a pocket of its own for 40 ms, about a cycle,
-    # and burns in 0.5 ms, the rise of a real pop.
+    # primary. The slug stays a pocket of its own for 40 ms, about a cycle.
+    # Since 2026-12-24 the workshop's profile adds the last three settings:
+    # 12 fired cycles a second instead of the 70 % cut, a quarter of a charge
+    # of air, and a 3 ms front instead of the 0.5 ms burn, whose first instant
+    # was a pressure step: a click on the engines with a freer exhaust.
     reaction_time_constant_s: 0.0005
     reaction_efficiency: 0.95
     overrun_minimum_rpm: 1500
@@ -56,6 +59,9 @@ engine:
     overrun_spark_advance_deg: 10
     overrun_spark_cut_fraction: 0.70
     pocket_mixing_time_s: 0.040
+    overrun_firing_rate_hz: 12
+    overrun_air_charge: 0.25
+    burn_duration_s: 0.003
     # Reference Livengood-Wu delay at 800 K, 101.325 kPa and phi=1. The
     # Arrhenius/pressure/mixture exponents below reproduce the FORM of a global
     # high-temperature gasoline-surrogate correlation (Ea/R=13340 K,

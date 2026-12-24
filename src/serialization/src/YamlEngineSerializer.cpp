@@ -471,8 +471,15 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "maximum_equivalence_ratio" << YAML::Value << config.exhaustAfterfire.maximumEquivalenceRatio
         << YAML::Key << "quench_temperature_k" << YAML::Value << config.exhaustAfterfire.quenchTemperatureK
         << YAML::Key << "pocket_mixing_time_s" << YAML::Value << config.exhaustAfterfire.pocketMixingTimeSeconds
-        << YAML::Key << "overrun_spark_cut_fraction" << YAML::Value << config.exhaustAfterfire.overrunSparkCutFraction
-        << YAML::EndMap
+        << YAML::Key << "overrun_spark_cut_fraction" << YAML::Value << config.exhaustAfterfire.overrunSparkCutFraction;
+    // Written once set: an engine without them reads back as it was written.
+    if (config.exhaustAfterfire.overrunAirCharge != 0.0)
+        out << YAML::Key << "overrun_air_charge" << YAML::Value << config.exhaustAfterfire.overrunAirCharge;
+    if (config.exhaustAfterfire.burnDurationSeconds != 0.0)
+        out << YAML::Key << "burn_duration_s" << YAML::Value << config.exhaustAfterfire.burnDurationSeconds;
+    if (config.exhaustAfterfire.overrunFiringRateHz != 0.0)
+        out << YAML::Key << "overrun_firing_rate_hz" << YAML::Value << config.exhaustAfterfire.overrunFiringRateHz;
+    out << YAML::EndMap
         << YAML::Key << "runner_acoustics" << YAML::Value << YAML::BeginMap
         << YAML::Key << "enabled" << YAML::Value << config.runnerAcoustics.enabled
         << YAML::Key << "damping_ratio" << YAML::Value << config.runnerAcoustics.dampingRatio
@@ -1293,6 +1300,9 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.exhaustAfterfire.quenchTemperatureK = afterfire["quench_temperature_k"].as<double>(config.exhaustAfterfire.quenchTemperatureK);
             config.exhaustAfterfire.pocketMixingTimeSeconds = afterfire["pocket_mixing_time_s"].as<double>(config.exhaustAfterfire.pocketMixingTimeSeconds);
             config.exhaustAfterfire.overrunSparkCutFraction = afterfire["overrun_spark_cut_fraction"].as<double>(config.exhaustAfterfire.overrunSparkCutFraction);
+            config.exhaustAfterfire.overrunAirCharge = afterfire["overrun_air_charge"].as<double>(config.exhaustAfterfire.overrunAirCharge);
+            config.exhaustAfterfire.burnDurationSeconds = afterfire["burn_duration_s"].as<double>(config.exhaustAfterfire.burnDurationSeconds);
+            config.exhaustAfterfire.overrunFiringRateHz = afterfire["overrun_firing_rate_hz"].as<double>(config.exhaustAfterfire.overrunFiringRateHz);
         }
         if (const auto acoustics = engine["runner_acoustics"]) {
             config.runnerAcoustics.enabled = acoustics["enabled"].as<bool>(config.runnerAcoustics.enabled);

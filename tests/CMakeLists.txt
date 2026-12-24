@@ -515,6 +515,10 @@ if(TARGET EngineLabAfterfireHarness)
         COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabAfterfireHarness>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/AfterfirePopsLimitsCheck.cmake)
     set_tests_properties(EngineLab.AfterfirePopsLimits PROPERTIES TIMEOUT 900)
+    add_test(NAME EngineLab.AfterfirePops
+        COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:EngineLabAfterfireHarness>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/AfterfirePopsCheck.cmake)
+    set_tests_properties(EngineLab.AfterfirePops PROPERTIES TIMEOUT 600)
 endif()
 
 add_executable(EngineLabNitrousTests NitrousTests.cpp)

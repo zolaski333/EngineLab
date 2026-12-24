@@ -1517,6 +1517,7 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
         double energyWeightedAxial { 0.0 };
         double energyWeightedDensity { 0.0 };
         double energyWeightedSoundSpeed { 0.0 };
+        double burningPocketMassKg { 0.0 };
     };
     const auto appendSource = [&](const ReactionAggregate& aggregate,
                                   std::uint32_t nodeId,
@@ -1542,6 +1543,9 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
         source.speedOfSoundMps = aggregate.energyWeightedSoundSpeed
             / aggregate.energyJ;
         source.flowAreaM2 = flowAreaM2;
+        if (aggregate.burningPocketMassKg > 0.0 && flowAreaM2 > 0.0)
+            source.lengthM = aggregate.burningPocketMassKg
+                / (source.densityKgPerM3 * flowAreaM2);
     };
 
     // The flame's growth (`burnDurationSeconds`): the burnt fraction is
@@ -1709,6 +1713,11 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
                 : 1.0;
             pocket.burning = pocket.inductionIntegral >= 1.0;
         }
+        // Whatever lit it, a burning pocket's kernel has taken.
+        if (frontLaw)
+            result.maximumInductionIntegral = std::max(
+                result.maximumInductionIntegral,
+                pocket.burning ? 1.0 : pocket.inductionIntegral);
         if (!pocket.burning) {
             if (pocket.ageSeconds > 3.0 * reaction.pocketMixingTimeSeconds)
                 pocket.active = false;
@@ -1771,6 +1780,7 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
             * primitive->densityKgPerM3;
         aggregate.energyWeightedSoundSpeed += releasedEnergyJ
             * primitive->speedOfSoundMps;
+        if (frontLaw) aggregate.burningPocketMassKg += pocket.gasMassKg;
         return true;
     };
 
@@ -1985,9 +1995,19 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
         ++unburnedPocketCounters_.rejectedNoPort;
         return false;
     }
-    const auto slot = std::find_if(unburnedPockets_.begin(),
+    auto slot = std::find_if(unburnedPockets_.begin(),
         unburnedPockets_.end(),
         [](const UnburnedPocket& pocket) { return !pocket.active; });
+    // Full (a V8 at twelve pops a second emits 290 pockets), the oldest unlit
+    // one gives way under the front law: it is far down the pipe and nearly
+    // mixed, and the new one is where the next fired cycle lights.
+    if (slot == unburnedPockets_.end() && reaction.burnDurationSeconds > 0.0) {
+        for (auto candidate = unburnedPockets_.begin();
+             candidate != unburnedPockets_.end(); ++candidate)
+            if (!candidate->burning && (slot == unburnedPockets_.end()
+                    || candidate->ageSeconds > slot->ageSeconds))
+                slot = candidate;
+    }
     if (slot == unburnedPockets_.end()) {
         ++unburnedPocketCounters_.rejectedSlotsFull;
         return false;
@@ -2002,6 +2022,7 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
         ? layout_.ducts()[endpoint.elementIndex].lengthM : 0.0;
     pocket.fuelKg = fuelKg;
     pocket.oxygenKg = oxygenKg;
+    pocket.gasMassKg = fuelKg + oxygenKg / 0.232;
     pocket.temperatureK = temperatureK;
     *slot = pocket;
     ++unburnedPocketCounters_.emitted;

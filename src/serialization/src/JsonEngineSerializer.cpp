@@ -883,6 +883,13 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         }
     }
     // Written only when set, so an engine without it saves as it always did.
+    // Written once set: an engine without them reads back as it was written.
+    if (config.exhaustAfterfire.overrunAirCharge != 0.0)
+        document["engine"]["exhaust_afterfire"]["overrun_air_charge"] = config.exhaustAfterfire.overrunAirCharge;
+    if (config.exhaustAfterfire.burnDurationSeconds != 0.0)
+        document["engine"]["exhaust_afterfire"]["burn_duration_s"] = config.exhaustAfterfire.burnDurationSeconds;
+    if (config.exhaustAfterfire.overrunFiringRateHz != 0.0)
+        document["engine"]["exhaust_afterfire"]["overrun_firing_rate_hz"] = config.exhaustAfterfire.overrunFiringRateHz;
     if (config.throttleClosingTimeConstantS)
         document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
     if (config.solver.exhaustOutletRefinementMm > 0.0)
@@ -1231,6 +1238,9 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.exhaustAfterfire.quenchTemperatureK = afterfire.value("quench_temperature_k", config.exhaustAfterfire.quenchTemperatureK);
             config.exhaustAfterfire.pocketMixingTimeSeconds = afterfire.value("pocket_mixing_time_s", config.exhaustAfterfire.pocketMixingTimeSeconds);
             config.exhaustAfterfire.overrunSparkCutFraction = afterfire.value("overrun_spark_cut_fraction", config.exhaustAfterfire.overrunSparkCutFraction);
+            config.exhaustAfterfire.overrunAirCharge = afterfire.value("overrun_air_charge", config.exhaustAfterfire.overrunAirCharge);
+            config.exhaustAfterfire.burnDurationSeconds = afterfire.value("burn_duration_s", config.exhaustAfterfire.burnDurationSeconds);
+            config.exhaustAfterfire.overrunFiringRateHz = afterfire.value("overrun_firing_rate_hz", config.exhaustAfterfire.overrunFiringRateHz);
         }
         if (engine.contains("runner_acoustics")) {
             const auto& acoustics = engine.at("runner_acoustics");

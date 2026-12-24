@@ -9,10 +9,12 @@
 // is refused. A fired cylinder lights the slug waiting in its own pipe only.
 #include <enginelab/gasdynamics/PartitionedExhaustNetwork.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <numbers>
+#include <numeric>
 #include <string_view>
 #include <vector>
 
@@ -355,6 +357,55 @@ void thePocketCountersSayWhatHappened() {
         "every pocket leaves the Y by one of its two branches, and is counted");
 }
 
+// A pop is a front crossing its pocket (`burnDurationSeconds`): the heat
+// grows from nothing, peaks inside the burn and falls, where the first-order
+// law starts at its highest power, a pressure step that clicked; and the
+// flammable gas around the pocket, hot enough to react, holds no flame of
+// its own beside it (journal 2026-12-24).
+void aPocketBurnsAsAFrontAndTheCellsDoNot() {
+    auto config = rigConfig();
+    config.initialTemperatureK = 1'000.0;
+    config.initialComposition.massFractions = { 0.216, 0.724, 0.030, 0.030 };
+    ExhaustFuelReactionConfig reaction;
+    reaction.ignitionTemperatureK = 800.0;
+    reaction.reactionTimeConstantSeconds = 0.0005;
+    reaction.pocketMixingTimeSeconds = 0.040;
+    const auto powers = [&config](const ExhaustFuelReactionConfig& law, bool withPocket) {
+        PartitionedExhaustNetwork network;
+        require(network.configure(wholeLayout(false), config, true), "the pipes must configure");
+        if (withPocket) {
+            require(network.emitUnburnedPocket(1, 2.0e-7, 8.0e-7, 450.0, law),
+                "the slug must enter its primary");
+            network.igniteUnburnedPockets(1);
+        }
+        std::vector<double> joules;
+        for (std::size_t step = 0; step < 60; ++step) {
+            const auto reaction = network.reactUnburnedFuel(stepSeconds, law);
+            joules.push_back(reaction.releasedEnergyJoules);
+            for (std::size_t source = 0; source < reaction.sourceCount; ++source)
+                require((reaction.sources[source].lengthM > 0.0) == (law.burnDurationSeconds > 0.0),
+                    "a front's source carries the length its gas fills, the cells' none");
+        }
+        return joules;
+    };
+    const auto sum = [](const std::vector<double>& values) {
+        return std::accumulate(values.begin(), values.end(), 0.0);
+    };
+    require(sum(powers(reaction, false)) > 10.0,
+        "under the first-order law the hot cells burn their own mixture (the check is not vacuous)");
+    auto front = reaction;
+    front.burnDurationSeconds = 0.003;
+    require(sum(powers(front, false)) == 0.0, "under the front law the cells hold no flame");
+    const auto pop = powers(front, true);
+    const auto peak = static_cast<std::size_t>(
+        std::max_element(pop.begin(), pop.end()) - pop.begin());
+    // Phi 0.88 stretches the 3 ms by 8 %: 32 steps of 0.1 ms.
+    require(sum(pop) > 7.9 && sum(pop) < 8.8, "the pocket burns its 8.8 J at 0.95 efficiency");
+    require(pop.front() < 0.01 * pop[peak], "the heat grows from nothing");
+    require(peak >= 10 && peak <= 20, "it peaks inside the burn, near 0.45 of it");
+    require(pop[40] == 0.0, "and ends with it");
+}
+
 } // namespace
 
 int main() {
@@ -363,6 +414,7 @@ int main() {
     unpartitionedIsTheWholeNetwork();
     aSharedCylinderJoinsThePipes();
     aFiredExhaustLightsTheSlugInItsOwnPipe();
+    aPocketBurnsAsAFrontAndTheCellsDoNot();
     thePocketCountersSayWhatHappened();
     std::cout << "PartitionedExhaustNetwork: all checks passed\n";
     return EXIT_SUCCESS;

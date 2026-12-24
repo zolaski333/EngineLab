@@ -1199,6 +1199,9 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(afterfire, "overrun_spark_advance_deg", config.exhaustAfterfire.overrunSparkAdvanceDegrees);
         assignIfPresent(afterfire, "pocket_mixing_time_s", config.exhaustAfterfire.pocketMixingTimeSeconds);
         assignIfPresent(afterfire, "overrun_spark_cut_fraction", config.exhaustAfterfire.overrunSparkCutFraction);
+        assignIfPresent(afterfire, "overrun_air_charge", config.exhaustAfterfire.overrunAirCharge);
+        assignIfPresent(afterfire, "burn_duration_s", config.exhaustAfterfire.burnDurationSeconds);
+        assignIfPresent(afterfire, "overrun_firing_rate_hz", config.exhaustAfterfire.overrunFiringRateHz);
     }
     if (const auto acoustics = engine["runner_acoustics"]) {
         assignIfPresent(acoustics, "enabled", config.runnerAcoustics.enabled);

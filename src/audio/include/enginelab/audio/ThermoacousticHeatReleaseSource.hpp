@@ -24,6 +24,14 @@ namespace enginelab {
  * the quasi-steady heat/mean-flow component already owned by the finite-volume
  * solver. It leaves the audible pressure front of an 8-10 ms reaction intact,
  * instead of the former 3-6 kHz high-pass that removed virtually all of it.
+ *
+ * A burning pocket is not compact at every frequency: a cut charge fills
+ * 0.1-1 m of pipe. Each end hears the heat released along it over the time
+ * sound takes to cross it, p(t) = (gamma - 1) / (2 A c) * integral of
+ * q(x, t - x / c) dx: the jump averaged over L / c. `spreadPowerW` is that
+ * average, two one-poles of the same variance, (L / c)^2 / 12. Without it a
+ * pocket carried from one duct to the next, or out of fuel, stepped its whole
+ * jump within one coupling interval, and the step was the pop's click.
  */
 class ThermoacousticHeatReleaseSource final {
 public:
@@ -42,6 +50,8 @@ public:
         double highPass1 {};
         double previousInput2 {};
         double highPass2 {};
+        double spread1 {};
+        double spread2 {};
 
         void reset() noexcept { *this = State {}; }
     };
@@ -60,6 +70,25 @@ public:
             && coefficients.dcBlockPole > 0.0
             && coefficients.dcBlockPole < 1.0;
         return coefficients;
+    }
+
+    /** Of `spreadPowerW`; 1, no averaging, for a compact source. */
+    [[nodiscard]] static double spreadCoefficient(
+        double lengthM, double speedOfSoundMps, double sampleRateHz) noexcept {
+        if (!(lengthM > 0.0) || !(speedOfSoundMps > 0.0)
+            || !(sampleRateHz > 0.0)) return 1.0;
+        const auto timeConstantSeconds =
+            lengthM / speedOfSoundMps / std::sqrt(24.0);
+        return 1.0 - std::exp(-1.0 / (timeConstantSeconds * sampleRateHz));
+    }
+
+    [[nodiscard]] static double spreadPowerW(
+        State& state, double releasedPowerW, double coefficient) noexcept {
+        if (!(coefficient < 1.0) || !std::isfinite(releasedPowerW))
+            return releasedPowerW;
+        state.spread1 += coefficient * (releasedPowerW - state.spread1);
+        state.spread2 += coefficient * (state.spread1 - state.spread2);
+        return state.spread2;
     }
 
     [[nodiscard]] static double compactPressureJumpPa(

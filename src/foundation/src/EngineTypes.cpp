@@ -1272,6 +1272,9 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
                     config.exhaustAfterfire.overrunSparkAdvanceDegrees, -45.0, 10.0)
         || outOfRange("exhaustAfterfire.overrunSparkCutFraction",
                     config.exhaustAfterfire.overrunSparkCutFraction, 0.0, 0.9)
+        || outOfRange("exhaustAfterfire.overrunAirCharge", config.exhaustAfterfire.overrunAirCharge, 0.0, 1.0)
+        || outOfRange("exhaustAfterfire.burnDurationSeconds", config.exhaustAfterfire.burnDurationSeconds, 0.0, 0.05)
+        || outOfRange("exhaustAfterfire.overrunFiringRateHz", config.exhaustAfterfire.overrunFiringRateHz, 0.0, 200.0)
         || outOfRange("runnerAcoustics.dampingRatio", config.runnerAcoustics.dampingRatio, 0.01, 2.0)
         || outOfRange("runnerAcoustics.couplingGain", config.runnerAcoustics.couplingGain, 0.0, 2.0)
         || outOfRange("runnerAcoustics.maximumPressureAmplitudeKpa", config.runnerAcoustics.maximumPressureAmplitudeKpa, 0.1, 200.0)

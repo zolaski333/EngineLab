@@ -41,6 +41,9 @@ struct AudioPhysicsSettings final {
     double overrunSparkAdvanceDegrees { -30.0 };
     double pocketMixingTimeSeconds { 0.0 };
     double overrunSparkCutFraction { 0.0 };
+    double overrunFiringRateHz { 0.0 };
+    double overrunAirCharge { 0.0 };
+    double burnDurationSeconds { 0.0 };
 };
 
 /** Live proof that the authored controls are active in the simulator. */

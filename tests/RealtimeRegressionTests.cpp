@@ -1115,6 +1115,37 @@ void thermoacousticHeatReleaseSourceRegression() {
         "steady anti-lag heat must remain in the mean-flow solver, not radiate DC");
 }
 
+// A burning pocket fills up to a metre of pipe: its jump is heard averaged
+// over the time sound takes to cross it. As a point, one that ran out of fuel
+// or passed into the next duct dropped 500 kPa in 0.1 ms, a click.
+void reactionLengthRegression() {
+    using Source = enginelab::ThermoacousticHeatReleaseSource;
+    constexpr double sampleRate = 48'000.0;
+    constexpr double soundSpeedMps = 600.0;
+    constexpr double lengthM = 0.6; // 1 ms, 48 samples
+    const auto compact = Source::spreadCoefficient(0.0, soundSpeedMps, sampleRate);
+    Source::State point;
+    require(Source::spreadPowerW(point, 1'234.5, compact) == 1'234.5
+            && Source::spreadPowerW(point, 0.0, compact) == 0.0,
+        "a source without a length is untouched, bit for bit");
+
+    const auto spread = Source::spreadCoefficient(lengthM, soundSpeedMps, sampleRate);
+    Source::State state;
+    auto sum = 0.0;
+    auto moment = 0.0;
+    auto square = 0.0;
+    for (int sample = 0; sample < 4'800; ++sample) {
+        const auto power = Source::spreadPowerW(state, sample == 0 ? 1.0 : 0.0, spread);
+        sum += power;
+        moment += power * sample;
+        square += power * sample * sample;
+    }
+    require(std::abs(sum - 1.0) < 1.0e-9, "the spread keeps the energy");
+    const auto deviationSamples = std::sqrt(square - moment * moment);
+    require(std::abs(deviationSamples / (48.0 / std::sqrt(12.0)) - 1.0) < 0.1,
+        "and has the duration of the crossing");
+}
+
 // The crack band a 1-D network cannot carry: generic, driven by the physical
 // reaction only, and confined above the reconstruction crossover.
 void reactionCrackRegression() {
@@ -3895,6 +3926,7 @@ int main(int argc, char** argv) {
         mufflerFlowNoiseRegression();
         crossoverScatteringRegression();
         thermoacousticHeatReleaseSourceRegression();
+        reactionLengthRegression();
         reactionCrackRegression();
         reactionInjectionRegression();
         strongReactionPositionRegression();
