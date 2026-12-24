@@ -564,6 +564,9 @@ struct Options final {
     std::optional<double> cycleCov;
     std::optional<double> pocketMixMs;
     std::optional<double> sparkCutFraction;
+    std::optional<double> overrunAirCharge;
+    std::optional<double> burnMilliseconds;
+    std::optional<double> firingRateHz;
     std::optional<double> minimumPhi;
     std::optional<double> exhaustCellMm;
     /** Same-binary null for the schema-8 induction correlation. */
@@ -640,6 +643,12 @@ void applyCalibrationOverrides(enginelab::EngineConfig& config,
         afterfire.pocketMixingTimeSeconds = *options.pocketMixMs * 0.001;
     if (options.sparkCutFraction)
         afterfire.overrunSparkCutFraction = *options.sparkCutFraction;
+    if (options.burnMilliseconds)
+        afterfire.burnDurationSeconds = *options.burnMilliseconds * 0.001;
+    if (options.firingRateHz)
+        afterfire.overrunFiringRateHz = *options.firingRateHz;
+    if (options.overrunAirCharge)
+        afterfire.overrunAirCharge = *options.overrunAirCharge;
     if (options.minimumPhi)
         afterfire.minimumEquivalenceRatio = *options.minimumPhi;
 }
@@ -968,6 +977,24 @@ Metrics measureAfterfire(const enginelab::EngineConfig& baseConfig,
             audio->renderFrame(tick.frame, simulator, false,
                 tick.drive.requestedLoad);
         record(tick, 0.0);
+        // The overrun's fuelling every 0.25 s, the idle's columns with the
+        // port film and vapour: a lift-off's rich spike is the film drying.
+        if (options.trace && step % 60 == 0) {
+            const auto& s = tick.frame.state;
+            const auto c = s.cylinderStateCount > 0
+                ? s.cylinderStates[0] : enginelab::CylinderState {};
+            std::printf("overrun +%4.2f rpm %5.0f map %5.1f afr %5.2f tgt %5.2f trapAir %6.1f"
+                " delivAir %6.1f injFuel %5.2f delivFuel %5.2f trim %4.2f req %5.2f"
+                " met %5.2f film %5.2f vap %5.2f misf %llu\n",
+                static_cast<double>(step) * stepSeconds, s.rpm,
+                s.manifoldPressureKpa, s.airFuelRatio, s.targetAirFuelRatio,
+                s.airMassMgPerCycle, s.deliveredAirMassMgPerCycle,
+                s.injectedFuelMgPerCycle, s.deliveredFuelMgPerCycle,
+                c.closedLoopFuelTrim, c.requestedFuelMgPerCycle,
+                c.meteredFuelMgPerCycle, c.portLiquidFilmFuelMg,
+                c.portFuelVapourInventoryMg,
+                static_cast<unsigned long long>(s.misfireEventCount));
+        }
         metrics.peakLivePockets = std::max(metrics.peakLivePockets,
             simulator.exhaustActiveUnburnedPocketCount());
         if (step == static_cast<int>(0.5 / stepSeconds))
@@ -1583,6 +1610,9 @@ void printUsage() {
         "  --cycle-cov F                  override the burn's cycle-to-cycle variation\n"
         "  --pocket-mix-ms MS             unburnt charge stays a pocket for MS before mixing\n"
         "  --spark-cut SHARE              overrun cycles whose spark the map cuts, fuel kept\n"
+        "  --pop-rate HZ                  overrun cycles a second the map still fires (0: --spark-cut)\n"
+        "  --burn-ms MS                   a flame's time through an unburnt charge (0: first order)\n"
+        "  --overrun-air SHARE            air the map keeps on overrun, share of a full charge\n"
         "  --min-phi PHI                  exhaust lean flammability limit (cell mean)\n"
         "  --exhaust-cell-mm MM           exhaust mesh (production when absent)\n"
         "  --flat-induction               same-binary schema-7 timer control\n"
@@ -1642,6 +1672,9 @@ int main(int argc, char** argv) {
         else if (argument == "--cycle-cov") options.cycleCov = std::stod(next());
         else if (argument == "--pocket-mix-ms") options.pocketMixMs = std::stod(next());
         else if (argument == "--spark-cut") options.sparkCutFraction = std::stod(next());
+        else if (argument == "--pop-rate") options.firingRateHz = std::stod(next());
+        else if (argument == "--burn-ms") options.burnMilliseconds = std::stod(next());
+        else if (argument == "--overrun-air") options.overrunAirCharge = std::stod(next());
         else if (argument == "--pops-max-time") options.popsMaximumSeconds = std::stod(next());
         else if (argument == "--pops-decay") options.popsDecaySeconds = std::stod(next());
         else if (argument == "--pops-max-rpm") options.popsMaximumRpm = std::stod(next());

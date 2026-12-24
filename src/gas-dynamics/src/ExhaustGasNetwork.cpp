@@ -1498,7 +1498,9 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
             > reaction.minimumEquivalenceRatio)
         || !(reaction.richLimitWideningPerK >= 0.0)
         || !finite(reaction.richLimitWideningPerK)
-        || !(reaction.quenchTemperatureK > 0.0))
+        || !(reaction.quenchTemperatureK > 0.0)
+        || !(reaction.burnDurationSeconds >= 0.0)
+        || !finite(reaction.burnDurationSeconds))
         return result;
 
     const auto oxygen = static_cast<std::size_t>(GasSpecies::oxygen);
@@ -1540,6 +1542,22 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
         source.speedOfSoundMps = aggregate.energyWeightedSoundSpeed
             / aggregate.energyJ;
         source.flowAreaM2 = flowAreaM2;
+    };
+
+    // The flame's growth (`burnDurationSeconds`): the burnt fraction is
+    // 1 - exp(-6.9 u^3) at u of the burn duration, 99.9 % burnt at one, and a
+    // flame still fed past it keeps the rate it reached.
+    const auto frontLaw = reaction.burnDurationSeconds > 0.0;
+    const auto burnExponent = [](double u) noexcept {
+        constexpr double wiebeEfficiency = 6.908;
+        return u <= 1.0 ? wiebeEfficiency * u * u * u
+                        : wiebeEfficiency * (3.0 * u - 2.0);
+    };
+    // The laminar flame speed's fall away from phi 1.1, bounded at a third.
+    const auto flameDurationSeconds = [&](double equivalenceRatio) noexcept {
+        const auto departure = (equivalenceRatio - 1.1) / 0.8;
+        return reaction.burnDurationSeconds
+            / std::clamp(1.0 - departure * departure, 0.35, 1.0);
     };
 
     // Local induction and flame state persist across coupling calls. Fuel and
@@ -1671,9 +1689,12 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
         const auto equivalenceRatio = pocket.oxygenKg > 0.0
             ? pocket.fuelKg * oxygenMassPerFuelMass / pocket.oxygenKg
             : std::numeric_limits<double>::infinity();
-        if (!(pocket.fuelKg > 0.0)
+        // A lit front burns its pocket through; the first-order law stops at
+        // the limits, whatever is left.
+        const auto frontLit = frontLaw && pocket.flameDurationSeconds > 0.0;
+        if (!frontLit && (!(pocket.fuelKg > 0.0)
             || equivalenceRatio < reaction.minimumEquivalenceRatio
-            || equivalenceRatio > richEquivalenceLimit(reaction, pocket.temperatureK)) {
+            || equivalenceRatio > richEquivalenceLimit(reaction, pocket.temperatureK))) {
             pocket.active = false;
             return false;
         }
@@ -1697,9 +1718,28 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
             host.speciesMassDensityKgPerM3[fuel] * hostVolumeM3;
         const auto hostOxygenKg =
             host.speciesMassDensityKgPerM3[oxygen] * hostVolumeM3;
-        const auto consumedFuelKg = std::min({
-            pocket.fuelKg * efficiency * (1.0 - std::exp(
-                -durationSeconds / reaction.reactionTimeConstantSeconds)),
+        auto wantedFuelKg = 0.0;
+        if (frontLaw) {
+            if (!frontLit) {
+                pocket.flameAgeSeconds = 0.0;
+                pocket.flameDurationSeconds = flameDurationSeconds(equivalenceRatio);
+                pocket.burnableFuelKg = efficiency * std::min(
+                    pocket.fuelKg, pocket.oxygenKg / oxygenMassPerFuelMass);
+            }
+            const auto before = pocket.flameAgeSeconds / pocket.flameDurationSeconds;
+            if (before >= 1.0) {
+                pocket.active = false;
+                return false;
+            }
+            pocket.flameAgeSeconds += durationSeconds;
+            wantedFuelKg = pocket.burnableFuelKg
+                * (std::exp(-burnExponent(before)) - std::exp(-burnExponent(
+                    std::min(1.0, pocket.flameAgeSeconds / pocket.flameDurationSeconds))));
+        } else {
+            wantedFuelKg = pocket.fuelKg * efficiency * (1.0 - std::exp(
+                -durationSeconds / reaction.reactionTimeConstantSeconds));
+        }
+        const auto consumedFuelKg = std::min({ wantedFuelKg,
             hostFuelKg, hostOxygenKg / oxygenMassPerFuelMass });
         if (!(consumedFuelKg > 1.0e-15)) {
             pocket.active = false;
@@ -1734,12 +1774,17 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
         return true;
     };
 
+    // With the front law only the pockets burn. A cut cycle's charge spreads
+    // over the cells far faster than it mixes in the pipe, and burnt at their
+    // mean mixture it held a steady flame there: 75-90 % of the overrun's
+    // heat, 105 kW without a pause on the LS3, and no pop stood out of it.
+    const auto cellsReact = !(pocketsEnabled && frontLaw);
     for (std::size_t ductIndex = 0; ductIndex < ducts_.size(); ++ductIndex) {
         auto& duct = ducts_[ductIndex];
         ReactionAggregate aggregate;
         auto reacted = false;
         const auto& layoutDuct = layout_.ducts()[ductIndex];
-        for (std::size_t index = 0; index < duct.cells_.size(); ++index) {
+        for (std::size_t index = 0; cellsReact && index < duct.cells_.size(); ++index) {
             const auto wallTemperatureK = index < duct.wallStates_.size()
                 ? duct.wallStates_[index].temperatureK : 0.0;
             reacted = reactState(duct.cells_[index],
@@ -1757,7 +1802,7 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
                 duct.cells_.size());
             reacted = reactPocket(pocket, duct.cells_[cell],
                 duct.cellVolumesM3_[cell],
-                ductReactionStates_[ductIndex][cell].burning,
+                cellsReact && ductReactionStates_[ductIndex][cell].burning,
                 (static_cast<double>(cell) + 0.5)
                     / static_cast<double>(duct.cells_.size()),
                 aggregate) || reacted;
@@ -1771,7 +1816,7 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
     }
     for (std::size_t index = 0; index < junctionStates_.size(); ++index) {
         ReactionAggregate aggregate;
-        auto reacted = reactState(junctionStates_[index],
+        auto reacted = cellsReact && reactState(junctionStates_[index],
             layout_.junctions()[index].volumeM3, 0.0,
             junctionReactionStates_[index], 0.5, aggregate);
         for (auto& pocket : unburnedPockets_) {
@@ -1780,7 +1825,7 @@ ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
                 continue;
             reacted = reactPocket(pocket, junctionStates_[index],
                 layout_.junctions()[index].volumeM3,
-                junctionReactionStates_[index].burning, 0.5, aggregate)
+                cellsReact && junctionReactionStates_[index].burning, 0.5, aggregate)
                 || reacted;
         }
         if (!reacted) continue;

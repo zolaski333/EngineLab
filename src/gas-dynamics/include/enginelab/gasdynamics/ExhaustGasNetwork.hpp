@@ -260,6 +260,14 @@ struct ExhaustFuelReactionConfig final {
      * temperature relaxes to the gas around it at this rate, and after three
      * of them it has mixed into the cells. Zero: no pockets. */
     double pocketMixingTimeSeconds { 0.0 };
+    /** Time a flame takes to cross a pocket near stoichiometry, longer away
+     * from it. Its burnt fraction then follows a Wiebe law of form 2: a front
+     * grows from its kernel, so the heat rises smoothly, peaks near 0.4 of it
+     * and falls, and the cells' own mixture does not react. Zero keeps the
+     * first-order law of `reactionTimeConstantSeconds`, in the cells and the
+     * pockets, whose highest power is its first instant: a pressure step.
+     * Needs `pocketMixingTimeSeconds`. */
+    double burnDurationSeconds { 0.0 };
 };
 
 /** One conservative, spatially resolved heat-release source. The finite-volume
@@ -818,6 +826,11 @@ private:
         double temperatureK { 0.0 };
         double ageSeconds { 0.0 };
         double inductionIntegral { 0.0 };
+        /** With `burnDurationSeconds`: the flame's age and duration, and the
+         * fuel it can burn, fixed as it lights. */
+        double flameAgeSeconds { 0.0 };
+        double flameDurationSeconds { 0.0 };
+        double burnableFuelKg { 0.0 };
     };
     static constexpr std::size_t maximumUnburnedPockets { 32 };
     std::array<UnburnedPocket, maximumUnburnedPockets> unburnedPockets_ {};

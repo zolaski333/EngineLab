@@ -735,6 +735,22 @@ struct ExhaustAfterfireConfig final {
      * fuel kept. Each is drawn on its own, so the cuts come irregularly, as
      * the pops of a real overrun do. Zero: every overrun cycle fires. */
     double overrunSparkCutFraction { 0.0 };
+    /** Air a `lateSparkOverrun` map keeps drawing on the overrun, as a share
+     * of a full atmospheric charge: the ECU holds the plate at the opening
+     * that passes it, choked. A shut throttle leaves 2-8 % of a charge, no
+     * more than ~50 J of fuel a cycle and too little flow to clear the port
+     * film the open throttle left. Zero: the throttle stays shut. */
+    double overrunAirCharge { 0.0 };
+    /** Time a flame takes to cross an unburnt charge in the pipe near
+     * stoichiometry, s; longer away from it. The heat then rises, peaks and
+     * falls as a front does. Zero: the first-order law of
+     * `reactionTimeConstantSeconds`, whose first instant is a pressure step. */
+    double burnDurationSeconds { 0.0 };
+    /** Cycles a second, over the whole engine, a `lateSparkOverrun` map still
+     * fires: each lights what the cut ones left, so this is about the pops a
+     * second, whatever the speed and the cylinder count. The same share of
+     * cuts gave a V8 four times a twin's. Zero: `overrunSparkCutFraction`. */
+    double overrunFiringRateHz { 0.0 };
 };
 
 /** The backfire calibration the Audio workshop installs on an engine that

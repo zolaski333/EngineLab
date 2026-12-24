@@ -129,6 +129,30 @@ double displayRedlineRpm(const EngineConfig& config,
     return std::abs(active - authored) < 0.5 ? config.redlineRpm : active;
 }
 
+/** The throttle that passes the overrun map's air (`overrunAirCharge` of a
+ *  full atmospheric charge a cycle) at this speed, its plates choked: a
+ *  choked orifice passes the ambient's density at 200 m/s (0.685 sqrt(R T),
+ *  298 K). The idle air and the plate's leak come on top. */
+double throttleForOverrunCharge(const EngineConfig& config, double rpm) noexcept {
+    const auto charge = std::clamp(config.exhaustAfterfire.overrunAirCharge, 0.0, 1.0);
+    if (!(charge > 0.0) || !(rpm > 0.0)) return 0.0;
+    constexpr double chokedVelocityMps = 200.0;
+    auto plateAreaM2 = 0.0;
+    const auto addPlates = [&plateAreaM2](const IntakeConfig& intake) noexcept {
+        const auto radiusM = intake.throttleDiameterMm * 0.0005;
+        plateAreaM2 += static_cast<double>(intake.throttleCount) * std::numbers::pi * radiusM * radiusM
+            * intake.throttleDischargeCoefficient;
+    };
+    for (const auto& path : config.intakePaths) addPlates(path.geometry);
+    if (config.intakePaths.empty()) addPlates(config.intake);
+    const auto& first = config.intakePaths.empty() ? config.intake : config.intakePaths.front().geometry;
+    if (!(plateAreaM2 > 0.0) || !(first.throttleGamma > 0.0)) return 0.0;
+    const auto cyclesPerSecond = rpm / (config.cycle == EngineCycle::twoStroke ? 60.0 : 120.0);
+    const auto areaM2 = charge * breathingDisplacementLitres(config) * 1.0e-3
+        * cyclesPerSecond / chokedVelocityMps;
+    return std::clamp(std::pow(areaM2 / plateAreaM2, 1.0 / first.throttleGamma), 0.0, 1.0);
+}
+
 double activeIdleTargetRpm(const EngineConfig& config,
                            const calibration::CalibrationSnapshot& calibration) noexcept {
     const auto authored = std::max(calibration::ecuLimits::minimumIdleTargetRpm, config.idleRpm);
@@ -674,6 +698,11 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     auto antiLagLeftPlateOpen = antiLagLeftPlateOpen_.load(std::memory_order_relaxed);
     if (state.throttle < 0.02 || effectiveThrottle > 0.02) antiLagLeftPlateOpen = false;
     antiLagLeftPlateOpen_.store(antiLagLeftPlateOpen, std::memory_order_relaxed);
+    // The plate a pops-and-bangs map holds for its own air. It takes over as
+    // the closing plate comes down to it, so the manifold does not empty in
+    // between. Zero, the default, leaves the shut throttle's 0.02.
+    const auto overrunAirThrottle = lateSparkOverrun && config.fuel == FuelType::gasoline
+        ? throttleForOverrunCharge(config, state.rpm) : 0.0;
     // A two-stroke keeps its fuel on overrun, as its carburettor's pilot
     // circuit does. Cut, it scavenges the cylinder clean, so every resume
     // fires a full fresh charge: the RD350 swung between the 1.50 and 1.65 x
@@ -684,7 +713,8 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
             || (afterStartPhase && !driverRevvedSinceStart)
             || state.rpm < decelerationFuelResumeRpm) {
         decelerationFuelCut = false;
-    } else if ((state.throttle < 0.02 || antiLagLeftPlateOpen) && state.rpm > decelerationFuelCutRpm) {
+    } else if ((state.throttle < std::max(0.02, overrunAirThrottle) || antiLagLeftPlateOpen)
+            && state.rpm > decelerationFuelCutRpm) {
         // Stop metering fuel on closed-throttle overrun so port film and
         // residual chamber inventory cannot flood the charge that must catch
         // the engine at idle. Hysteresis keeps the injector command stable.
@@ -921,9 +951,11 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // top dead centre is still burning when the exhaust valve opens, and that
     // late, hot, partly burnt charge is what a pops-and-bangs map sends down
     // the pipe. The spark schedule carries up to 260 deg of travel.
-    if (overrunAfterfireActive)
+    if (overrunAfterfireActive) {
         command.ignitionAdvanceDegrees =
             config.exhaustAfterfire.overrunSparkAdvanceDegrees;
+        command.effectiveThrottle = std::max(command.effectiveThrottle, overrunAirThrottle);
+    }
     // Anti-lag (calibration `antilag.*`, a turbocharged petrol engine; off
     // unless armed). Rally: with the driver's foot off above its speed, the
     // throttle is held open, the map's mixture and spark give way to its own

@@ -4234,14 +4234,19 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // charge ran at AFR 10.4 for 13.2 asked (journal 2026-11-14). It
             // is fuelled as a speed-density ECU fuels, for the air its
             // valve delivered, as a two-stroke is above.
-            const auto antiLagFreshAirReference = !twoStroke && ecuCommand.antiLagActive
+            // The overrun map keeps unlit charges too, under a shut throttle
+            // where most of a cylinder is retained: counted as new air, the
+            // K20A's overrun ran at AFR 4, the LS3's at 4.8, 97 % of their
+            // cycles misfired and nothing could light (journal 2026-12-24).
+            const auto freshAirReference = !twoStroke
+                && (ecuCommand.antiLagActive || ecuCommand.overrunAfterfireActive)
                 && deliveredAirMgPerCycle_[cylinderIndex] > 0.0;
             const TrappedChargeReference chargeReference = twoStroke
                 ? TrappedChargeReference {
                     std::max(0.0, reedInflowMgLastFill_[intakePathIndex]),
                     chargeSourcePressureKpa, chargeSourceTemperatureK }
                 : TrappedChargeReference {
-                    antiLagFreshAirReference ? deliveredAirMgPerCycle_[cylinderIndex]
+                    freshAirReference ? deliveredAirMgPerCycle_[cylinderIndex]
                         : trappedAirMassMgLastCycle_[cylinderIndex],
                     trappedAirSourcePressureKpaLastCycle_[cylinderIndex],
                     trappedAirSourceTemperatureKLastCycle_[cylinderIndex] };
@@ -4296,7 +4301,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // A two-stroke's closed chamber holds its retained charge: once a
             // delivered reference exists, its oxygen is never a floor.
             const auto resolvedChargeFloorMg =
-                (twoStroke || antiLagFreshAirReference || valveTrain.intakeLiftMm > 0.01
+                (twoStroke || freshAirReference || valveTrain.intakeLiftMm > 0.01
                     || valveTrain.exhaustLiftMm > 0.01)
                     && chargeReference.freshAirMassMg > 0.0
                 ? 0.0 : oxygenEquivalentAirMassMg;
@@ -4330,7 +4335,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     sampledPredictedPortChargeMassMg,
                     highSpeedAcousticSamplingBlend);
             const auto measuredChargeMassMg = config_.injection.mode == InjectionMode::direct
-                    && !antiLagFreshAirReference
+                    && !freshAirReference
                 ? oxygenEquivalentAirMassMg
                 : predictedPortChargeMassMg;
             // Fuel adaptation belongs to an operating region, not to an entire
@@ -4355,9 +4360,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // reference is now frozen throughout the unobservable cut/resume
             // interval, so unity here no longer amplifies repeatedly-counted
             // residual oxygen on low-overlap engines.
+            // Nor is it valid under the overrun map, whose reference is the
+            // delivered air: the idle cell's trim (0.70-0.79) corrects the
+            // trapped reference, and took the Lab Twin's settled overrun to
+            // AFR 29, where 94 % of its cycles misfired (journal 2026-12-24).
             const auto appliedClosedLoopFuelTrim =
                 portFuelResumeOpenLoopSecondsRemaining_[cylinderIndex] > 0.0
                 ? portFuelResumeFuelTrim_[cylinderIndex]
+                : freshAirReference && ecuCommand.overrunAfterfireActive ? 1.0
                 : activeClosedLoopFuelTrim;
             const auto dieselFuelDemand = compressionIgnitionEngine
                 ? std::clamp(std::max(state_.throttle,
@@ -5019,15 +5029,23 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // decision, not a combustion limit, so it is drawn apart, and
                 // only while the overrun map runs, which leaves every other
                 // engine's misfire sequence as it was.
+                const auto overrunFiringsHz = state_.rpm / 60.0
+                    * static_cast<double>(config_.cylinders.size())
+                    * 360.0 / cycleDegrees;
+                const auto overrunCutShare =
+                    config_.exhaustAfterfire.overrunFiringRateHz > 0.0
+                    ? std::clamp(1.0 - config_.exhaustAfterfire.overrunFiringRateHz
+                            / std::max(1.0, overrunFiringsHz), 0.0, 1.0)
+                    : config_.exhaustAfterfire.overrunSparkCutFraction;
                 if (!cylinderMisfires_[cylinderIndex]
                         && ecuCommand.overrunAfterfireActive
-                        && config_.exhaustAfterfire.overrunSparkCutFraction > 0.0) {
+                        && overrunCutShare > 0.0) {
                     rng ^= rng << 13U;
                     rng ^= rng >> 17U;
                     rng ^= rng << 5U;
                     cylinderMisfires_[cylinderIndex] =
                         static_cast<double>(rng) / static_cast<double>(0xffffffffU)
-                        < config_.exhaustAfterfire.overrunSparkCutFraction;
+                        < overrunCutShare;
                 }
                 // Anti-lag's cut: an ECU decision, no draw.
                 if (ecuCommand.antiLagActive && sparkCutThisCycle_[cylinderIndex])
@@ -6996,6 +7014,11 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.exhaustAfterfire.quenchTemperatureK;
                 reactionConfig.pocketMixingTimeSeconds =
                     config_.exhaustAfterfire.pocketMixingTimeSeconds;
+                // The front law is a pop's. Under load the cells go on
+                // oxidising the exhaust, and anti-lag burns in them.
+                reactionConfig.burnDurationSeconds =
+                    exhaustReactionOperatingState && !ecuCommand.antiLagActive
+                    ? config_.exhaustAfterfire.burnDurationSeconds : 0.0;
                 for (std::size_t index = 0; index < std::min(
                          config_.cylinders.size(), pendingUnburnedPockets_.size());
                      ++index) {
