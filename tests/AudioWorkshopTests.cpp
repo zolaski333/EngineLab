@@ -320,6 +320,14 @@ int main() {
     require(
         sliderCount == 20 && disabledSliderCount == 4,
         "nine faders and eleven physics controls exist; four no-op faders are disabled");
+    const auto workshopImageFile = juce::SystemStats::getEnvironmentVariable("ENGINELAB_WORKSHOP_SNAPSHOT", {});
+    if (workshopImageFile.isNotEmpty()) {
+        juce::FileOutputStream stream { juce::File(workshopImageFile) };
+        stream.setPosition(0);
+        stream.truncate();
+        juce::PNGImageFormat().writeImageToStream(
+            content->createComponentSnapshot(content->getLocalBounds()), stream);
+    }
     require(
         muteCount == 4 && soloCount == 4
             && disabledMuteCount == 1

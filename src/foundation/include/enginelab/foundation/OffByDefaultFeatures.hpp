@@ -118,19 +118,21 @@ inline constexpr std::array offByDefaultFeatures {
         { "engine.engine_brake", "", "" } },
     OffByDefaultFeature {
         "Afterfire (pops and bangs)",
-        "A late spark and a spark cut on overrun: unburnt charge burns in the exhaust.",
+        "On overrun, a held throttle and a few fired cycles a second light the unburnt charges in the exhaust.",
         "Listen > Audio workshop > Afterfire (also AUDIO PHYSICS); off whenever an engine is loaded",
-        "Pops 16.6 dB over the median (a bike recording: 15.8); the physics step at 26.5 % of its budget "
-        "(37 % at most) on the Lab Twin. Refuted variants in docs/refuted.md (Backfire).",
-        "journal 2026-10-25", FeatureSwitch::engineFile,
-        { "engine.exhaust_afterfire.enabled", "", "" } },
+        "Pops 10-14 dB over the engine on twelve engines; the overrun's physics step at 48-66 % of its budget on "
+        "the four measured, within 3 points of the former map's. Refuted variants in docs/refuted.md (Backfire).",
+        "journal 2026-12-24", FeatureSwitch::engineFile,
+        { "engine.exhaust_afterfire.enabled", "engine.exhaust_afterfire.overrun_firing_rate_hz",
+          "engine.exhaust_afterfire.overrun_air_charge", "engine.exhaust_afterfire.burn_duration_s" } },
     OffByDefaultFeature {
         "Spark-cut limiter, fuel kept",
         "The rev limiter cuts the spark but keeps injecting: the unburnt charge reaches the exhaust.",
         "Listen > Audio workshop > AUDIO PHYSICS (Spark-cut limiter / fuel kept); off whenever an engine is "
         "loaded",
-        "Not measured on its own.",
-        "not measured", FeatureSwitch::engineFile,
+        "Held on it, the K20A and the LS3 burn over 1 kW for 23-24 % of the time, peaks 0.42 and 0.53 of full "
+        "scale. Real time on it not measured.",
+        "journal 2026-12-24", FeatureSwitch::engineFile,
         { "engine.ignition.limiter_keeps_fuel", "", "" } },
     OffByDefaultFeature {
         "Cycle-to-cycle variation",
