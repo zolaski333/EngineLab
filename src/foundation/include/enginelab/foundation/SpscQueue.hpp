@@ -36,7 +36,10 @@ public:
 
 private:
     static constexpr std::size_t mask = Capacity - 1;
-    alignas(64) std::array<T, Capacity> storage_ {};
+    // Not `{}`: each element initialises itself, and MSVC expanded the braces
+    // element by element wherever a queue is made (thousands of audio samples
+    // took a tool's compiler past 15 GB). No slot is read before it is written.
+    alignas(64) std::array<T, Capacity> storage_;
     alignas(64) std::atomic<std::size_t> writeIndex_ { 0 };
     alignas(64) std::atomic<std::size_t> readIndex_ { 0 };
 };
