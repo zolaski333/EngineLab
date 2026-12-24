@@ -5,6 +5,20 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-24 — The backfires remade: mixture, air, a steady flame, and a step heard as a click
+
+- Owner: "still very bad". `AfterfireHarness`, old profile, 12 s warm, 3 s lift: K20A 0 kJ (AFR 4, 97 % misfires); 2JZ and I5 at full scale (0.999), the 2JZ's 4-8 kHz 9 dB over its own 120-500 Hz (three CC0 recordings: 33 to 42 dB under); LS3 0.86. CP3, CP4 and flat-six (6 s warm) at full scale too.
+- Fixes, one factor at a time: fuel metered on the delivered air, trim 1.0, under the map; a held plate (0.25 charge); 12 fired cycles/s; a pocket burns as a 3 ms Wiebe front and the cells do not (they held 75-90 % of the heat); the source averaged over the pocket's length / c, without the crack.
+- After: 9-25 bursts in 3 s on twelve engines, over 1 kW 35-61 % of the time; peaks 0.12-0.33 (2JZ 0.26, I5 0.23 at 12 s; 0.31, 0.33 at 20 s), the flat-six still 0.999. Wet limiter: K20A and LS3 from 100 % flame at full scale to 23-24 %, 0.42 and 0.53.
+- Backfires off: the 24 `AudioRenderHarness` WAVs, 213 dyno rows and 18 idles identical to main's. Old settings (the three new keys at 0) keep the old law; anti-lag keeps the cells' law and its crack.
+- Real time in the overrun, alone, old/new alternated, best of 2, mean of the budget: Hayabusa 65.4/65.4 %, flat-six 68.2/65.0, CP3 48.1/48.7, LS3 63.6/66.2. Single steps reach 100 % in both.
+- Each new test fails with its fix taken out (six mutations). Full ctest, in two runs (the first cut short after 56 passes): 142/144. `OffByDefaultFeatures` failed on the three unlisted keys, listed since, and passes. `AudioRuntimeDiscontinuity` (the Merlin, live, beside three other tests) stalled 1.1 s late: alone it passes 6/6 on this build and on main's, under three harnesses it fails 2/6 on both.
+- Not solved: CP3, flat-six and Hayabusa pops brighter than the recordings; nothing pops under 2,500 rpm (Merlin, radial). Not measured: the rotary (never reaches the harness's arming speed, before or after), a designed engine, the app on screen, a listener's verdict (pairs in `EngineLab-essais/afterfire-2026-12-24`).
+
+## 2026-12-24 — The compiler's 15 GB on three audio tools was one pair of braces
+
+- `SpscQueue`'s `storage_ {}`: MSVC 14.44 expanded it element by element at each `make_unique` of a queue. `AudioAbHarness.cpp` alone passed 7.4 GB in 11 s (stopped there), main's headers the same; without the braces 351 MB, 6 s. `AudioRenderHarness` 362 MB, `AbClipRenderer` 479 MB. Whole project at `/m:4`: 4 min 36 s with 10 GB free, where it had exhausted the 16 GB. Payloads initialise themselves; no slot is read before it is written.
+
 ## 2026-12-21 — A throttle closing time per engine; the lift overshoot measured
 
 - Origin: `EngineSimulator` lags the plate behind the ECU's command, `smooth(..., 10.0)` (0.1 s both ways), since the first commit, unsourced. New `intake.throttle_closing_time_constant_s` (unset; 0 = instant) sets the closing lag only. Unset: catalogue `DynoSweepHarness` sweep and `--idle`, and the 24 `AudioRenderHarness` WAVs, byte-identical to acdee4c's binaries.

@@ -48,8 +48,8 @@ not asked yet: a lean dyno, gamepad and wheel input, settings lot C.
   audio octave bands within 0.1 dB, Geometry `shape` at noise level.
 - Knock: the physics stays; `ignition.knock_limit_curve` holds the map under
   the measured limit (the designer measures it at build).
-- Closed: Linux (`docs/platforms.md`), editing on the engine, backfires
-  (`docs/physical-afterfire.md`; reopened only on a measured lead). Run a
+- Closed: Linux (`docs/platforms.md`), editing on the engine. Backfires:
+  remade 2026-12-24 at the owner's word (`docs/physical-afterfire.md`). Run a
   full build or `ctest` only when it is really needed.
 
 **Sound leads, unverified**: the ~3.8 kHz ceiling (`docs/physical-afterfire.md`)

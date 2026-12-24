@@ -201,7 +201,9 @@ car past at its own speed; it is off at every start.
 
 **Afterfire (pops and bangs on overrun) is off** on every engine when it
 loads. Only the **Audio workshop** (Listen menu) turns it on, for the engine
-running.
+running. Its physics sliders shape the pops: *Pops per second*, *Overrun air*
+(more is louder) and *Pop burn time* (shorter is sharper). Lift off above
+2,500 rpm with a warm exhaust.
 
 ## Change the running engine
 

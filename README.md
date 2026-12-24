@@ -79,8 +79,8 @@ window, from the first start to the designer, the ECU tables and sound export.
   different, with no authored random dispersion.
 - **Exhaust afterfire**, switched on in the Audio workshop: on overrun the ECU
   cuts most sparks with the fuel kept, and the next fired cycle's exhaust
-  lights the unburnt charge waiting in the pipe. It pops about as loud as a
-  recorded bike's overrun; high revs still pop rarely.
+  lights the unburnt charge waiting in the pipe: separate, irregular pops,
+  whose rate, force and sharpness are the user's.
 - **Petrol and diesel, four-stroke and two-stroke, and the rotary**: port
   injection, direct injection or a carburettor on either cycle, a common-rail
   diesel whose burn follows its rail pressure, piston-ported two-strokes

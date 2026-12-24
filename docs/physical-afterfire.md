@@ -6,19 +6,47 @@ releases energy in the cell or junction where the conditions are met. The
 pressure rise travels through the same acoustic DAG, the same collectors,
 mufflers and outlets as the normal blowdown.
 
-**Status (closed 2026-10-25, `docs/journal.md`):** the workshop's profile pops. On
-the overrun the ECU cuts 70 % of the sparks (fuel kept), and the next fired
-cycle's exhaust lights the slug a cut cycle left in its primary. On the Lab
-Twin at 3,400 rpm: 18 pops in 2.2 s, 16.6 dB over the median against the
-real bike's 15.8, a 0.5 ms rise (0.5), 96 ms between pops (143); on the
-MT-07 at 4,400 rpm, 17 pops at 13.5 dB. Both runs keep the audio contract.
-It took two fixes in the acoustic path (below): the lines' amplitude warp
-deleted 4-9 dB of every pop by where it burned, and the old 100 kPa source
-bound flattened the 320 kPa jump of a lit slug. Not reached: the Lab at
-6,200 rpm (1 pop), the Hayabusa (a continuous burn), the K20A (too short an
-overrun), a pop's 1.1 ms decay (0.5-0.6) and its 120-500 Hz weight (+4.5 dB
-against +7.4). These are known limits, not work in progress: reopening them
-needs a measured lead: a real overrun recording at a known engine speed.
+**Status (reopened 2026-12-24 at the owner's request, `docs/journal.md`).** The
+profile of 2026-10-25 popped on the Lab Twin only; on the road engines it gave
+clicks or nothing. Four causes, each measured and fixed:
+
+- *the mixture*: the overrun was fuelled for the charge the cut cycles had
+  left in the cylinder, not for the air it drew. The K20A ran at AFR 4, 97 %
+  of its cycles misfired and the exhaust released 0 kJ in 3 s;
+- *the air*: a shut throttle leaves 2-8 % of a charge, under 50 J of fuel a
+  cycle, and too little flow to clear the port film for 2 s;
+- *a steady flame*: once lit, the cells burnt the cut charges at their mean
+  mixture without a pause (75-90 % of the heat), and no pop stood out;
+- *the edge*: a first-order burn starts at its highest power, a pressure step,
+  and a pocket was heard as a point: carried into the next pipe, or out of
+  fuel, it dropped its whole jump within 0.1 ms. The 2JZ's pops held 9 dB
+  more at 4-8 kHz than at 120-500 Hz and hit full scale.
+
+An overrun now gives separate, irregular pops 10-14 dB over the engine. Below,
+what each octave holds against 120-500 Hz (dB, energy of the 90 ms after each
+onset); the recordings are three CC0 ones of real backfires.
+
+| | 0.5-1 kHz | 1-2 kHz | 2-4 kHz | 4-8 kHz |
+|---|---|---|---|---|
+| recordings | -15 to +3 | -26 to -7 | -31 to -21 | -42 to -33 |
+| K20A | 0 | -7 | -15 | -29 |
+| 2JZ | -2 | -22 | -30 | -30 |
+| LS3 | -1 | -10 | -18 | -36 |
+| Audi five | -5 | -14 | -27 | -40 |
+| EJ25 | -3 | -12 | -26 | -32 |
+| Big Twin | -12 | -26 | -39 | -55 |
+| Hayabusa | -3 | -3 | -14 | -23 |
+| CP3 | -4 | -1 | -5 | -14 |
+| flat-six | 0 | -1 | -5 | -6 |
+
+The wet limiter burns by the same law: held on it, the LS3 and the K20A went
+from a flame that never stopped (over 1 kW 99.7-100 % of the time, the output
+at full scale) to separate pops (23-24 %, peaks 0.53 and 0.42 of full scale).
+
+Not solved: out of a short or open pipe (CP3, flat-six, Hayabusa) a pop stays
+brighter than the recordings. The flat-six's overrun is that bright without
+pops, and its loudest ones still reach the output's limiter. Below
+`overrun_minimum_rpm` (2,500) nothing pops, so the V12 and the radial never do.
 
 ## Backfires are a listening switch, not an engine property
 
@@ -47,11 +75,15 @@ application drops them.
 
 - `clean_dfco`: clean fuel cut, no fuel retained (the default);
 - `late_spark_overrun`: what the Audio workshop installs, a "pops and bangs"
-  map. On a shut throttle the ECU keeps the normal charge and fires it at
-  `overrun_spark_advance_deg` (negative is after top dead centre, past the
-  map's -10 deg floor), and cuts the spark of a share
-  `overrun_spark_cut_fraction` of the cycles, each drawn on its own, fuel
-  kept. A late spark's flame is still burning when the exhaust valve opens; a
+  map. On a shut throttle the ECU keeps the fuel, metered for the air the
+  valves deliver, and fires it at `overrun_spark_advance_deg` (negative is
+  after top dead centre, past the map's -10 deg floor), and cuts the spark of
+  most cycles, each drawn on its own, fuel kept. `overrun_firing_rate_hz` is
+  the number of cycles a second it still fires, over the whole engine, so
+  about the pops a second whatever the speed and the cylinder count; at zero,
+  `overrun_spark_cut_fraction` is the share it cuts. `overrun_air_charge`
+  holds the plate at the opening that passes that share of a full charge
+  (choked; zero: shut). A late spark's flame is still burning when the exhaust valve opens; a
   cut cycle's whole charge leaves unburnt and waits in the primary for the
   next fired cycle's exhaust. The cut is drawn apart from the misfire draw and
   only while the overrun map runs, so no other engine's misfire sequence
@@ -88,9 +120,17 @@ per network) with its own composition and temperature:
   2,000-2,200 K and lights every pocket waiting in the cylinder's port element
   (`igniteUnburnedPockets`). It is checked against the flammability window on
   its own equivalence ratio;
-- it burns at the reaction time constant, out of the fuel and oxygen its host
-  cell actually holds, so it adds no mass; the released heat is a source like
-  any other.
+- it burns out of the fuel and oxygen its host cell actually holds, so it adds
+  no mass; the released heat is a source like any other. With
+  `burn_duration_s` it burns as a front crossing it: a Wiebe law of form 2,
+  that long near stoichiometry and up to 2.9 times longer at the limits, and
+  the cells' own mixture does not react beside it. At zero it burns at the
+  reaction time constant, as the cells do.
+
+The cells must not burn beside a front: numerical diffusion spreads a pocket
+over its neighbours far faster than a pipe mixes it, and that spread mixture
+held a flame that never went out (LS3: 105 kW, 98 % of the overrun over
+1 kW). Under load, and in anti-lag, the cells' law is the one that runs.
 
 Pockets are emitted only while an overrun afterfire or a wet limiter is
 active, so a loaded engine is bit-identical with or without them.
@@ -107,19 +147,20 @@ junction with more than one outgoing duct, which branch a pocket leaves by.
 `EngineLabAfterfireHarness` prints them over the overrun with the peak of live
 pockets. Measured (journal 2026-12-04), the two limits are dormant:
 
-- the 32 slots never fill: at most 25 live, on a designed V16 at the user's
-  longest mixing time (200 ms); a refused pocket would be counted as
-  `slots_full`, and nothing yet merges or evicts one;
+- the 32 slots did not fill at a 70 % cut: at most 25 live, on a designed V16
+  at the user's longest mixing time (200 ms). At 12 fired cycles a second a
+  V8 fills them; under the front law the oldest unlit pocket then gives way
+  to the new one, otherwise the new one is refused (`slots_full`);
 - a pocket in a junction leaves by the junction's first outgoing duct
   (interface order), whatever the flow. No pocket has yet reached a splitting
   junction (the LS3's crossover, a designed Y, H or X), so the rule has never
   decided where a pocket burns. A flow-weighted, deterministic split is the
   fix if one ever does.
 
-Most refusals are rich: on most engines the overrun charge leaves the cylinder
-at a mean equivalence ratio of 2.5-7.6, over the 1.8 rich limit (the K20A at
-6,477 rpm takes no pocket of 569). That is a lead for the afterfire itself,
-not for the bookkeeping, and it is not worked on.
+Most refusals were rich: the overrun charge left the cylinder at a mean
+equivalence ratio of 2.5-7.6, over the 1.8 rich limit, because it was fuelled
+for the retained charge (above). Since 2026-12-24 the refused ones, 5-15 %,
+are the fired cycles' own leftovers.
 
 ## Physical conditions
 
@@ -182,8 +223,18 @@ The reconstruction keeps nothing above ~3.8 kHz: the 1-D network does not
 compute that band. `ReactionCrackSynthesiser` adds it to every reaction voice
 (white noise high-passed at the crossover, a -6 dB/octave slope, an envelope
 locked to the voice's jump: 0.1 ms attack, 0.5 ms release, at `defaultCrackRatio`
-1.0 × that jump, uncalibrated). `EngineLabAfterfireHarness --no-reaction-crack`
-renders the same trajectory without it.
+1.0 × that jump, uncalibrated). It fills the band of a compact source only:
+a pocket's front gets none, its pops hold the recordings' 4-8 kHz without it.
+`EngineLabAfterfireHarness --no-reaction-crack` renders the same trajectory
+without it.
+
+Compact is also wrong for a pocket's own length: a cut charge fills 0.1-1 m of
+pipe, and an end hears the heat released along it over the time sound takes to
+cross it. With the front law the source therefore carries the length the
+burning pockets fill, `mass / (density × A)`, and its jump is averaged over
+`length / c` (`ThermoacousticHeatReleaseSource::spreadPowerW`). On the CP3 that
+took 10 dB off the pops' 4-8 kHz and 33 dB off the band above, the crack's
+part included; the pops stay as strong below 1 kHz.
 
 The acoustic lines steepen a wave by its own amplitude (`steepenedRead`, a
 first-order simple-wave relation for the kilopascal blowdown waves). A
@@ -205,13 +256,16 @@ stays in sync with the box in the physics group, and returns to the live state
 if it is refused (dyno run in progress). The wet limiter has its own box in the
 physics group. Both are off whenever an engine is loaded.
 
-The physics group exposes the ignition temperature, the reaction time, the
-efficiency, the overrun spark angle, the pocket mixing time and the overrun
-spark cut. On an engine that never authored an afterfire calibration (900 K,
+The physics group exposes the pops a second, the overrun air, a pop's burn
+time, the ignition temperature, the reaction time, the efficiency, the overrun
+spark angle, the pocket mixing time and the overrun spark cut. On an engine that never authored an afterfire calibration (900 K,
 10 ms, no pockets), turning backfires on installs the measured profile
-(`MeasuredBackfireProfile`): 800 K, 0.5 ms, +10 deg, 40 ms pockets, a 70 %
-spark cut, and the schema 8 induction correlation in place of a flat timer.
-An authored calibration is kept. `Audible demo` installs the same profile with
+(`MeasuredBackfireProfile`): 12 pops a second, a quarter of a charge of air, a
+3 ms burn, 800 K, +10 deg, 40 ms pockets, and the schema 8 induction
+correlation in place of a flat timer (0.5 ms and a 70 % cut stay behind the
+pops a second and the burn time at zero). It also replaces the profile the
+workshop installed before 2026-12-24, recognised by its exact values. Any
+other authored calibration is kept. `Audible demo` installs the same profile with
 the wet limiter and a 6 % cycle variation.
 
 `Apply live` sends the calibration to the simulation thread through a mailbox.
@@ -230,8 +284,9 @@ number of reacting volumes and the lost events. Zero power is still a possible
 physical result: cold line, mixture outside the window, strategy not armed.
 
 `EngineLabAfterfireHarness --backfires` measures what the switches do, on the
-engine's own calibration. `--late-spark DEG`, `--pocket-mix-ms MS` and
-`--spark-cut SHARE` change one factor, and a value outside the engine's limits
+engine's own calibration, `--workshop-profile` on the profile they install.
+`--pop-rate HZ`, `--overrun-air SHARE`, `--burn-ms MS`, `--late-spark DEG`,
+`--pocket-mix-ms MS` and `--spark-cut SHARE` change one factor, and a value outside the engine's limits
 is refused by name. `scripts/pop_metrics.py` counts pops in the render the
 same way as in a recording (`--threshold-db 12` for the figures above).
 

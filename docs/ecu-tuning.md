@@ -257,8 +257,10 @@ it held closes over ~0.3 s, and the boosted manifold fired normal charges
 The overrun's "pops and bangs" map is the late-spark strategy the Audio
 workshop switches on (`docs/physical-afterfire.md`): on a shut throttle above
 `exhaust_afterfire.overrun_minimum_rpm` it keeps the fuel the clean fuel cut
-would remove, fires at `overrun_spark_advance_deg` and cuts the spark of
-`overrun_spark_cut_fraction` of the firings, fuel kept. Those settings, the
+would remove, holds the plate for `overrun_air_charge`, and fires
+`overrun_firing_rate_hz` cycles a second at `overrun_spark_advance_deg`; the
+others leave unburnt, fuel kept (at a rate of zero it cuts the share
+`overrun_spark_cut_fraction`). Those settings, the
 map itself, live in the engine's `exhaust_afterfire` section and the Audio
 workshop's physics group. A petrol four-stroke's or rotary's ECU tables add
 four limits on it, all 0 (off), shown as one page, *Pops and bangs

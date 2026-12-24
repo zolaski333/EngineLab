@@ -7,6 +7,26 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+### Added
+
+- **Three settings for the pops and bangs**, in the Audio workshop's physics
+  group and in the engine file: *Pops per second*
+  (`exhaust_afterfire.overrun_firing_rate_hz`), *Overrun air*
+  (`overrun_air_charge`: more air, louder pops) and *Pop burn time*
+  (`burn_duration_s`: shorter is sharper). All are off in an engine that does
+  not set them; the workshop's backfires switch installs 12, 0.25 and 3 ms.
+
+### Changed
+
+- **The backfires were remade.** On most engines they gave a harsh click at
+  full scale or nothing at all. The ECU now meters the overrun's fuel for the
+  air the engine really draws, the charges burn one by one instead of in a
+  steady flame, and each is heard over the length of pipe it fills. The
+  result is separate, irregular pops with the body of recorded ones, on the
+  overrun and on the wet rev limiter alike. Switching
+  the backfires on replaces the former profile; your own settings are kept.
+  Engines with the backfires off run and sound exactly as before.
+
 ## [0.16.0] — 2026-12-21
 
 ### Added
