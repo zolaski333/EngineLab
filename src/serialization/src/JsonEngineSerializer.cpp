@@ -882,7 +882,6 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
             document["engine"]["two_stroke"]["transfer_ducts"] = ducts;
         }
     }
-    // Written only when set, so an engine without it saves as it always did.
     // Written once set: an engine without them reads back as it was written.
     if (config.exhaustAfterfire.overrunAirCharge != 0.0)
         document["engine"]["exhaust_afterfire"]["overrun_air_charge"] = config.exhaustAfterfire.overrunAirCharge;
@@ -890,6 +889,7 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
         document["engine"]["exhaust_afterfire"]["burn_duration_s"] = config.exhaustAfterfire.burnDurationSeconds;
     if (config.exhaustAfterfire.overrunFiringRateHz != 0.0)
         document["engine"]["exhaust_afterfire"]["overrun_firing_rate_hz"] = config.exhaustAfterfire.overrunFiringRateHz;
+    // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
     if (config.solver.exhaustOutletRefinementMm > 0.0)

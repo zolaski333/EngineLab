@@ -761,7 +761,7 @@ struct ExhaustAfterfireConfig final {
  * map draws a quarter of a charge, fires 12 cycles a second whatever the
  * engine, and a pocket burns as a 3 ms front along the pipe it fills. At
  * 4-8 kHz those pops hold 29-36 dB less than at 120-500 Hz on the K20A, LS3
- * and 2JZ, three real recordings 33-42 dB less; the 0.5 ms step held 10 dB
+ * and 2JZ, three real recordings 33-42 dB less; the 0.5 ms step held 9 dB
  * more on the 2JZ, at full scale. The reaction time and the spark cut stay for
  * anti-lag and for a firing rate of zero. */
 struct MeasuredBackfireProfile final {
