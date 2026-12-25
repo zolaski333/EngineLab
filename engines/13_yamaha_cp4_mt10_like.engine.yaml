@@ -71,6 +71,11 @@ engine:
     outlet_discharge_coefficient: 1.0
     muffler_chamber_diameter_mm: 90
     muffler_chamber_length_mm: 250
+    # The packing of the family's can (motorcycle_4_2_1): this block replaces
+    # that part whole, and was written before a can could hold any.
+    muffler_packing_flow_resistivity_pa_s_m2: 18000
+    muffler_packing_thickness_mm: 22
+    muffler_perforated_open_area_ratio: 0.35
     midpipe_length_mm: 150
   # Valve diameters intentionally left to the derived fallback (0.40 / 0.34 x
   # bore per valve for a multi-valve head -> 31.6 / 26.9 mm). The explicit

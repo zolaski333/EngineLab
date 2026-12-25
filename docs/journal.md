@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-25 — Three silencers were missing or empty; more uneven pops refuted
+
+- The bright pops of the flat-six and CP3 are their exhausts': no silencer on the first; on the CP3 and CP4 an `exhaust` block of 2026-07-26 that replaces the shared can and never got its packing (2026-08-13). Packed: CP3, CP4 with that can's values; the flat-six with `equal_length_header`'s box (114 x 300 mm, 18,000 Pa s/m2). A 130 x 380 mm box was tried first and left it 9-10 dB duller at 1-2 kHz than any other car.
+- `AfterfireHarness`, 12 s warm, pops' spectral centroid: flat-six 1,407 -> 476 Hz, CP3 976 -> 416 (three recordings: 190-581), CP4 396; flat-six peak 0.80 -> 0.28.
+- Full load, `AudioRenderHarness` octaves: 63-125 Hz within 0.5 dB on all three; at 2 and 4 kHz the flat-six -13.7 and -14.7 dB, CP3 -5.5 and -13.9, CP4 -5.9 and -9.1. The flat-six stays the dullest car at 1-2 kHz, 3 dB under the LS3. Flat-six held at 7,170 rpm: 1,637 soft-limited samples -> 0, RMS 0.123 -> 0.080.
+- Dyno, 1,000 rpm steps: flat-six within 0.8 % (205 kW at 6,000, maker 184 at 6,100), CP3 and CP4 within 0.2 % from 7,000, worst -2.8 % (CP3, 3,000) and -2.6 % (CP4, 2,000). Idles 700, 1,192, 1,258 rpm (703, 1,199, 1,235 before). Real time, free-run at 0.95 of redline, alternated, best of 2: +1 % (1.22, 1.47, 1.12).
+- Pop levels, p90-p10 with the 3 s trend out: recordings 3.7, 5.0, 14.5 dB; K20A 7.3, LS3 9.0, Hayabusa 7.0, CP3 3.4, flat-six 2.9 (20-37 pops each). A fired cycle lights its own primary's pockets only, and that pipe is always full.
+- Trial, not kept (`essai-propagation.patch` with the clips): a burning pocket lights those it touches. +50-60 % heat; flat-six 5.1 dB, CP3 3.2, K20A 7.6, LS3 7.2 with its peak 0.47 -> 0.71. With 100 ms mixing or 20 fired cycles/s: CP3 3.0, 2.9.
+- Full ctest: 144/144 (2,001 s). `EngineLab.Core` now asks every road four-stroke of the catalogue for a packed silencer; it fails on each of the three as they were. Not measured: a listener's verdict (pairs 13-18), the flat-six against a drawing.
+
 ## 2026-12-24 — The backfires remade: mixture, air, a steady flame, and a step heard as a click
 
 - Owner: "still very bad". `AfterfireHarness`, old profile, 12 s warm, 3 s lift: K20A 0 kJ (AFR 4, 97 % misfires); 2JZ and I5 at full scale (0.999), the 2JZ's 4-8 kHz 9 dB over its own 120-500 Hz (three CC0 recordings: 33 to 42 dB under); LS3 0.86. CP3, CP4 and flat-six (6 s warm) at full scale too.

@@ -662,7 +662,8 @@ band. The residue measured here is back-pressure travelling up through the
 physics, plus the scheduling jitter of §18 — not acoustics.
 
 **What this explains.** The engines judged successful by ear (Merlin V12,
-flat-6, radial) are precisely those whose real exhaust *is* an almost open pipe:
+flat-6, radial) are precisely those whose real exhaust *is* an almost open pipe
+(wrong for the flat-6, a road car, which has its silencer since 2026-12-25):
 the model happens to be right for them. Every road engine is rendered as a
 straight pipe, hence the convergence towards a generic timbre. It is therefore
 **not** a matter of wrong values in `parts/exhausts.yaml`: it is a component

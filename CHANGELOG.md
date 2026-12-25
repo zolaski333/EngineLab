@@ -26,6 +26,12 @@ file formats, always with an in-memory migration).
   overrun and on the wet rev limiter alike. Switching
   the backfires on replaces the former profile; your own settings are kept.
   Engines with the backfires off run and sound exactly as before.
+- **The flat-six has a silencer, and the CP3 and CP4 a packed one.** The first
+  had none, the other two an empty can, so all three were sharper than their
+  family, and the flat-six clipped near its redline. They sound rounder above
+  1 kHz, backfires on or off. Power is within 1 % on the flat-six and 0.2 %
+  above 7,000 rpm on the other two (3 % at most below). An engine you saved
+  from one of them keeps its own exhaust.
 
 ## [0.16.0] — 2026-12-21
 

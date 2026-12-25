@@ -92,6 +92,10 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   (the fuel spread next door still burns, 97 % duty: the cells must not react
   at all); fewer fired cycles alone (12 a second, still 98 % duty); a 5 ms
   burn (duller than the recordings above 500 Hz on the 2JZ and LS3).
+  2026-12-25, to make the pops less equal: a burning pocket lighting those it
+  touches (only the flat-six gains, the LS3's peak goes 0.47 -> 0.71), 100 ms
+  mixing or 20 fired cycles a second on top of it (the CP3 stays at 3 dB, as
+  one of three recordings does).
   The 32 pocket slots or a junction sending every pocket down its first
   branch as what loses pops (journal 2026-12-04): the slots peak at 25 on a
   V16 at 200 ms mixing (a 70 % cut; they fill at 12 fired cycles a second),

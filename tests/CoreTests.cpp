@@ -2373,6 +2373,23 @@ int main() {
                           << routeMinMm << '-' << routeMaxMm << " mm\n";
                 require(false, "every catalogue exhaust must have its family's real length");
             }
+            // A road four-stroke's silencer is packed. An engine's own
+            // `exhaust` block replaces the shared part whole, so one that
+            // leaves the packing out runs an empty can: the CP3 and the CP4
+            // did until 2026-12-25, and the flat-six had no silencer.
+            if (entry.config.cycle != enginelab::EngineCycle::twoStroke) {
+                for (const auto& path : entry.config.exhaustPaths) {
+                    const auto packed = path.network && std::any_of(
+                        path.network->components.begin(), path.network->components.end(),
+                        [](const auto& component) {
+                            return component.type == enginelab::ExhaustComponentType::muffler
+                                && component.packingFlowResistivityPaSPerM2 > 0.0;
+                        });
+                    if (packed) continue;
+                    std::cerr << entry.config.name << ": exhaust path " << path.id << " has no packed silencer\n";
+                    require(false, "every road four-stroke of the catalogue must have a packed silencer");
+                }
+            }
         }
     }
     require(found2jz && foundV8 && foundMotorcycle && foundFlatSix && foundRadial && foundCalibratedVtec,

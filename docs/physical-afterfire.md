@@ -36,17 +36,23 @@ onset); the recordings are three CC0 ones of real backfires.
 | EJ25 | -3 | -12 | -26 | -32 |
 | Big Twin | -12 | -26 | -39 | -55 |
 | Hayabusa | -3 | -3 | -14 | -23 |
-| CP3 | -4 | -1 | -5 | -14 |
-| flat-six | 0 | -1 | -5 | -6 |
+| CP3 | -6 | -10 | -20 | -37 |
+| CP4 | -9 | -10 | -26 | -43 |
+| flat-six | -2 | -10 | -20 | -33 |
 
 The wet limiter burns by the same law: held on it, the LS3 and the K20A went
 from a flame that never stopped (over 1 kW 99.7-100 % of the time, the output
 at full scale) to separate pops (23-24 %, peaks 0.53 and 0.42 of full scale).
 
-Not solved: out of a short or open pipe (CP3, flat-six, Hayabusa) a pop stays
-brighter than the recordings. The flat-six's overrun is that bright without
-pops, and its loudest ones still reach the output's limiter. Below
-`overrun_minimum_rpm` (2,500) nothing pops, so the V12 and the radial never do.
+A pop is as bright as its silencer lets it be: the flat-six without one and
+the CP3 with an unpacked can held -6 and -14 dB at 4-8 kHz until 2026-12-25.
+Check the packing before the burn when an engine's pops sound like clicks.
+
+Not solved: the Hayabusa's pops stay brighter than the recordings. A fired
+cycle lights only the pockets of its own primary, which is always full, so
+the CP3's and the flat-six's pops are nearly equal (3 dB between the loud and
+the quiet ones; the recordings 4, 5 and 14). Below `overrun_minimum_rpm`
+(2,500) nothing pops, so the V12 and the radial never do.
 
 ## Backfires are a listening switch, not an engine property
 
