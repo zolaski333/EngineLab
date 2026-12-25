@@ -239,6 +239,213 @@ void checkSetTo(const enginelab::EngineConfig& config) {
     snapshot(tuner, "ecu-tuner-set-to.png");
 }
 
+/** The cells' own fields, in the map's order. */
+[[nodiscard]] std::vector<juce::TextEditor*> cellFields(juce::Component& tuner) {
+    std::vector<juce::TextEditor*> fields;
+    for (auto* component : tuner.getChildren())
+        if (auto* field = dynamic_cast<juce::TextEditor*>(component)) fields.push_back(field);
+    return fields;
+}
+
+/** Types `text` in cell `index` as the keyboard does: each key seen by the
+ *  tuner first, the number then in the field (not taken yet). */
+void typeInCell(enginelab::EcuTunerComponent& tuner, std::size_t index, const juce::String& text) {
+    for (auto letter = text.getCharPointer(); !letter.isEmpty(); ++letter)
+        require(!tuner.cellKeyPressed(juce::KeyPress(static_cast<int>(*letter), {}, *letter), index),
+                "a digit goes on to the cell's field");
+    cellFields(tuner)[index]->setText(text, false);
+}
+
+void checkTypingOverABlock(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    const std::vector<std::size_t> block { 0, 1, columns, columns + 1 };
+    const auto selectBlock = [&] {
+        tuner.selectCell(0);
+        tuner.handleKey(key(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier));
+        tuner.handleKey(key(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier));
+        require(tuner.selectedCells() == block, "a 2 x 2 block is selected");
+    };
+    const auto blockIs = [&](double expected) {
+        const auto values = afrTable(*bench.store).values;
+        return std::all_of(block.begin(), block.end(), [&](std::size_t index) { return near(values[index], expected); });
+    };
+    const auto restIs = [&](const std::vector<double>& expected) {
+        const auto values = afrTable(*bench.store).values;
+        for (std::size_t index = 0; index < values.size(); ++index)
+            if (std::find(block.begin(), block.end(), index) == block.end() && !near(values[index], expected[index]))
+                return false;
+        return true;
+    };
+    const auto corner = columns + 1;
+
+    // Enter: the number typed in one cell of the block goes into all of it.
+    selectBlock();
+    typeInCell(tuner, corner, "13.4");
+    require(afrTable(*bench.store).values == original.values, "nothing is taken while the number is typed");
+    cellFields(tuner)[corner]->onReturnKey();
+    require(blockIs(13.4) && restIs(original.values), "Enter sets the whole block to the number typed, and nothing else");
+    require(tuner.cellText(0) == tuner.cellText(corner), "every cell of the block shows it");
+    require(tuner.selectedCells() == block, "the block stays selected for the next number");
+    require(tuner.handleKey(ctrl('Z')) && afrTable(*bench.store).values == original.values, "it is one undo step");
+
+    // The number the cell already shows, typed over a block: the others take
+    // it. A decimal comma reads.
+    selectBlock();
+    typeInCell(tuner, corner, tuner.cellText(corner).replaceCharacter('.', ','));
+    cellFields(tuner)[corner]->onReturnKey();
+    require(blockIs(tuner.cellText(corner).getDoubleValue()), "the number the cell shows fills the block too");
+    tuner.handleKey(ctrl('Z'));
+
+    // A click elsewhere takes the number too: the field reports its focus
+    // lost after the click has moved the selection, and the block typed over
+    // is the one that was selected then.
+    selectBlock();
+    typeInCell(tuner, corner, "12.9");
+    tuner.selectCell(5 * columns);
+    cellFields(tuner)[corner]->onFocusLost();
+    require(blockIs(12.9) && restIs(original.values), "leaving the cell sets the block that was selected, not the new one");
+    tuner.handleKey(ctrl('Z'));
+
+    // Escape forgets it; one cell alone takes its number alone.
+    selectBlock();
+    typeInCell(tuner, corner, "12.5");
+    tuner.handleKey(key(juce::KeyPress::escapeKey));
+    cellFields(tuner)[corner]->onFocusLost();
+    require(afrTable(*bench.store).values == original.values, "Escape drops the number typed");
+    tuner.selectCell(0);
+    typeInCell(tuner, 0, "12.5");
+    cellFields(tuner)[0]->onReturnKey();
+    const auto alone = afrTable(*bench.store).values;
+    require(near(alone[0], 12.5) && near(alone[1], original.values[1]), "one selected cell takes its number alone");
+    tuner.handleKey(ctrl('Z'));
+
+    // Not a number, or out of the map's limits: refused, nothing changed.
+    selectBlock();
+    typeInCell(tuner, corner, "1-2");
+    cellFields(tuner)[corner]->onReturnKey();
+    require(bench.warning.isNotEmpty() && afrTable(*bench.store).values == original.values,
+            "what is not a number is refused");
+    bench.warning.clear();
+    selectBlock();
+    typeInCell(tuner, corner, "99");
+    cellFields(tuner)[corner]->onReturnKey();
+    require(bench.warning.isNotEmpty() && afrTable(*bench.store).values == original.values,
+            "a number out of the map's limits is refused for the whole block");
+
+    // Locked by a dyno run: nothing.
+    selectBlock();
+    tuner.setSessionLocked(true);
+    typeInCell(tuner, corner, "13.0");
+    cellFields(tuner)[corner]->onReturnKey();
+    require(afrTable(*bench.store).values == original.values, "a locked tuner takes no typed number");
+    tuner.setSessionLocked(false);
+
+    // A page of single values: its rows are different settings, the number
+    // typed goes into its own row alone.
+    const auto snapshotNow = bench.store->snapshot();
+    const auto pages = enginelab::EcuTunerComponent::pagesOf(*snapshotNow);
+    const auto group = std::find_if(pages.begin(), pages.end(),
+                                    [](const auto& page) { return page.group() && page.members.size() >= 2; });
+    require(group != pages.end(), "the engine has a page of single values");
+    tuner.showPage(group->members.front());
+    tuner.handleKey(ctrl('A'));
+    const auto other = tuner.cellText(1);
+    const auto first = tuner.cellText(0);
+    typeInCell(tuner, 0, first == "1" ? "2" : "1");
+    cellFields(tuner)[0]->onFocusLost();
+    require(tuner.cellText(1) == other, "a number typed on a page of single values stays in its row");
+}
+
+void checkDragging(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto columns = original.xAxis.breakpoints.size();
+    const auto rows = original.yAxis.breakpoints.size();
+    auto fields = cellFields(tuner);
+    require(fields.size() == columns * rows, "one field a cell");
+    // The mouse as JUCE reports it: to the cell the button went down on,
+    // wherever the pointer is now.
+    const auto mouse = [&](std::size_t down, juce::Point<int> at, juce::ModifierKeys mods = {}) {
+        auto* field = fields[down];
+        const auto position = field->getLocalPoint(&tuner, at).toFloat();
+        return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), position,
+                                mods.withFlags(juce::ModifierKeys::leftButtonModifier), 1.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                                field, field, juce::Time::getCurrentTime(), position, juce::Time::getCurrentTime(), 1, true);
+    };
+    const auto centre = [&](std::size_t index) { return fields[index]->getBounds().getCentre(); };
+    const auto from = columns + 1;
+    const auto to = 3 * columns + 3;
+    tuner.mouseDown(mouse(from, centre(from)));
+    require(tuner.selectedCells() == std::vector<std::size_t> { from }, "the button down selects its cell");
+    tuner.mouseDrag(mouse(from, centre(from) + juce::Point<int>(3, 2)));
+    require(tuner.selectedCells().size() == 1, "moving inside the cell changes nothing");
+    tuner.mouseDrag(mouse(from, centre(to)));
+    require(tuner.selectedCells() == calibration::cellRectangle(from, to, columns), "dragging selects the block spanned");
+    tuner.mouseDrag(mouse(from, centre(columns)));
+    require(tuner.selectedCells() == calibration::cellRectangle(from, columns, columns), "it follows the pointer back");
+    tuner.mouseDrag(mouse(from, { 5'000, 5'000 }));
+    require(tuner.selectedCells() == calibration::cellRectangle(from, columns * rows - 1, columns),
+            "past the edge it stops at the map's last cell");
+    tuner.mouseUp(mouse(from, { 5'000, 5'000 }));
+    tuner.mouseDrag(mouse(from, centre(0)));
+    require(tuner.selectedCells() == calibration::cellRectangle(from, columns * rows - 1, columns),
+            "the button up ends it");
+
+    // Typed at once: the block takes the number.
+    const auto corner = columns * rows - 1;
+    typeInCell(tuner, corner, "12.8");
+    fields[corner]->onReturnKey();
+    const auto values = afrTable(*bench.store).values;
+    const auto dragged = calibration::cellRectangle(from, corner, columns);
+    require(std::all_of(dragged.begin(), dragged.end(), [&](std::size_t index) { return near(values[index], 12.8); })
+                && near(values[0], original.values[0]),
+            "the block dragged takes the number typed");
+
+    // A click in the number being typed corrects it: the block still takes
+    // it.
+    typeInCell(tuner, corner, "12.1");
+    tuner.mouseDown(mouse(corner, centre(corner)));
+    tuner.mouseUp(mouse(corner, centre(corner)));
+    require(tuner.selectedCells() == dragged, "a click in the number being typed keeps the block");
+    fields[corner]->onFocusLost();
+    const auto corrected = afrTable(*bench.store).values;
+    require(std::all_of(dragged.begin(), dragged.end(), [&](std::size_t index) { return near(corrected[index], 12.1); }),
+            "and the whole block takes the number corrected");
+    // A cell left as it was shows no text selected.
+    fields[0]->setHighlightedRegion({ 0, 2 });
+    fields[0]->onFocusLost();
+    require(fields[0]->getHighlightedRegion().isEmpty(), "a cell left shows no text selected");
+
+    // Shift-click still selects the block to the cell, which a number typed
+    // then fills.
+    tuner.mouseDown(mouse(0, centre(0)));
+    tuner.mouseUp(mouse(0, centre(0)));
+    tuner.mouseDown(mouse(from, centre(from), juce::ModifierKeys::shiftModifier));
+    tuner.mouseUp(mouse(from, centre(from), juce::ModifierKeys::shiftModifier));
+    require(tuner.selectedCells() == calibration::cellRectangle(0, from, columns), "Shift-click selects the block");
+    typeInCell(tuner, from, "13.3");
+    fields[from]->onReturnKey();
+    require(near(afrTable(*bench.store).values[0], 13.3) && near(afrTable(*bench.store).values[from], 13.3),
+            "and the block takes the number typed");
+
+    // Ctrl-click still adds and removes one cell, and drags nothing.
+    tuner.mouseDown(mouse(0, centre(0)));
+    tuner.mouseUp(mouse(0, centre(0)));
+    tuner.mouseDown(mouse(2, centre(2), juce::ModifierKeys::ctrlModifier));
+    tuner.mouseDrag(mouse(2, centre(to), juce::ModifierKeys::ctrlModifier));
+    tuner.mouseUp(mouse(2, centre(to), juce::ModifierKeys::ctrlModifier));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 0, 2 }, "Ctrl-click adds one cell");
+    tuner.mouseDown(mouse(2, centre(2), juce::ModifierKeys::ctrlModifier));
+    tuner.mouseUp(mouse(2, centre(2), juce::ModifierKeys::ctrlModifier));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 0 }, "and takes it off");
+    tuner.handleKey(key(juce::KeyPress::rightKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { 1 }, "the arrows then move from the cell left selected");
+}
+
 void checkCsv(const enginelab::EngineConfig& config) {
     Bench bench(config);
     auto& tuner = *bench.tuner;
@@ -501,6 +708,8 @@ int main() {
     require(ls3 != catalog.entries.end(), "the catalogue has the LS3");
     checkKeyboardAndClipboard(ls3->config);
     checkSetTo(ls3->config);
+    checkTypingOverABlock(ls3->config);
+    checkDragging(ls3->config);
     checkCsv(ls3->config);
     checkAxes(ls3->config);
     checkTrace(ls3->config);

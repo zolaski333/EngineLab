@@ -86,7 +86,11 @@ public:
 
     void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
+    /** A click selects a cell (Shift: the block to it, Ctrl: one cell more or
+     *  less); dragged on to other cells, it selects the block spanned. */
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
     void resized() override;
     void setOperatingPoint(double rpm, double normalizedLoad);
     void setSessionLocked(bool locked);
@@ -139,6 +143,12 @@ public:
      *  Down step the selection, Escape restores the cell being typed. Enter
      *  takes the typed value. Returns whether the key was used. */
     bool handleKey(const juce::KeyPress& key);
+    /** A key pressed in cell `index`'s field: handleKey, after noting that a
+     *  number is being typed for the whole selection. Taken (Enter, or
+     *  leaving the cell), the number goes into every cell that was selected
+     *  when it was typed, as one edit. A page of single values, whose rows
+     *  are different settings, takes it in its own row alone. */
+    bool cellKeyPressed(const juce::KeyPress& key, std::size_t index);
     bool keyPressed(const juce::KeyPress& key) override;
     /** The selection as a spreadsheet's clipboard holds it (tabs and
      *  newlines, the values as shown), also put on the system clipboard. */
@@ -209,7 +219,7 @@ private:
     /** Hands the cells' keys to the tuner before a cell's own editor. */
     struct CellKeys final : juce::KeyListener {
         explicit CellKeys(EcuTunerComponent& owner) : owner_(owner) {}
-        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return owner_.handleKey(key); }
+        bool keyPressed(const juce::KeyPress& key, juce::Component* cell) override;
         EcuTunerComponent& owner_;
     };
     /** The amount field's number (a decimal comma reads as a point) applied
@@ -231,7 +241,12 @@ private:
     void rebuildCells();
     void rebuildGroupPage(const Page& page);
     void updateActiveCellHighlight();
-    void commitCell(std::size_t valueIndex);
+    /** A cell's mouse, keys, Enter and loss of focus. */
+    void wireCell(juce::TextEditor& editor, std::size_t index);
+    /** Takes the cell's typed text; whether it was published. */
+    bool commitCell(std::size_t valueIndex);
+    /** The cell drawn at `position`, clamped to a map's grid. */
+    [[nodiscard]] std::optional<std::size_t> cellAt(juce::Point<int> position) const;
     void applyTool(calibration::CellOperation operation, double amount);
     void stepHistory(bool undo);
     /** Publishes `edited` live; on success `previous` goes on the undo stack. */
@@ -301,6 +316,17 @@ private:
     /** The block's moving corner (the cell the arrows move from). */
     std::size_t selectionCursor_ {};
     CellKeys cellKeys_ { *this };
+    /** The number being typed in `cell` for every one of `cells` (the block
+     *  selected as it was typed: by the time the field reports its focus
+     *  lost, a click elsewhere has already changed the selection). */
+    struct BlockTyping final {
+        std::size_t cell { 0 };
+        std::vector<std::size_t> cells;
+    };
+    std::optional<BlockTyping> blockTyping_;
+    /** A left click held on the cells, and whether it reached another one. */
+    bool dragSelecting_ { false };
+    bool draggedToBlock_ { false };
     std::vector<calibration::CalibrationEntry> undo_;
     std::vector<calibration::CalibrationEntry> redo_;
     juce::TextButton loadButton_ { "Load" };

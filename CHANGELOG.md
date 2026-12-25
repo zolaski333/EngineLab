@@ -15,6 +15,9 @@ file formats, always with an in-memory migration).
   (`overrun_air_charge`: more air, louder pops) and *Pop burn time*
   (`burn_duration_s`: shorter is sharper). All are off in an engine that does
   not set them; the workshop's backfires switch installs 12, 0.25 and 3 ms.
+- **ECU tuner: one number into many cells.** Select a block of a map and type:
+  Enter sets every selected cell, as one undo step. Dragging the mouse selects
+  a block, and a click on a cell selects its number, so typing replaces it.
 
 ### Changed
 
@@ -32,6 +35,11 @@ file formats, always with an in-memory migration).
   1 kHz, backfires on or off. Power is within 1 % on the flat-six and 0.2 %
   above 7,000 rpm on the other two (3 % at most below). An engine you saved
   from one of them keeps its own exhaust.
+- **The throttle stays where you set it** (slider or preset button) when you
+  click in another window: it used to shut, so an engine could not be held
+  under load while its ECU maps were edited. A throttle held by a key still
+  shuts. The clutch and nitrous keys (`Shift`, `Y`, `=`) now act only while the
+  main window is the active one: `Shift` in the ECU tuner no longer declutches.
 
 ## [0.16.0] — 2026-12-21
 

@@ -353,9 +353,13 @@ engine keeps its speed and temperatures.
   *VTEC*; *Anti-lag*; the idle target; the knock control's authority).
 - The cell under the current operating point is highlighted. Load is the
   manifold pressure over the ambient (0 to 4).
-- Type a value and press Enter, or select cells (click, shift-click a block,
-  ctrl-click one more) and use **-** / **+** (one step), **-5 %** / **+5 %**,
-  **Smooth** or **Interpolate**. **Undo** / **Redo** keep 200 steps.
+- Select cells: click one, drag or shift-click for a block, ctrl-click for one
+  more. A number typed then goes into every selected cell at Enter.
+- Or change the selection with **-** / **+** (one step), **-5 %** / **+5 %**,
+  **Smooth**, **Interpolate**, or a number of your own and **Set**, **Add** or
+  **%**. **Undo** / **Redo** keep 200 steps.
+- The throttle you set with the slider or a preset button stays open while you
+  edit; one held by `Q` `W` `E` `R` shuts when you click in the ECU window.
 - AFR is shown in the fuel's own ratio (E85, methanol...).
 - **Save** writes the tables to a `.ecu.json` file; **Load** reads one (2 MiB
   at most); after either, the file is watched and an outside edit is taken

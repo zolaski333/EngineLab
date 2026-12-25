@@ -16,8 +16,9 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-21**: 0.16.0 released (the December review's sessions, the
-throttle closing time). Held out: the two-stage intake runner (S28,
+**State 2026-12-25**: 0.16.0 released. Under way: the ECU tuner rework, four
+steps, the owner tries each before the next (the list: `docs/ecu-tuning.md`,
+last section). Held out: the two-stage intake runner (S28,
 `claude/hungry-burnell-06ae8e`: its switched curve still reads under both
 fixed paths, journal). A release is the owner's call. Old experiments are
 `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
@@ -28,9 +29,8 @@ combustion; journal 2026-12-05, S19), the next step is the owner's; (2) the
 exhaust network's single time step (a two-stroke's finer mesh is not real
 time; local stepping refuted); (3) the message thread (10-15 ms/s left).
 Waiting on the owner: the Hayabusa 4-2-1 report (the owner re-checks), the
-two-stroke roadmap's questions (journal 2026-11-25) and Blair's six (journal
-2026-12-05: the X30's perforated cone), K02/K03 (no data); ideas
-not asked yet: a lean dyno, gamepad and wheel input, settings lot C.
+two-stroke roadmap's questions (journal 2026-11-25), Blair's six (2026-12-05),
+K02/K03 (no data); not asked yet: a lean dyno, gamepad and wheel, settings lot C.
 
 **Standing owner decisions**:
 - Every new feature is off by default. No limit on what a user may build;

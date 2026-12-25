@@ -391,6 +391,7 @@ void EcuTunerComponent::rebuildCells() {
     cellIds_.clear();
     valueEditors_.clear();
     committedTexts_.clear();
+    blockTyping_.reset();
     xCount_ = 1;
     yCount_ = 1;
 
@@ -479,10 +480,7 @@ void EcuTunerComponent::rebuildCells() {
         editor->setColour(juce::TextEditor::backgroundColourId, cellColour(value, minimum * scale, maximum * scale));
         editor->setColour(juce::TextEditor::textColourId, juce::Colours::white);
         editor->setColour(juce::TextEditor::highlightColourId, ui::colours::accentDeep);
-        editor->onReturnKey = [this, index] { commitCell(index); };
-        editor->onFocusLost = [this, index] { commitCell(index); };
-        editor->addMouseListener(this, true);
-        editor->addKeyListener(&cellKeys_);
+        wireCell(*editor, index);
         addAndMakeVisible(*editor);
         committedTexts_.push_back(text);
         valueEditors_.push_back(std::move(editor));
@@ -529,10 +527,7 @@ void EcuTunerComponent::rebuildGroupPage(const Page& page) {
         editor->setColour(juce::TextEditor::outlineColourId, ui::colours::lineHover);
         editor->setTooltip(utf8(member + ": " + metadata.description));
         const auto index = valueEditors_.size();
-        editor->onReturnKey = [this, index] { commitCell(index); };
-        editor->onFocusLost = [this, index] { commitCell(index); };
-        editor->addMouseListener(this, true);
-        editor->addKeyListener(&cellKeys_);
+        wireCell(*editor, index);
         editor->setReadOnly(sessionLocked_);
         addAndMakeVisible(*editor);
         committedTexts_.push_back(text);
@@ -548,6 +543,26 @@ void EcuTunerComponent::rebuildGroupPage(const Page& page) {
     rebuilding_ = false;
     resized();
     repaint();
+}
+
+void EcuTunerComponent::wireCell(juce::TextEditor& editor, std::size_t index) {
+    // A click selects the whole number, so what is typed replaces it; a
+    // second click puts the caret in it.
+    editor.setSelectAllWhenFocused(true);
+    // A commit may rebuild the cells, this one and these functions included:
+    // the index is copied first, and nothing of the cell is touched after.
+    editor.onReturnKey = [this, index] {
+        const auto cell = index;
+        auto* const tuner = this;
+        if (tuner->commitCell(cell)) tuner->focusCell(cell);
+    };
+    editor.onFocusLost = [this, index] {
+        auto& left = *valueEditors_[index];
+        if (!left.hasKeyboardFocus(true)) left.setHighlightedRegion({});
+        commitCell(index);
+    };
+    editor.addMouseListener(this, true);
+    editor.addKeyListener(&cellKeys_);
 }
 
 void EcuTunerComponent::updateActiveCellHighlight() {
@@ -573,21 +588,27 @@ void EcuTunerComponent::updateActiveCellHighlight() {
         valueEditors_[active]->setColour(juce::TextEditor::outlineColourId, ui::colours::accent);
 }
 
-void EcuTunerComponent::commitCell(std::size_t valueIndex) {
+bool EcuTunerComponent::commitCell(std::size_t valueIndex) {
     if (rebuilding_ || sessionLocked_
-        || valueIndex >= valueEditors_.size()) return;
+        || valueIndex >= valueEditors_.size()) return false;
+    // Typed over a block: the number goes into all of it, even the one the
+    // cell already showed.
+    std::vector<std::size_t> block;
+    if (blockTyping_ && blockTyping_->cell == valueIndex) {
+        block = std::move(blockTyping_->cells);
+        blockTyping_.reset();
+    }
     const auto text = valueEditors_[valueIndex]->getText().trim();
-    if (valueIndex < committedTexts_.size() && text == committedTexts_[valueIndex]) return;
+    if (block.empty() && valueIndex < committedTexts_.size() && text == committedTexts_[valueIndex]) return false;
     double value = 0.0;
-    if (!parseFinite(text, value)) {
+    if (!parseFinite(text.replaceCharacter(',', '.'), value)) {
         valueEditors_[valueIndex]->setText(committedTexts_[valueIndex], false);
-        ui::showMessage(this, juce::MessageBoxIconType::WarningIcon,
-            "Invalid ECU value", "Enter a finite number.");
-        return;
+        if (showWarning) showWarning("Invalid ECU value", "Enter a finite number.");
+        return false;
     }
     const auto id = entryIdOfCell(valueIndex);
     const auto* current = draft_.find(id);
-    if (current == nullptr) return;
+    if (current == nullptr) return false;
     // A group page's row is its setting's only value.
     const auto entryIndex = cellIds_.empty() ? valueIndex : std::size_t { 0 };
     // Typed in the fuel's own AFR, stored in petrol AFR.
@@ -599,15 +620,25 @@ void EcuTunerComponent::commitCell(std::size_t valueIndex) {
         if constexpr (std::is_same_v<T, calibration::ScalarCalibration>) {
             if (entryIndex == 0) { calibrationEntry.value = value; changed = true; }
         } else {
-            if (entryIndex < calibrationEntry.values.size()) {
-                calibrationEntry.values[entryIndex] = value;
-                changed = true;
+            if (block.empty()) block.push_back(entryIndex);
+            for (const auto cell : block) {
+                if (cell >= calibrationEntry.values.size()) continue;
+                changed = changed || calibrationEntry.values[cell] != value;
+                calibrationEntry.values[cell] = value;
             }
         }
     }, edited);
-    if (!changed) return;
+    if (!changed) {
+        // The number the cells already hold, typed another way ("13" for
+        // "13.00"): nothing to publish.
+        valueEditors_[valueIndex]->setText(committedTexts_[valueIndex], false);
+        return false;
+    }
     const auto previous = *current;
-    if (publishEdit(std::move(edited), previous)) committedTexts_[valueIndex] = text;
+    if (!publishEdit(std::move(edited), previous)) return false;
+    if (cellIds_.empty()) refreshValues();
+    else committedTexts_[valueIndex] = text;
+    return true;
 }
 
 bool EcuTunerComponent::publishEdit(calibration::CalibrationEntry edited,
@@ -702,12 +733,13 @@ void EcuTunerComponent::updateToolState() {
     updateAntiLagButton();
     const auto step = entry != nullptr ? calibration::cellStep(calibration::metadataOf(*entry)) : 0.0;
     selectionLabel_.setText(selection_.empty() || entry == nullptr
-            ? juce::String("Click a cell; shift-click selects a block, ctrl-click adds a cell")
+            ? juce::String("Click a cell; drag or shift-click for a block, ctrl-click adds one")
             : juce::String(static_cast<int>(selection_.size()))
                 + utf8(selection_.size() == 1 ? (cellIds_.empty() ? " cell" : " setting")
                                               : (cellIds_.empty() ? " cells" : " settings"))
                 + utf8("  ·  step ") + juce::String(step * displayScaleOf(calibration::metadataOf(*entry).id),
-                    std::max(0, calibration::metadataOf(*entry).displayPrecision - 1)),
+                    std::max(0, calibration::metadataOf(*entry).displayPrecision - 1))
+                + utf8(selection_.size() > 1 && cellIds_.empty() ? "  ·  a number typed sets them all" : ""),
         juce::dontSendNotification);
     repaint();
 }
@@ -722,6 +754,10 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
     });
     if (found == valueEditors_.end()) return;
     const auto index = static_cast<std::size_t>(std::distance(valueEditors_.begin(), found));
+    const auto plain = !event.mods.isShiftDown() && !event.mods.isCtrlDown() && !event.mods.isCommandDown();
+    // In the number being typed for a block: it places the caret, the block
+    // stays the one that takes it.
+    if (plain && blockTyping_ && blockTyping_->cell == index) return;
     if (event.mods.isShiftDown() && !selection_.empty()) {
         selection_ = calibration::cellRectangle(selectionAnchor_, index, std::max<std::size_t>(1, xCount_));
     } else if (event.mods.isCtrlDown() || event.mods.isCommandDown()) {
@@ -734,7 +770,48 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
         selectionAnchor_ = index;
     }
     selectionCursor_ = index;
+    dragSelecting_ = event.mods.isLeftButtonDown() && !event.mods.isCtrlDown() && !event.mods.isCommandDown();
+    draggedToBlock_ = false;
     updateToolState();
+}
+
+std::optional<std::size_t> EcuTunerComponent::cellAt(juce::Point<int> position) const {
+    if (gridArea_.isEmpty()) {
+        // A page of single values: its rows.
+        for (std::size_t index = 0; index < valueEditors_.size(); ++index)
+            if (valueEditors_[index]->getBounds().expanded(0, 2).contains(position)) return index;
+        return std::nullopt;
+    }
+    const auto step = [](int offset, int length, std::size_t count) {
+        const auto cell = static_cast<int>(std::floor(static_cast<double>(offset) * static_cast<double>(count)
+                                                      / static_cast<double>(length)));
+        return static_cast<std::size_t>(std::clamp(cell, 0, static_cast<int>(count) - 1));
+    };
+    const auto columns = std::max<std::size_t>(1, xCount_);
+    const auto index = step(position.y - gridArea_.getY(), gridArea_.getHeight(), std::max<std::size_t>(1, yCount_))
+        * columns + step(position.x - gridArea_.getX(), gridArea_.getWidth(), columns);
+    return index < valueEditors_.size() ? std::optional(index) : std::nullopt;
+}
+
+void EcuTunerComponent::mouseDrag(const juce::MouseEvent& event) {
+    if (!dragSelecting_) return;
+    const auto cell = cellAt(event.getEventRelativeTo(this).getPosition());
+    if (!cell || *cell == selectionCursor_) return;
+    selection_ = calibration::cellRectangle(selectionAnchor_, *cell, std::max<std::size_t>(1, xCount_));
+    selectionCursor_ = *cell;
+    draggedToBlock_ = true;
+    updateToolState();
+}
+
+void EcuTunerComponent::mouseUp(const juce::MouseEvent&) {
+    // The keyboard goes to a selected cell: the corner a drag ended on, or,
+    // when Ctrl took the clicked cell out of the selection, one still in it.
+    const auto out = !selection_.empty()
+        && std::find(selection_.begin(), selection_.end(), selectionCursor_) == selection_.end();
+    if (out) selectionCursor_ = selection_.back();
+    if (out || draggedToBlock_) focusCell(selectionCursor_);
+    dragSelecting_ = false;
+    draggedToBlock_ = false;
 }
 
 void EcuTunerComponent::applyAmount(calibration::CellOperation operation) {
@@ -770,7 +847,28 @@ void EcuTunerComponent::selectCell(std::size_t index) {
 
 void EcuTunerComponent::commitPending() {
     for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index)
-        if (valueEditors_[index]->getText().trim() != committedTexts_[index]) commitCell(index);
+        if (valueEditors_[index]->getText().trim() != committedTexts_[index]
+            || (blockTyping_ && blockTyping_->cell == index)) commitCell(index);
+}
+
+bool EcuTunerComponent::CellKeys::keyPressed(const juce::KeyPress& key, juce::Component* cell) {
+    const auto& cells = owner_.valueEditors_;
+    const auto found = std::find_if(cells.begin(), cells.end(), [cell](const auto& editor) {
+        return cell != nullptr && (editor.get() == cell || editor->isParentOf(cell));
+    });
+    return found == cells.end() ? owner_.handleKey(key)
+                                : owner_.cellKeyPressed(key, static_cast<std::size_t>(std::distance(cells.begin(), found)));
+}
+
+bool EcuTunerComponent::cellKeyPressed(const juce::KeyPress& key, std::size_t index) {
+    const auto character = key.getTextCharacter();
+    const auto mods = key.getModifiers();
+    const auto number = (character >= '0' && character <= '9') || character == '.' || character == ','
+        || character == '-';
+    if (number && !mods.isCtrlDown() && !mods.isCommandDown() && !sessionLocked_ && cellIds_.empty()
+        && selection_.size() > 1 && std::find(selection_.begin(), selection_.end(), index) != selection_.end())
+        blockTyping_ = BlockTyping { index, selection_ };
+    return handleKey(key);
 }
 
 void EcuTunerComponent::refreshValues() {
@@ -814,7 +912,11 @@ void EcuTunerComponent::refreshValues() {
     for (std::size_t index = 0; index < values.size(); ++index) {
         const auto text = number(values[index] * scale, metadata.displayPrecision);
         auto& editor = *valueEditors_[index];
-        if (editor.getText() != text) editor.setText(text, false);
+        if (editor.getText() != text) {
+            editor.setText(text, false);
+            // The cell with the keyboard: what is typed next still replaces it.
+            if (editor.hasKeyboardFocus(true)) editor.selectAll();
+        }
         editor.setColour(juce::TextEditor::backgroundColourId,
                          cellColour(values[index] * scale, *low * scale, *high * scale));
         committedTexts_[index] = text;
@@ -842,6 +944,10 @@ void EcuTunerComponent::focusCell(std::size_t index) {
     if (!editor.isShowing()) return;
     editor.grabKeyboardFocus();
     editor.selectAll();
+    // A drag that also brought the window to the front leaves the number of
+    // the cell it started on selected, after that cell reported its loss.
+    for (auto& other : valueEditors_)
+        if (other.get() != &editor) other->setHighlightedRegion({});
 }
 
 void EcuTunerComponent::moveSelectionTo(std::size_t index, bool extend) {
@@ -916,6 +1022,7 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
         return true;
     }
     if (code == juce::KeyPress::escapeKey) {
+        blockTyping_.reset();
         for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index)
             if (valueEditors_[index]->getText() != committedTexts_[index])
                 valueEditors_[index]->setText(committedTexts_[index], false);

@@ -2327,8 +2327,11 @@ bool MainComponent::keyStateChanged(bool) {
 }
 
 void MainComponent::focusLost(FocusChangeType) {
+    // What a key holds is let go: its release goes to the window clicked. A
+    // throttle set by its slider or a preset button holds nothing and stays,
+    // so an engine keeps its load while its ECU maps are edited.
+    if (throttleKeyActive_) setThrottlePreset(0.0);
     throttleKeyActive_ = false;
-    setThrottlePreset(0.0);
     if (runtime_) {
         runtime_->setStarterEngaged(false);
         runtime_->setBrakePressure(0.0);
@@ -2361,15 +2364,21 @@ void MainComponent::timerCallback() {
         brakeCommand_ = brake;
         runtime_->setBrakePressure(brake);
     }
-    const auto clutchTarget = (actionMap_.isDown(AppAction::clutchHold) || controls_.clutch.isDown()
-        || juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown())
+    // The clutch and nitrous keys are read as they are held, not as they are
+    // typed: only while this window is the active one, or the Shift that
+    // selects a block of cells in the ECU tuner would declutch the engine.
+    const auto* window = findParentComponentOfClass<juce::TopLevelWindow>();
+    const auto keysHere = window == nullptr || window->isActiveWindow();
+    const auto clutchTarget = controls_.clutch.isDown()
+        || (keysHere && (actionMap_.isDown(AppAction::clutchHold)
+                         || juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown()))
         ? 0.0 : targetClutchPressure_;
     const auto slowClutch = actionMap_.isDown(AppAction::wheelFineThrottle);
     const auto clutchRate = slowClutch ? 2.2 : 12.0;
     currentClutchPressure_ += (clutchTarget - currentClutchPressure_) * (1.0 - std::exp(-clutchRate / 30.0));
     runtime_->setClutchPressure(currentClutchPressure_);
     // The nitrous kit's push button: held with its key.
-    runtime_->setNitrousButton(actionMap_.isDown(AppAction::nitrous));
+    runtime_->setNitrousButton(keysHere && actionMap_.isDown(AppAction::nitrous));
     model_.state = runtime_->snapshot();
     model_.redlineRpm = displayRedlineRpm(config_, *runtime_->calibrationStore()->snapshot());
     model_.units.ambientPressureKpa = config_.ambientPressureKpa;

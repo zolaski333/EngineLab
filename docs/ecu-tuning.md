@@ -321,9 +321,13 @@ loading.
 
 ## Editing blocks of cells
 
-Click a cell to select it; shift-click selects the block between it and the
-last clicked cell; ctrl-click adds or removes one cell. The tool row then acts
-on the whole selection at once:
+Click a cell to select it; drag from it, or shift-click another, to select the
+block between the two; ctrl-click adds or removes one cell. A number typed
+while several cells of a map are selected goes into all of them, as one live
+edit and one undo step: at Enter, or on leaving the cell, into the block that
+was selected as it was typed. On a page of single values, whose rows are
+different settings, it goes into its own row alone. The tool row acts on the
+whole selection too:
 
 - `-` / `+`: one step, ten units of the last displayed digit (0.1 for a table
   shown with two decimals, 10 rpm for a whole-number limit);
@@ -360,7 +364,8 @@ spreadsheet:
 |---|---|
 | arrows | move the selected cell; with Shift, extend the block from the anchor |
 | Tab, Shift+Tab | the next or previous cell along the row, on to the next row |
-| Enter | takes the typed value (the cell stays selected) |
+| a number | replaces the cell's, or every selected cell's |
+| Enter | takes the typed value (the selection stays, ready for the next one) |
 | Escape | restores a cell being typed |
 | Page Up, Page Down | one step up or down on the selection (as `+` / `-`) |
 | Ctrl+C | copies the selection's block |
@@ -368,7 +373,8 @@ spreadsheet:
 | Ctrl+A | selects every cell |
 | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) | undo, redo |
 
-A typed cell is taken before any move. A copied block is the selection's
+A typed cell is taken before any move; a decimal comma reads as a point. A
+second click in a cell puts the caret in its number. A copied block is the selection's
 bounding rectangle as a spreadsheet holds it: cells separated by tabs, rows
 by newlines, the values as shown. A paste reads tabs, semicolons or commas
 (with tabs or semicolons a decimal comma reads as a point, a French
@@ -577,6 +583,16 @@ validation and publishing, and `makeDraft` starts again from a snapshot. The
 interpolation, limits, revision conflicts and concurrent reads.
 
 ## Limitations and next extensions
+
+The tuner is being reworked in four steps (agreed 2026-12-25), the owner
+trying the app between two: (1) the gestures, done: the throttle stays when
+the ECU is clicked, a number typed fills the selection, a drag selects;
+(2) the tuner docked in the main window under the 3-D engine, still
+detachable, with three layouts (engine, engine and ECU, ECU alone); (3) tabs by
+theme, the 3-D relief beside the table with the same selection, unused load
+rows folded, the applied value and why it differs from the map's; (4) editing
+while the dyno holds a speed, with the torque gained or lost, such runs marked
+as tuning runs.
 
 - the operating point's trace is the last 90 moves, not a datalog played
   back (the datalog viewer plots a log apart), and there is no table auto-tune;

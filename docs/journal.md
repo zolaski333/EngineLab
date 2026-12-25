@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-25 — ECU tuner rework, step 1: the throttle shut on a click in another window
+
+- App, K20A, `--ui-bench --open ecu`, real clicks. Main window holding the keyboard (Up took first gear), 10 % preset, click on an ECU field: 577a4b5c's build falls to 0 %, this one stays at 10 % (25 to 39 km/h in first over the next seconds). `MainComponent::focusLost` zeroed every throttle; now only one held by a key.
+- Not every click showed it: with the keyboard elsewhere (the start-up message just closed), the old build kept its 10 % too. After the ECU window, the 3-D view's first click does not always bring the keyboard back; a second did. Not explained.
+- Shift held in the ECU window, first gear, 10 %: 136 rpm per km/h before and after, no declutch. The old build was not run for this (the code read the key whatever window was active).
+- A drag over 3 x 3 cells then `14,5` and Enter: nine cells at 14.50, one revision. Typed, then a click elsewhere: the block typed over takes it.
+- `EngineLab.EcuTuner`: five of the fixes taken out one at a time, each fails the test (block, drag, Escape, decimal comma, click in the number typed), and the leftover highlight a sixth. The main window's two changes have no test: nothing links `MainComponent`.
+- The screen tool's Shift and Ctrl clicks do not reach JUCE (it reads the key when it handles the click): those two are covered by the test only. Not run: the full ctest.
+
 ## 2026-12-25 — Three silencers were missing or empty; more uneven pops refuted
 
 - The bright pops of the flat-six and CP3 are their exhausts': no silencer on the first; on the CP3 and CP4 an `exhaust` block of 2026-07-26 that replaces the shared can and never got its packing (2026-08-13). Packed: CP3, CP4 with that can's values; the flat-six with `equal_length_header`'s box (114 x 300 mm, 18,000 Pa s/m2). A 130 x 380 mm box was tried first and left it 9-10 dB duller at 1-2 kHz than any other car.
