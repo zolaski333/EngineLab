@@ -1,6 +1,8 @@
 #include <enginelab/render/Mesh.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <numbers>
 
 namespace enginelab::render {
@@ -222,6 +224,158 @@ void appendConvexExtrusion(Mesh& mesh, const Mat4& frame, std::vector<Vec2> outl
         const auto v3 = addVertex(mesh, frame, { a.x, a.y, half }, na);
         addQuad(mesh, v0, v1, v2, v3);
     }
+}
+
+Outline roundedOutline(std::vector<Vec2> polygon, float radius, int stepsPerQuarter) {
+    Outline result;
+    // Repeated points have no direction between them.
+    std::vector<Vec2> corners;
+    const auto apart = [](Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y) > 1.0e-4F; };
+    for (const auto p : polygon)
+        if (corners.empty() || apart(p, corners.back())) corners.push_back(p);
+    while (corners.size() > 1U && !apart(corners.front(), corners.back())) corners.pop_back();
+    if (corners.size() < 3U) return result;
+    const auto count = corners.size();
+    float area = 0.0F;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto a = corners[i], b = corners[(i + 1U) % count];
+        area += a.x * b.y - b.x * a.y;
+    }
+    if (area < 0.0F) std::reverse(corners.begin(), corners.end());
+    result.cornerRadius = std::max(0.0F, radius);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto before = corners[(i + count - 1U) % count], at = corners[i], after = corners[(i + 1U) % count];
+        const auto lengthIn = std::hypot(at.x - before.x, at.y - before.y);
+        const auto lengthOut = std::hypot(after.x - at.x, after.y - at.y);
+        const Vec2 in { (at.x - before.x) / lengthIn, (at.y - before.y) / lengthIn };
+        const Vec2 out { (after.x - at.x) / lengthOut, (after.y - at.y) / lengthOut };
+        const auto turn = std::atan2(in.x * out.y - in.y * out.x, in.x * out.x + in.y * out.y);
+        const auto from = std::atan2(-in.x, in.y);
+        const auto half = std::tan(std::min(1.5F, 0.5F * std::abs(turn)));
+        if (half < 1.0e-3F) {
+            result.points.push_back(at);
+            result.normals.push_back({ std::cos(from + 0.5F * turn), std::sin(from + 0.5F * turn) });
+            continue;
+        }
+        // The arc's tangent points take less than half of either side, so
+        // two corners never meet.
+        const auto reach = std::min(radius * half, 0.48F * std::min(lengthIn, lengthOut));
+        const auto r = reach / half;
+        const auto sign = turn > 0.0F ? 1.0F : -1.0F;
+        // A gentle turn is part of a curve, not a corner to hold an inset to.
+        if (turn > 0.5F) result.cornerRadius = std::min(result.cornerRadius, r);
+        const Vec2 start { at.x - in.x * reach, at.y - in.y * reach };
+        const Vec2 centre { start.x - sign * r * std::cos(from), start.y - sign * r * std::sin(from) };
+        const auto steps = std::max(1, static_cast<int>(std::ceil(std::abs(turn) / (0.25F * twoPi)
+                                                                  * static_cast<float>(stepsPerQuarter))));
+        for (int k = 0; k <= steps; ++k) {
+            const auto a = from + turn * static_cast<float>(k) / static_cast<float>(steps);
+            const Vec2 n { std::cos(a), std::sin(a) };
+            result.points.push_back({ centre.x + sign * r * n.x, centre.y + sign * r * n.y });
+            result.normals.push_back(n);
+        }
+    }
+    return result;
+}
+
+namespace {
+/** Triangles covering a simple counter-clockwise polygon (ear clipping). */
+[[nodiscard]] std::vector<std::array<std::uint32_t, 3>> triangulate(const std::vector<Vec2>& points) {
+    std::vector<std::array<std::uint32_t, 3>> result;
+    std::vector<std::uint32_t> left(points.size());
+    for (std::size_t i = 0; i < left.size(); ++i) left[i] = static_cast<std::uint32_t>(i);
+    const auto turn = [&points](std::uint32_t o, std::uint32_t a, std::uint32_t b) {
+        return (points[a].x - points[o].x) * (points[b].y - points[o].y)
+            - (points[a].y - points[o].y) * (points[b].x - points[o].x);
+    };
+    std::size_t at = 0, tried = 0;
+    while (left.size() > 3U && tried < left.size()) {
+        const auto n = left.size();
+        const auto a = left[(at + n - 1U) % n], b = left[at % n], c = left[(at + 1U) % n];
+        auto ear = turn(a, b, c) > 0.0F;
+        for (std::size_t k = 0; ear && k < n; ++k) {
+            const auto p = left[k];
+            if (p == a || p == b || p == c) continue;
+            ear = !(turn(a, b, p) >= 0.0F && turn(b, c, p) >= 0.0F && turn(c, a, p) >= 0.0F);
+        }
+        if (!ear) {
+            at = (at + 1U) % n;
+            ++tried;
+            continue;
+        }
+        result.push_back({ a, b, c });
+        left.erase(left.begin() + static_cast<std::ptrdiff_t>(at % n));
+        // On to the next corner but one: ears taken in turn, not a fan.
+        at = (at + 1U) % left.size();
+        tried = 0;
+    }
+    if (left.size() == 3U) result.push_back({ left[0], left[1], left[2] });
+    return result;
+}
+} // namespace
+
+void appendRoundedExtrusion(Mesh& mesh, const Mat4& frame, const Outline& outline, float depth, float bevel,
+                            int bevelSteps) {
+    const auto count = outline.points.size();
+    if (count < 3U || depth <= 0.0F) return;
+    const auto half = 0.5F * depth;
+    bevel = std::clamp(bevel, 0.0F, std::min(0.95F * outline.cornerRadius, 0.49F * depth));
+    const auto rounded = bevel > 1.0e-3F;
+    bevelSteps = std::max(1, bevelSteps);
+    const auto stride = static_cast<std::uint32_t>(count);
+    // Rings from one end to the other: over the first edge, along the flank,
+    // over the second. Without a bevel, the flank's two only.
+    struct Ring final {
+        float inset, z, flat;
+    };
+    std::vector<Ring> rings;
+    if (rounded) {
+        for (int k = 0; k <= bevelSteps; ++k) {
+            const auto a = 0.25F * twoPi * static_cast<float>(k) / static_cast<float>(bevelSteps);
+            rings.push_back({ bevel * (1.0F - std::sin(a)), -half + bevel * (1.0F - std::cos(a)), -std::cos(a) });
+        }
+        for (int k = bevelSteps; k >= 0; --k) {
+            const auto& first = rings[static_cast<std::size_t>(k)];
+            rings.push_back({ first.inset, -first.z, -first.flat });
+        }
+    } else {
+        rings = { { 0.0F, -half, 0.0F }, { 0.0F, half, 0.0F } };
+    }
+    const auto inset = [&outline](std::size_t i, float by) {
+        return Vec2 { outline.points[i].x - outline.normals[i].x * by, outline.points[i].y - outline.normals[i].y * by };
+    };
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (const auto& ring : rings) {
+        const auto outward = std::sqrt(std::max(0.0F, 1.0F - ring.flat * ring.flat));
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto p = inset(i, ring.inset);
+            (void)addVertex(mesh, frame, { p.x, p.y, ring.z },
+                            { outline.normals[i].x * outward, outline.normals[i].y * outward, ring.flat });
+        }
+    }
+    for (std::uint32_t r = 0; r + 1U < static_cast<std::uint32_t>(rings.size()); ++r)
+        for (std::uint32_t i = 0; i < stride; ++i) {
+            const auto next = (i + 1U) % stride;
+            addQuad(mesh, first + r * stride + i, first + r * stride + next, first + (r + 1U) * stride + next,
+                    first + (r + 1U) * stride + i);
+        }
+    std::vector<Vec2> cap(count);
+    for (std::size_t i = 0; i < count; ++i) cap[i] = inset(i, rings.front().inset);
+    const auto triangles = triangulate(cap);
+    for (const auto side : { -1.0F, 1.0F }) {
+        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+        for (const auto p : cap) (void)addVertex(mesh, frame, { p.x, p.y, side * half }, { 0.0F, 0.0F, side });
+        for (const auto& t : triangles) addTriangle(mesh, base + t[0], base + t[1], base + t[2]);
+    }
+}
+
+void appendRoundedBox(Mesh& mesh, const Mat4& frame, Vec3 size, float radius, int stepsPerQuarter) {
+    const auto h = size * 0.5F;
+    radius = std::min(radius, 0.48F * std::min({ size.x, size.y, size.z }));
+    appendRoundedExtrusion(mesh, frame,
+                           roundedOutline({ { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } }, radius,
+                                          stepsPerQuarter),
+                           size.z, radius, stepsPerQuarter);
 }
 
 std::vector<Vec3> catmullRom(const std::vector<Vec3>& controls, int samplesPerSpan) {

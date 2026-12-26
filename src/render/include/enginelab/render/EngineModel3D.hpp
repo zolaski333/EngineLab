@@ -35,8 +35,13 @@ enum class SceneMaterial : std::uint8_t {
     ceramic,
     /** A scooter's drive belt. */
     rubber,
+    /** Painted covers over the cams: a shell, like the head. */
+    coverShell,
+    /** Ribs, fins, flanges and bolts cast or fixed on the shells: drawn in the
+        solid view only, where they would hide the mechanism in X-ray. */
+    castDetail,
 };
-inline constexpr std::size_t sceneMaterialCount = 14;
+inline constexpr std::size_t sceneMaterialCount = 16;
 
 /** Bits for the view layers (All / Combustion / Mechanical / Gas flow). */
 enum SceneLayer : std::uint8_t {
@@ -544,6 +549,8 @@ private:
     void buildCrankshaft();
     void buildStructure();
     void buildTwoStrokeStructure();
+    /** The shells of `heads` belong to the head when clicked. */
+    void addHeadShell(Mesh, SceneMaterial);
     void buildDucts();
     void buildTurbo();
     void buildSupercharger();
@@ -652,6 +659,8 @@ private:
     std::vector<CamshaftPlacement> camshafts_;
     /** The timing chain and the crank's sprocket: camshaft roles. */
     std::vector<std::uint16_t> camDriveParts_;
+    /** Covers and cast details that belong to the heads, not the block. */
+    std::vector<std::uint16_t> headParts_;
     std::uint16_t sparkPlugPart_ { 0xFFFFU };
     std::uint16_t sparkInsulatorPart_ { 0xFFFFU };
     std::vector<ControlPart> controlParts_;

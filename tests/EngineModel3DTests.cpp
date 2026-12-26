@@ -1354,6 +1354,61 @@ void checkRouter() {
     require(drift < 0.5F, "a pipe that already fits stays where it was put (" + std::to_string(drift) + " mm)");
 }
 
+/** A rounded prism is closed, faces outwards and stays in the sharp one;
+ * a concave outline is filled where it is, not over its hollow. */
+void checkRoundedShapes() {
+    const auto volume = [](const Mesh& mesh) {
+        double six = 0.0;
+        for (std::size_t i = 0; i + 2U < mesh.indices.size(); i += 3U) {
+            const auto a = mesh.vertices[mesh.indices[i]].position, b = mesh.vertices[mesh.indices[i + 1U]].position,
+                       c = mesh.vertices[mesh.indices[i + 2U]].position;
+            six += dot(a, cross(b, c));
+        }
+        return six / 6.0;
+    };
+    Mesh box;
+    appendRoundedBox(box, Mat4::identity(), { 100, 60, 200 }, 10);
+    for (const auto& vertex : box.vertices)
+        require(std::abs(vertex.position.x) < 50.01F && std::abs(vertex.position.y) < 30.01F
+                    && std::abs(vertex.position.z) < 100.01F && std::abs(length(vertex.normal) - 1.0F) < 1.0e-3F,
+                "a rounded box stays in its size");
+    require(volume(box) > 0.97 * 1.2e6 && volume(box) < 1.2e6,
+            "a rounded box holds nearly the sharp one (" + std::to_string(volume(box)) + " mm3)");
+    // An L, clockwise: 100 x 100 less a 60 x 60 corner.
+    Mesh ell;
+    const auto outline = roundedOutline({ { 0, 0 }, { 0, 100 }, { 40, 100 }, { 40, 40 }, { 100, 40 }, { 100, 0 } }, 6);
+    appendRoundedExtrusion(ell, Mat4::identity(), outline, 50, 4);
+    require(std::abs(volume(ell) / (6400.0 * 50.0) - 1.0) < 0.03,
+            "a hollow corner stays hollow (" + std::to_string(volume(ell)) + " mm3)");
+}
+
+/** The cast shapes stay in the solids the pipes are routed round, but for a
+ * bolt's head: the block and the heads, whatever they are drawn as. */
+void checkCastingsInSolids(const EngineConfig& config) {
+    const EngineModel3D model(config);
+    std::vector<SceneInstance> instances;
+    model.pose({}, instances);
+    const auto bore = config.cylinders.empty() ? 80.0F : static_cast<float>(config.cylinders.front().boreMm);
+    for (const auto& instance : instances) {
+        const auto& part = model.parts()[instance.part];
+        if (part.material != SceneMaterial::castDetail || config.cycle == EngineCycle::rotary) continue;
+        const auto role = model.identify(instance.part).role;
+        if (role != PartRole::block) continue;
+        float worst = -1.0e9F;
+        for (const auto& vertex : part.mesh.vertices) {
+            const auto p = instance.transform.transformPoint(vertex.position);
+            float nearest = 1.0e9F;
+            for (const auto& solid : model.solids()) nearest = std::min(nearest, signedDistance(solid, p));
+            worst = std::max(worst, nearest);
+        }
+        require(worst < 0.12F * bore,
+                config.name + ": the block's ribs stay by its solids (" + std::to_string(worst) + " mm out)");
+        // The block's own come first; the timing cover's, whose front stands
+        // clear of any pipe, after.
+        return;
+    }
+}
+
 int listenersChecked = 0;
 
 /** A camera 4 m behind the drawn tailpipe, along it, hears the first outlet
@@ -2890,7 +2945,11 @@ int main(int argc, char** argv) {
     }
     checkEngineEnvelope();
     checkSmoothExtrusion();
-    for (const auto& entry : catalogue.entries) checkPosesKeepHandedness(EngineModel3D(entry.config));
+    checkRoundedShapes();
+    for (const auto& entry : catalogue.entries) {
+        checkPosesKeepHandedness(EngineModel3D(entry.config));
+        checkCastingsInSolids(entry.config);
+    }
     checkSpreadAfterTurnedCollectors(catalogue);
     checkRotaryExhausts(catalogue);
     checkExhaustPortsMeetTheirPipes(catalogue);

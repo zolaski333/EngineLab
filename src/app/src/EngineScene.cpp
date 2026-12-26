@@ -101,7 +101,7 @@ vec3 studio(vec3 r, float rough) {
     float sharpness = mix(40.0, 2.5, rough);
     float gain = mix(1.0, 0.35, rough);
     c += vec3(1.0, 0.95, 0.88) * pow(max(dot(r, vec3(0.57, 0.70, 0.43)), 0.0), sharpness) * 2.4 * gain;
-    c += vec3(0.40, 0.72, 0.88) * pow(max(dot(r, vec3(-0.62, 0.38, -0.69)), 0.0), sharpness) * 0.9 * gain;
+    c += vec3(0.58, 0.68, 0.78) * pow(max(dot(r, vec3(-0.62, 0.38, -0.69)), 0.0), sharpness) * 0.9 * gain;
     c += vec3(0.85) * pow(max(dot(r, vec3(0.10, 0.25, 0.96)), 0.0), sharpness) * 1.1 * gain;
     return c;
 }
@@ -168,7 +168,7 @@ void main() {
     vec3 f0 = mix(vec3(0.04), uBaseColour, uMetalness);
 
     vec3 colour = shade(n, v, keyDirection, vec3(1.0, 0.945, 0.88) * 1.6, uBaseColour, f0, a, uMetalness);
-    colour += shade(n, v, rimDirection, vec3(0.435, 0.78, 0.90) * 0.7, uBaseColour, f0, a, uMetalness);
+    colour += shade(n, v, rimDirection, vec3(0.64, 0.74, 0.84) * 0.7, uBaseColour, f0, a, uMetalness);
     for (int i = 0; i < uLightCount; ++i) {
         vec3 toLight = uLightPosition[i].xyz - vWorld;
         float d = length(toLight);
@@ -291,6 +291,8 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
     { 0xe9dcb4, 0.00F, 0.60F, 0.45F },  // spray
     { 0xf1eee6, 0.00F, 0.30F, 1.0F },   // ceramic
     { 0x37383a, 0.00F, 0.75F, 1.0F },   // rubber
+    { 0x4a5058, 0.30F, 0.42F, 0.13F },  // cover shell
+    { 0x8a8e93, 0.20F, 0.55F, 1.0F },   // cast detail
 } };
 
 [[nodiscard]] Vec3 linearColour(std::uint32_t srgb) noexcept {
@@ -306,7 +308,8 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
 }
 
 [[nodiscard]] bool isShell(SceneMaterial material) noexcept {
-    return material == SceneMaterial::blockShell || material == SceneMaterial::headShell;
+    return material == SceneMaterial::blockShell || material == SceneMaterial::headShell
+        || material == SceneMaterial::coverShell;
 }
 
 /** Draw pass of a part: 0 hidden, 1 opaque, 2..4 translucent (back to front
@@ -325,6 +328,7 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
         break;
     }
     if (material == SceneMaterial::flame) return 5;
+    if (material == SceneMaterial::castDetail && (frame.xray || frame.layer == SceneLayerMode::gasFlow)) return 0;
     if (isShell(material) || material == SceneMaterial::turboHousing) return frame.xray ? 4 : 1;
     if (material == SceneMaterial::intakeFlow || material == SceneMaterial::spray) return 3;
     if (material == SceneMaterial::exhaustPipe) return 1;

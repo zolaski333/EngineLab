@@ -284,7 +284,7 @@ void EngineModel3D::buildRotary() {
     // How far a flank bulges past its chord: three quarters of the room the
     // waist leaves it at top dead centre (R - e against e + R / 2).
     const auto bulge = 0.75F * std::max(0.0F, 0.5F * radius - 2.0F * e);
-    Mesh housings;
+    Mesh housings, details;
     Mesh running;
     float zMin = 1.0e9F, zMax = -1.0e9F;
     for (std::size_t i = 0; i < config_.cylinders.size(); ++i) {
@@ -364,11 +364,29 @@ void EngineModel3D::buildRotary() {
             for (auto& p : loop) p.z = face.z + side * width;
             appendTube(running, loop, { 0.012F * radius }, 6);
         }
-        appendConvexExtrusion(housings, Mat4::translation({ 0, 0, face.z }), hull, housingWidth);
+        // The rotor housing between its two side plates, a groove at each
+        // joint, and the tension bolts through all of them.
+        const auto shell = hull2(std::move(hull));
+        appendRoundedExtrusion(housings, Mat4::translation({ 0, 0, face.z }), roundedOutline(shell, 0.1F * radius),
+                               housingWidth, 0.05F * radius);
+        for (const auto rib : { -0.32F, -0.11F, 0.11F, 0.32F }) {
+            auto grown = shell;
+            for (auto& p : grown) p = { 1.01F * p.x, 1.015F * p.y };
+            appendRoundedExtrusion(details, Mat4::translation({ 0, 0, face.z + rib * width }),
+                                   roundedOutline(grown, 0.1F * radius), 0.05F * width, 0.01F * width, 1);
+        }
+        for (int bolt = 0; bolt < 12; ++bolt) {
+            const auto t = 2.0F * pi * (static_cast<float>(bolt) + 0.5F) / 12.0F;
+            const Vec3 at { 1.07F * (e * std::cos(3.0F * t) + radius * std::cos(t)),
+                            1.07F * (e * std::sin(3.0F * t) + radius * std::sin(t)), face.z - 0.5F * housingWidth };
+            appendCylinder(details, Mat4::frameAlongY(at, zAxis * -1.0F), 0.035F * radius, 0.035F * radius, 0.03F * radius,
+                           6, false, true);
+        }
         solids_.push_back(boxSolid(xAxis, yAxis, zAxis, { 0, 0, face.z },
                                    { 2.3F * (radius + e), 2.3F * (radius - e) + 0.3F * radius, housingWidth }));
     }
     (void)addPart(std::move(housings), SceneMaterial::blockShell, layerStructure);
+    (void)addPart(std::move(details), SceneMaterial::castDetail, layerStructure);
     (void)addPart(std::move(running), SceneMaterial::headShell, layerStructure);
 
     // The eccentric shaft: a journal per rotor e off its axis, the nose
@@ -857,7 +875,13 @@ void EngineModel3D::buildStructure() {
         radius = std::max(radius, length(world(k.crankPinXMm, k.crankPinYMm, 0.0F) - crankOrigin));
     }
 
-    Mesh heads, block;
+    // The shapes stay inside the solids listed beside them: the ducts are
+    // routed round those.
+    const auto airCooled = !config_.thermal.liquidCooled;
+    Mesh heads, block, headDetail, blockDetail;
+    const auto hexHead = [](Mesh& mesh, Vec3 at, Vec3 out, float radius) {
+        appendCylinder(mesh, Mat4::frameAlongY(at, out), radius, radius, 1.1F * radius, 6, false, true);
+    };
     for (const auto& group : groups) {
         if (group.empty()) continue;
         const auto& first = cylinders_[group.front()];
@@ -873,19 +897,106 @@ void EngineModel3D::buildStructure() {
         }
         deck = deck * (1.0F / static_cast<float>(group.size()));
         const auto span = radialLike_ ? 1.2F * b : groupMax - groupMin + pitch_ * 0.92F;
-        appendBox(heads, Mat4::basis(side, axis, lateral, deck + axis * (0.31F * b)), { 1.4F * b, 0.62F * b, span });
+        // The head: one casting a bank, or one finned head a cylinder when air
+        // cools it.
+        const auto headAt = [&](Vec3 centre) { return Mat4::basis(side, axis, lateral, centre + axis * (0.31F * b)); };
+        if (airCooled) {
+            const auto length = radialLike_ ? span : std::min(1.25F * b, 0.96F * pitch_);
+            for (const auto index : group) {
+                const auto centre = cylinders_[index].deckCentre;
+                appendRoundedBox(heads, headAt(centre), { 1.22F * b, 0.62F * b, 0.88F * length }, 0.1F * b);
+                constexpr int fins = 6;
+                for (int k = 0; k < fins; ++k)
+                    appendRoundedBox(headDetail,
+                                     Mat4::basis(side, lateral, axis * -1.0F,
+                                                 centre + axis * ((0.04F + 0.1F * static_cast<float>(k)) * b)),
+                                     { 1.4F * b, length, 0.03F * b }, 0.014F * b, 1);
+            }
+        } else {
+            appendRoundedBox(heads, headAt(deck), { 1.36F * b, 0.62F * b, span }, 0.07F * b);
+            // The joint face it is bolted down on.
+            appendRoundedBox(headDetail, Mat4::basis(side, axis, lateral, deck + axis * (0.035F * b)),
+                             { 1.4F * b, 0.07F * b, span }, 0.03F * b, 2);
+        }
         solids_.push_back(boxSolid(side, axis, lateral, deck + axis * (0.31F * b), { 1.4F * b, 0.62F * b, span }));
         if (!radialLike_) {
             const auto deckDistance = dot(deck - crankOrigin, axis);
             const auto height = std::max(0.2F * b, deckDistance - 0.25F * b);
             const auto centre = Vec3 { crankOrigin.x, crankOrigin.y, deck.z } + axis * (0.25F * b + height * 0.5F);
-            appendBox(block, Mat4::basis(side, axis, lateral, centre), { 1.25F * b, height, span });
+            if (airCooled) {
+                // A barrel a cylinder, its fins from the crankcase to the head.
+                const auto fins = std::max(3, static_cast<int>(height / (0.1F * b)));
+                for (const auto index : group) {
+                    const Vec3 foot = Vec3 { crankOrigin.x, crankOrigin.y, cylinders_[index].z } + axis * (0.25F * b);
+                    appendCylinder(block, cylinderFrame(foot, axis), 0.57F * b, 0.57F * b, height, 40, false, false);
+                    for (int k = 0; k < fins; ++k)
+                        appendCylinder(blockDetail,
+                                       cylinderFrame(foot + axis * (height * (static_cast<float>(k) + 0.4F)
+                                                                    / static_cast<float>(fins)), axis),
+                                       0.625F * b, 0.625F * b, 0.025F * b, 36);
+                }
+            } else {
+                // The water jackets: one wall round the bank, bulging round
+                // each cylinder.
+                std::vector<Vec2> wall;
+                const auto side0 = 0.565F * b, bulge = 0.625F * b;
+                const auto notch = std::sqrt(bulge * bulge - side0 * side0);
+                auto ordered = group;
+                std::sort(ordered.begin(), ordered.end(), [&](std::size_t i, std::size_t j) {
+                    return dot(cylinders_[i].deckCentre - deck, lateral) < dot(cylinders_[j].deckCentre - deck, lateral);
+                });
+                wall.push_back({ -0.5F * span, side0 });
+                for (const auto index : ordered) {
+                    const auto at = dot(cylinders_[index].deckCentre - deck, lateral);
+                    for (int k = -4; k <= 4; ++k) {
+                        const auto x = notch * static_cast<float>(k) / 4.0F;
+                        if (std::abs(at + x) < 0.5F * span - 0.02F * b && at + x > wall.back().x + 0.01F * b)
+                            wall.push_back({ at + x, std::sqrt(bulge * bulge - x * x) });
+                    }
+                }
+                wall.push_back({ 0.5F * span, side0 });
+                const auto half = wall.size();
+                for (std::size_t k = 0; k < half; ++k) wall.push_back({ wall[half - 1U - k].x, -wall[half - 1U - k].y });
+                appendRoundedExtrusion(block, Mat4::basis(lateral, side, axis, centre), roundedOutline(wall, 0.05F * b),
+                                       height, 0.02F * b, 1);
+                // Stiffening ribs between the cylinders, and the deck's edge.
+                for (std::size_t k = 0; k + 1U < ordered.size(); ++k) {
+                    const auto at = 0.5F * (dot(cylinders_[ordered[k]].deckCentre - deck, lateral)
+                                            + dot(cylinders_[ordered[k + 1U]].deckCentre - deck, lateral));
+                    appendRoundedBox(blockDetail, Mat4::basis(side, axis, lateral, centre + lateral * at),
+                                     { 1.25F * b, 0.98F * height, 0.06F * b }, 0.02F * b, 1);
+                }
+                appendRoundedBox(blockDetail, Mat4::basis(side, axis, lateral, centre + axis * (0.5F * height - 0.05F * b)),
+                                 { 1.25F * b, 0.1F * b, span }, 0.03F * b, 2);
+            }
             solids_.push_back(boxSolid(side, axis, lateral, centre, { 1.25F * b, height, span }));
         }
     }
     const auto length = zMax - zMin + pitch_;
     if (radialLike_) {
-        appendShaft(block, crankOrigin, zMin - 0.75F * b, 1.5F * b + (zMax - zMin), radius + 0.7F * b, 48);
+        std::vector<Vec2> round;
+        const auto drum = radius + 0.7F * b;
+        for (int k = 0; k < 48; ++k) {
+            const auto a = 2.0F * pi * static_cast<float>(k) / 48.0F;
+            round.push_back({ drum * std::cos(a), drum * std::sin(a) });
+        }
+        const auto drumLength = 1.5F * b + (zMax - zMin);
+        appendRoundedExtrusion(block, Mat4::translation({ crankOrigin.x, crankOrigin.y, 0.5F * (zMin + zMax) }),
+                               roundedOutline(round, 0.2F * b), drumLength, 0.16F * b);
+        // A fin tube a cylinder between the drum and its head, and the case's
+        // through bolts.
+        for (const auto& c : cylinders_) {
+            const auto foot = Vec3 { crankOrigin.x, crankOrigin.y, c.z } + c.axis * drum;
+            const auto run = dot(c.deckCentre - foot, c.axis);
+            const auto fins = std::max(2, static_cast<int>(run / (0.075F * b)));
+            for (int k = 0; airCooled && run > 0.1F * b && k < fins; ++k)
+                appendCylinder(blockDetail,
+                               cylinderFrame(foot + c.axis * (run * (static_cast<float>(k) + 0.4F) / static_cast<float>(fins)),
+                                             c.axis), 0.66F * b, 0.66F * b, 0.022F * b, 40);
+            const auto between = normalise(c.axis + normalise(cross(zAxis, c.axis)) * 0.7F);
+            hexHead(blockDetail, Vec3 { crankOrigin.x, crankOrigin.y, zMin - 0.75F * b } + between * (0.82F * drum),
+                    zAxis * -1.0F, 0.05F * b);
+        }
         solids_.push_back(cylinderSolid(Vec3 { crankOrigin.x, crankOrigin.y, zMin - 0.75F * b }, zAxis, radius + 0.7F * b,
                                         1.5F * b + (zMax - zMin)));
     } else {
@@ -893,17 +1004,66 @@ void EngineModel3D::buildStructure() {
         const auto top = crankOrigin.y + 0.3F * b;
         const auto bottom = crankOrigin.y - (radius + 0.68F * b);
         const auto zCentre = 0.5F * (zMin + zMax);
-        appendBox(block, Mat4::translation({ crankOrigin.x, 0.5F * (top + bottom), zCentre }),
-                  { 2.0F * halfWidth, top - bottom, length + pitch_ * 0.1F });
-        appendBox(block, Mat4::translation({ crankOrigin.x, bottom - 0.28F * b, zCentre }),
-                  { 1.7F * halfWidth, 0.56F * b, length * 0.92F });
+        // The crankcase: sloping shoulders, full width at the crank, drawn in
+        // a little to the sump's rail. A rib over each main bearing.
+        const auto caseLength = length + pitch_ * 0.1F;
+        const auto section = [&](float in) {
+            const auto w = halfWidth - in;
+            const auto low = bottom + in, high = top - in;
+            return roundedOutline({ { -w, low + 0.3F * (high - low) }, { -0.92F * w, low }, { 0.92F * w, low },
+                                    { w, low + 0.3F * (high - low) }, { w, low + 0.68F * (high - low) },
+                                    { 0.72F * w, high }, { -0.72F * w, high }, { -w, low + 0.68F * (high - low) } },
+                                  0.14F * b);
+        };
+        const auto place = Mat4::translation({ crankOrigin.x, 0.0F, zCentre });
+        appendRoundedExtrusion(block, place, section(0.05F * b), caseLength, 0.07F * b);
+        std::vector<float> bearings { zMin - 0.5F * pitch_, zMax + 0.5F * pitch_ };
+        std::vector<float> rows;
+        for (const auto& c : cylinders_) rows.push_back(c.z);
+        std::sort(rows.begin(), rows.end());
+        for (std::size_t k = 0; k + 1U < rows.size(); ++k)
+            if (rows[k + 1U] - rows[k] > 0.3F * pitch_) bearings.push_back(0.5F * (rows[k] + rows[k + 1U]));
+        for (const auto z : bearings)
+            appendRoundedExtrusion(blockDetail, Mat4::translation({ crankOrigin.x, 0.0F, z }), section(0.0F), 0.07F * b,
+                                   0.02F * b, 1);
+        // The sump: its rail bolted under the crankcase, a shallow run and
+        // the well the pickup sits in, towards the flywheel. A short engine's
+        // is all well.
+        const auto sumpWidth = 1.7F * halfWidth, sumpDepth = 0.56F * b, sumpHalf = 0.46F * length;
+        std::vector<Vec2> profile { { -sumpHalf, bottom + 0.02F * b }, { -sumpHalf, bottom - 0.8F * sumpDepth },
+                                    { -0.9F * sumpHalf, bottom - sumpDepth }, { 0.9F * sumpHalf, bottom - sumpDepth },
+                                    { sumpHalf, bottom - 0.8F * sumpDepth }, { sumpHalf, bottom + 0.02F * b } };
+        if (length > 2.2F * b)
+            profile = { { -sumpHalf, bottom + 0.02F * b },        { -sumpHalf, bottom - 0.45F * sumpDepth },
+                        { -0.15F * sumpHalf, bottom - 0.5F * sumpDepth }, { 0.1F * sumpHalf, bottom - sumpDepth },
+                        { 0.9F * sumpHalf, bottom - sumpDepth },  { sumpHalf, bottom - 0.75F * sumpDepth },
+                        { sumpHalf, bottom + 0.02F * b } };
+        appendRoundedExtrusion(block, Mat4::basis(zAxis, yAxis, xAxis * -1.0F, { crankOrigin.x, 0.0F, zCentre }),
+                               roundedOutline(profile, 0.1F * b), sumpWidth, 0.09F * b);
+        appendRoundedBox(blockDetail, Mat4::translation({ crankOrigin.x, bottom - 0.03F * b, zCentre }),
+                         { 1.84F * halfWidth, 0.06F * b, length * 0.97F }, 0.025F * b, 1);
+        const auto boltCount = std::max(3, static_cast<int>(std::lround(2.0F * length / pitch_)) + 1);
+        for (int k = 0; k < boltCount; ++k)
+            for (const auto sign : { -1.0F, 1.0F })
+                hexHead(blockDetail,
+                        { crankOrigin.x + sign * 0.885F * halfWidth, bottom - 0.06F * b,
+                          zCentre + (static_cast<float>(k) / static_cast<float>(boltCount - 1) - 0.5F) * 0.9F * length },
+                        yAxis * -1.0F, 0.035F * b);
+        hexHead(blockDetail, { crankOrigin.x, bottom - sumpDepth, zCentre + 0.6F * sumpHalf }, yAxis * -1.0F, 0.07F * b);
         solids_.push_back(boxSolid(xAxis, yAxis, zAxis, { crankOrigin.x, 0.5F * (top + bottom), zCentre },
                                    { 2.0F * halfWidth, top - bottom, length + pitch_ * 0.1F }));
         solids_.push_back(boxSolid(xAxis, yAxis, zAxis, { crankOrigin.x, bottom - 0.28F * b, zCentre },
                                    { 1.7F * halfWidth, 0.56F * b, length * 0.92F }));
     }
     (void)addPart(std::move(block), SceneMaterial::blockShell, layerStructure);
+    (void)addPart(std::move(blockDetail), SceneMaterial::castDetail, layerStructure);
     (void)addPart(std::move(heads), SceneMaterial::headShell, layerStructure);
+    addHeadShell(std::move(headDetail), SceneMaterial::castDetail);
+}
+
+void EngineModel3D::addHeadShell(Mesh mesh, SceneMaterial material) {
+    if (mesh.empty()) return;
+    headParts_.push_back(addPart(std::move(mesh), material, layerStructure));
 }
 
 void EngineModel3D::buildTwoStrokeStructure() {
@@ -911,7 +1071,15 @@ void EngineModel3D::buildTwoStrokeStructure() {
     // charge pump, the oil comes with the fuel), a separate barrel on it for
     // each cylinder with the transfers cast in its flanks, and a thin head
     // over each with only its plug in it.
-    Mesh heads, block;
+    Mesh heads, block, headDetail;
+    const auto disc = [](float radius) {
+        std::vector<Vec2> round;
+        for (int k = 0; k < 40; ++k) {
+            const auto a = 2.0F * pi * static_cast<float>(k) / 40.0F;
+            round.push_back({ radius * std::cos(a), radius * std::sin(a) });
+        }
+        return roundedOutline(round, radius);
+    };
     std::vector<std::vector<std::size_t>> cranks;
     for (std::size_t i = 0; i < cylinders_.size(); ++i) {
         const auto centre = cylinders_[i].crankCentre;
@@ -936,7 +1104,7 @@ void EngineModel3D::buildTwoStrokeStructure() {
         const auto span = zMax - zMin + 0.9F * pitch_;
         const auto centre = cylinders_[group.front()].crankCentre;
         const auto base = Vec3 { centre.x, centre.y, start };
-        appendCylinder(block, cylinderFrame(base, zAxis), radius, radius, span, 48);
+        appendRoundedExtrusion(block, Mat4::translation(base + zAxis * (0.5F * span)), disc(radius), span, 0.1F * b);
         solids_.push_back(cylinderSolid(base, zAxis, radius, span));
     }
     for (auto& c : cylinders_) {
@@ -952,7 +1120,8 @@ void EngineModel3D::buildTwoStrokeStructure() {
         solids_.push_back(cylinderSolid(bottom, axis, c.barrelRadius, height));
         // The base flange it is bolted down by.
         const auto flange = bottom + axis * (0.2F * radius + 0.03F * b);
-        appendBox(block, Mat4::basis(side, axis, tangent, flange), { 1.55F * b, 0.06F * b, 1.4F * b });
+        appendRoundedBox(block, Mat4::basis(side, axis, normalise(cross(side, axis)), flange),
+                         { 1.55F * b, 0.06F * b, 1.4F * b }, 0.028F * b, 2);
         if (c.powerValvePart != 0xFFFFU) {
             // The valve's housing, cast with the barrel just above the
             // exhaust port's roof (its blade slides in the wall there), and
@@ -970,13 +1139,23 @@ void EngineModel3D::buildTwoStrokeStructure() {
             solids_.push_back(cylinderSolid(cover, tangent, 0.11F * b, 0.10F * b));
         }
         constexpr float headHeight = 0.26F;
-        appendCylinder(heads, cylinderFrame(c.deckCentre, axis), 0.72F * b, 0.64F * b, headHeight * b, 40);
+        // A dome on the barrel, its stud nuts round it.
+        const auto across = normalise(cross(side, axis));
+        appendRoundedExtrusion(heads, Mat4::basis(across, side, axis, c.deckCentre + axis * (0.5F * headHeight * b)),
+                               disc(0.72F * b), headHeight * b, 0.12F * b, 4);
+        for (int k = 0; k < 6; ++k) {
+            const auto a = pi / 6.0F + pi * static_cast<float>(k) / 3.0F;
+            appendCylinder(headDetail,
+                           cylinderFrame(c.deckCentre + axis * (0.2F * b) + (side * std::cos(a) + across * std::sin(a)) * (0.6F * b),
+                                         axis), 0.06F * b, 0.06F * b, 0.09F * b, 6, false, true);
+        }
         appendCylinder(heads, cylinderFrame(c.deckCentre + axis * (headHeight * b), axis), 0.09F * b, 0.09F * b,
                        0.16F * b, 12);
         solids_.push_back(cylinderSolid(c.deckCentre, axis, 0.72F * b, headHeight * b));
     }
     (void)addPart(std::move(block), SceneMaterial::blockShell, layerStructure);
     (void)addPart(std::move(heads), SceneMaterial::headShell, layerStructure);
+    addHeadShell(std::move(headDetail), SceneMaterial::castDetail);
 }
 
 void EngineModel3D::buildDucts() {
@@ -1735,6 +1914,7 @@ PartIdentity EngineModel3D::identify(std::uint16_t part) const noexcept {
     if (std::find(gearboxParts_.begin(), gearboxParts_.end(), part) != gearboxParts_.end())
         return { PartRole::gearbox, -1, -1 };
     if (part >= parts_.size()) return {};
+    if (std::find(headParts_.begin(), headParts_.end(), part) != headParts_.end()) return { PartRole::head, -1, -1 };
     switch (parts_[part].material) {
     case SceneMaterial::headShell: return { PartRole::head, -1, -1 };
     case SceneMaterial::exhaustPipe: return { PartRole::exhaustPorts, -1, -1 };
@@ -1904,9 +2084,8 @@ void EngineModel3D::buildRadialValvetrain() {
             const auto along = normalise(top - foot);
             const auto out = foot + along * std::max(0.0F, (caseRadius - follower) / std::max(0.2F, dot(along, a)));
             appendTube(tubes, { out, top - along * (0.12F * b) }, { 0.075F * b }, 12);
-            const auto across = normalise(cross(axis, a));
-            appendBox(boxes, Mat4::basis(axis, a, across, pivot - a * (0.02F * b)),
-                      { 0.3F * b, 0.3F * b, length(top - tip) + 0.3F * b });
+            appendRoundedBox(boxes, Mat4::basis(axis, a, normalise(cross(axis, a)), pivot - a * (0.02F * b)),
+                             { 0.3F * b, 0.3F * b, length(top - tip) + 0.3F * b }, 0.1F * b);
         }
     }
     (void)addPart(std::move(tubes), SceneMaterial::headShell, layerStructure);
@@ -2033,10 +2212,18 @@ void EngineModel3D::buildValvetrain() {
                                       vtec ? static_cast<float>(cams->highExhaustLiftMm) : 0.0F });
             const auto reach = r0 + lift + 0.08F * b;
             float low = 1.0e9F, high = -1.0e9F, top = 0.0F;
+            // Round each shaft at the clearance its lobes need, down to the
+            // head: the hull of both.
+            std::vector<Vec2> section;
             for (const auto& centre : centres) {
-                low = std::min(low, dot(centre - deck, side) - reach);
-                high = std::max(high, dot(centre - deck, side) + reach);
-                top = std::max(top, dot(centre - deck, axis) + reach);
+                const Vec2 at { dot(centre - deck, side), dot(centre - deck, axis) };
+                low = std::min(low, at.x - reach);
+                high = std::max(high, at.x + reach);
+                top = std::max(top, at.y + reach);
+                for (int k = 0; k <= 12; ++k) {
+                    const auto a = pi * static_cast<float>(k) / 12.0F;
+                    section.push_back({ at.x + reach * std::cos(a), at.y + reach * std::sin(a) });
+                }
             }
             const auto bottom = 0.6F * b;
             const auto zStart = driveZ + 0.04F * b;
@@ -2044,13 +2231,38 @@ void EngineModel3D::buildValvetrain() {
             Mesh cover;
             const auto middle = deck + side * (0.5F * (low + high)) + axis * (0.5F * (bottom + top))
                 + zAxis * (0.5F * (zStart + zEnd));
-            appendBox(cover, Mat4::basis(side, axis, cross(side, axis), middle),
-                      { high - low, top - bottom, zEnd - zStart });
+            section.push_back({ low, bottom });
+            section.push_back({ high, bottom });
+            const auto along = cross(side, axis);
+            const Vec3 zMiddle = deck + zAxis * (0.5F * (zStart + zEnd));
+            appendRoundedExtrusion(cover, Mat4::basis(side, axis, along, zMiddle),
+                                   roundedOutline(hull2(section), 0.12F * b), zEnd - zStart, 0.1F * b);
+            // Its rail on the head and the bolts that hold it, and a cap over
+            // each plug between the shafts.
+            Mesh detail;
+            appendRoundedBox(detail, Mat4::basis(side, axis, along, zMiddle + side * (0.5F * (low + high))
+                                                     + axis * (bottom + 0.035F * b)),
+                             { high - low + 0.1F * b, 0.07F * b, zEnd - zStart }, 0.03F * b, 2);
+            const auto bolts = std::max(2, static_cast<int>(std::lround((zEnd - zStart) / (0.8F * b))) + 1);
+            for (int k = 0; k < bolts; ++k)
+                for (const auto edge : { low - 0.01F * b, high + 0.01F * b })
+                    appendCylinder(detail,
+                                   cylinderFrame(deck + side * edge + axis * (bottom + 0.07F * b)
+                                                     + zAxis * (zStart + (zEnd - zStart) * (0.06F + 0.88F * static_cast<float>(k)
+                                                                                           / static_cast<float>(bolts - 1))),
+                                                 axis), 0.035F * b, 0.035F * b, 0.04F * b, 6, false, true);
+            if (centres.size() == 2U && config_.fuel != FuelType::diesel)
+                for (const auto index : group)
+                    appendCylinder(detail,
+                                   cylinderFrame(deck + side * (0.5F * (low + high)) + axis * (top - 0.03F * b)
+                                                     + zAxis * cylinders_[index].z, axis),
+                                   0.15F * b, 0.13F * b, 0.08F * b, 24, false, true);
+            addHeadShell(std::move(detail), SceneMaterial::castDetail);
             // The oil filler's cap on top.
             appendCylinder(cover, cylinderFrame(deck + side * (0.5F * (low + high)) + axis * top
                                                 + zAxis * (zEnd - 0.12F * (zEnd - zStart)), axis),
                            0.16F * b, 0.16F * b, 0.07F * b, 20);
-            (void)addPart(std::move(cover), SceneMaterial::headShell, layerStructure);
+            addHeadShell(std::move(cover), SceneMaterial::coverShell);
         }
         // VTEC's lock pins, in line with the crank under the middle follower:
         // they slide across into the valves' followers when it engages.
@@ -2102,9 +2314,49 @@ void EngineModel3D::buildValvetrain() {
                 outline.push_back({ wheel.x + (radius + 0.1F * bore) * std::cos(a),
                                     wheel.y + (radius + 0.1F * bore) * std::sin(a) });
             }
-        Mesh cover;
-        appendConvexExtrusion(cover, Mat4::translation({ 0.0F, 0.0F, driveZ - 0.02F * bore }), std::move(outline),
-                              0.16F * bore);
+        Mesh cover, detail;
+        const auto edge = roundedOutline(hull2(std::move(outline)), 0.1F * bore);
+        const auto faceZ = driveZ - 0.10F * bore;
+        appendRoundedExtrusion(cover, Mat4::translation({ 0.0F, 0.0F, driveZ - 0.02F * bore }), edge, 0.16F * bore,
+                               0.04F * bore);
+        // Its flange against the block with the bolts round it, a raised boss
+        // before each cam's sprocket and ribs from them down to the crank.
+        appendRoundedExtrusion(detail, Mat4::translation({ 0.0F, 0.0F, driveZ + 0.045F * bore }), [&edge, bore] {
+            auto grown = edge;
+            for (std::size_t k = 0; k < grown.points.size(); ++k) {
+                grown.points[k].x += 0.025F * bore * grown.normals[k].x;
+                grown.points[k].y += 0.025F * bore * grown.normals[k].y;
+            }
+            return grown;
+        }(), 0.03F * bore, 0.01F * bore, 1);
+        for (std::size_t k = 1; k < wheels.size(); ++k) {
+            const auto [centre, radius] = wheels[k];
+            appendCylinder(detail, Mat4::frameAlongY({ centre.x, centre.y, faceZ + 0.01F * bore }, zAxis * -1.0F),
+                           0.86F * radius, 0.80F * radius, 0.04F * bore, 36, false, true);
+            const Vec3 from { centre.x, centre.y, 0.0F };
+            const Vec3 to { wheels[0].first.x, wheels[0].first.y, 0.0F };
+            const auto along = normalise(to - from);
+            const auto run = length(to - from) - radius - wheels[0].second - 0.12F * bore;
+            if (run > 0.2F * bore)
+                appendRoundedBox(detail, Mat4::basis(along, cross(zAxis, along), zAxis,
+                                                     from + along * (radius + 0.5F * run) + zAxis * (faceZ - 0.005F * bore)),
+                                 { run, 0.06F * bore, 0.05F * bore }, 0.02F * bore, 1);
+        }
+        float walked = 0.0F, next = 0.0F;
+        for (std::size_t k = 0; k < edge.points.size(); ++k) {
+            const auto a = edge.points[k], c = edge.points[(k + 1U) % edge.points.size()];
+            const auto side = std::hypot(c.x - a.x, c.y - a.y);
+            for (; next < walked + side; next += 0.55F * bore) {
+                const auto t = (next - walked) / side;
+                const auto in = 0.055F * bore;
+                const Vec3 at { a.x + (c.x - a.x) * t - edge.normals[k].x * in,
+                                a.y + (c.y - a.y) * t - edge.normals[k].y * in, faceZ + 0.005F * bore };
+                appendCylinder(detail, Mat4::frameAlongY(at, zAxis * -1.0F), 0.035F * bore, 0.035F * bore, 0.035F * bore,
+                               6, false, true);
+            }
+            walked += side;
+        }
+        (void)addPart(std::move(detail), SceneMaterial::castDetail, layerStructure);
         (void)addPart(std::move(cover), SceneMaterial::blockShell, layerStructure);
     }
 }
