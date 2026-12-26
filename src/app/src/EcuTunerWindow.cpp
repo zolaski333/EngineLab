@@ -66,18 +66,13 @@ EcuTunerComponent::EcuTunerComponent(
     setWantsKeyboardFocus(true);
     writeClipboard = [](const juce::String& text) { juce::SystemClipboard::copyTextToClipboard(text); };
     readClipboard = [] { return juce::SystemClipboard::getTextFromClipboard(); };
-    mapSelector_.setTextWhenNothingSelected("Select a table");
-    mapSelector_.onChange = [this] {
-        selection_.clear();
-        rebuildCells();
-    };
+    tabs_.onChange = [this](int index) { chooseTab(index); };
     loadButton_.onClick = [this] { chooseCalibrationToLoad(); };
     saveButton_.onClick = [this] { chooseCalibrationToSave(); };
-    refreshButton_.onClick = [this] { reloadFromSnapshot(); };
-    csvButton_.onClick = [this] { showCsvMenu(); };
     moreButton_.onClick = [this] { showMoreMenu(); };
     moreButton_.setTooltip("Load, save and reload the tables; this map as CSV; what a moved breakpoint does; the "
-                           "operating point's trace.");
+                           "operating point's trace; the VTEC and anti-lag switches.");
+    rowsButton_.onClick = [this] { setAllRowsShown(!allRowsShown_); };
     // The tuner moves to another window here: after the click is over.
     placementButton_.onClick = [this] {
         juce::MessageManager::callAsync([safe = juce::Component::SafePointer<EcuTunerComponent>(this)] {
@@ -87,28 +82,15 @@ EcuTunerComponent::EcuTunerComponent(
         });
     };
     setDocked(false);
-    axisModeButton_.onClick = [this] {
-        axisEditKeepsValues_ = !axisEditKeepsValues_;
-        updateAxisModeButton();
-    };
-    axisModeButton_.setTooltip("What a moved breakpoint (double-click one) does to the cells. Interpolate: the map is "
-                               "read at the new breakpoints, so the engine runs as before at every breakpoint. Keep "
-                               "values: the cells keep their numbers and now stand at the new speed or load.");
-    updateAxisModeButton();
-    traceButton_.setTooltip("The engine's operating point on the map: where the ECU reads it now (the dot) and its "
-                            "last moves (the fading line).");
-    traceButton_.onClick = [this] { setTraceShown(!traceShown_); };
-    setTraceShown(true);
     compareButton_.setTooltip("Compares the map with its original (as the tuner first opened it, or as last loaded) "
                               "or with another calibration file: each cell is tinted by its difference, warm above, "
                               "cool below, and shows it.");
     compareButton_.onClick = [this] { showCompareMenu(); };
-    viewButton_.setTooltip("The map as its cells (to edit), its curves (one line a load against speed) or its "
-                           "surface (3-D, dragged to turn).");
+    viewButton_.setTooltip("The map as its cells with its surface beside them (3-D: drag to turn, click to select "
+                           "a cell), its cells alone, its curves (one line a load against speed) or its surface "
+                           "alone.");
     viewButton_.onClick = [this] { showViewMenu(); };
     addChildComponent(mapView_);
-    csvButton_.setTooltip("This map as CSV for a spreadsheet, or a CSV of the same size read into it (breakpoints "
-                          "and values).");
     showWarning = [this](const juce::String& title, const juce::String& message) {
         ui::showMessage(this, juce::MessageBoxIconType::WarningIcon, title, message);
     };
@@ -116,9 +98,8 @@ EcuTunerComponent::EcuTunerComponent(
     antiLagButton_.onClick = [this] { pressAntiLagButton(); };
     antiLagButton_.setTooltip("Anti-lag: with your foot off, the throttle held open, a late spark and a share of the "
                               "sparks cut, fuel kept: the manifold burns it and the turbo keeps spinning. All its "
-                              "settings are on the selector's Anti-lag page.");
-    vtecButton_.setTooltip("VTEC: the ECU's switch over the high cam. All its settings are on the selector's VTEC "
-                           "page.");
+                              "settings are on the Anti-lag tab.");
+    vtecButton_.setTooltip("VTEC: the ECU's switch over the high cam. All its settings are on the VTEC tab.");
     using calibration::CellOperation;
     const auto step = [this] {
         const auto* entry = draft_.find(toolEntryId());
@@ -152,17 +133,21 @@ EcuTunerComponent::EcuTunerComponent(
     descriptionLabel_.setFont(juce::FontOptions(12.0F));
     selectionLabel_.setColour(juce::Label::textColourId, ui::colours::label);
     selectionLabel_.setFont(juce::FontOptions(12.0F));
-    const std::array<juce::Component*, 24> components {
-        &mapSelector_, &loadButton_, &saveButton_, &refreshButton_, &csvButton_, &statusLabel_,
+    nowLabel_.setColour(juce::Label::textColourId, ui::colours::text);
+    nowLabel_.setFont(juce::FontOptions(13.5F));
+    nowLabel_.setMinimumHorizontalScale(0.85F);
+    const std::array<juce::Component*, 21> components {
+        &tabs_, &loadButton_, &saveButton_, &moreButton_, &statusLabel_, &nowLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
         &smoothButton_, &interpolateButton_, &amountBox_, &setButton_, &addButton_, &scaleButton_, &undoButton_,
-        &redoButton_, &selectionLabel_, &axisModeButton_, &traceButton_, &compareButton_, &viewButton_
+        &redoButton_, &selectionLabel_, &compareButton_
     };
     for (auto* component : components)
         addAndMakeVisible(*component);
     addChildComponent(vtecButton_);
     addChildComponent(antiLagButton_);
-    addChildComponent(moreButton_);
+    addChildComponent(viewButton_);
+    addChildComponent(rowsButton_);
     addChildComponent(placementButton_);
     reloadFromSnapshot(false);
     original_ = draft_;
@@ -190,10 +175,101 @@ void EcuTunerComponent::setOperatingPoint(double rpm, double normalizedLoad) {
     if (std::abs(nextRpm - operatingRpm_) < 1.0 && std::abs(nextLoad - operatingLoad_) < 0.002) return;
     operatingRpm_ = nextRpm;
     operatingLoad_ = nextLoad;
+    // Only what shows it is drawn again: this runs with the display.
+    const auto traced = traceArea();
     trace_.emplace_back(nextRpm, nextLoad);
     while (trace_.size() > traceCapacity) trace_.pop_front();
+    if (nextLoad > highestLoadSeen_) {
+        highestLoadSeen_ = nextLoad;
+        if (updateShownRows()) resized();
+    }
     updateActiveCellHighlight();
-    repaint();
+    repaint(traced.getUnion(traceArea()));
+    repaint(operatingTextArea());
+    mapView_.repaint();
+}
+
+juce::Rectangle<int> EcuTunerComponent::traceArea() const {
+    if (!traceShown_ || !cellsShown()) return {};
+    juce::Rectangle<float> area;
+    for (const auto& [rpm, load] : trace_) {
+        const auto point = traceAt(rpm, load);
+        if (!point) return {};
+        const auto dot = juce::Rectangle<float>(16.0F, 16.0F).withCentre(*point);
+        area = area.isEmpty() ? dot : area.getUnion(dot);
+    }
+    return area.getSmallestIntegerContainer();
+}
+
+juce::Rectangle<int> EcuTunerComponent::operatingTextArea() const {
+    return compact() ? juce::Rectangle<int>(getWidth() - 132, getHeight() - 22, 126, 18)
+                     : juce::Rectangle<int>(getWidth() - 162, 75, 150, 18);
+}
+
+void EcuTunerComponent::setLoadCeiling(std::function<double(const calibration::CalibrationDraft&)> ceiling) {
+    loadCeiling_ = std::move(ceiling);
+    if (updateShownRows()) resized();
+}
+
+void EcuTunerComponent::setAllRowsShown(bool shown) {
+    if (allRowsShown_ == shown) return;
+    commitPending();
+    allRowsShown_ = shown;
+    if (updateShownRows()) resized();
+    updateToolState();
+}
+
+std::size_t EcuTunerComponent::shownCells() const noexcept {
+    return cellIds_.empty() ? std::min(valueEditors_.size(), shownRows_ * std::max<std::size_t>(1, xCount_))
+                            : valueEditors_.size();
+}
+
+bool EcuTunerComponent::updateShownRows() {
+    reachedRows_ = yCount_;
+    const auto* entry = cellIds_.empty() ? draft_.find(selectedCalibrationId().toStdString()) : nullptr;
+    const auto* table = entry != nullptr ? std::get_if<calibration::CalibrationTable2D>(entry) : nullptr;
+    if (loadCeiling_ && table != nullptr
+        && table->yAxis.metadata.quantity == calibration::AxisQuantity::normalizedLoad) {
+        const auto& loads = table->yAxis.breakpoints;
+        const auto highest = std::max(loadCeiling_(draft_), highestLoadSeen_);
+        // The ECU reads between two rows: the first one over the highest load
+        // still counts.
+        const auto over = std::find_if(loads.begin(), loads.end(), [highest](double load) { return load >= highest; });
+        if (over != loads.end())
+            reachedRows_ = std::min(yCount_, static_cast<std::size_t>(std::distance(loads.begin(), over)) + 1);
+    }
+    const auto rows = allRowsShown_ ? yCount_ : reachedRows_;
+    const auto changed = rows != shownRows_;
+    shownRows_ = rows;
+    if (!mapPage()) return changed;
+    // What is folded away is not left selected.
+    const auto cells = shownCells();
+    std::erase_if(selection_, [cells](std::size_t index) { return index >= cells; });
+    if (selectionCursor_ >= cells) selectionCursor_ = selection_.empty() ? 0 : selection_.back();
+    if (selectionAnchor_ >= cells) selectionAnchor_ = selectionCursor_;
+    const auto unreached = static_cast<int>(unreachedRows());
+    rowsButton_.setButtonText(allRowsShown_ ? "Fold rows" : "+" + juce::String(unreached)
+                                                                + (unreached == 1 ? " row" : " rows"));
+    rowsButton_.setTooltip(allRowsShown_
+        ? "Folds away the load rows this engine does not reach."
+        : "The load rows this engine does not reach, folded away: show them. They come back by themselves when it "
+          "does reach them.");
+    return changed;
+}
+
+void EcuTunerComponent::updateAppliedText(bool now) {
+    // Read, not watched: five times a second.
+    const auto time = juce::Time::getMillisecondCounter();
+    if (!now && time - appliedAtMs_ < 200U) return;
+    appliedAtMs_ = time;
+    auto text = explainApplied ? utf8(explainApplied(selectedCalibrationId().toStdString())) : juce::String {};
+    // In the narrow form it shares its place with the description, and with
+    // the comparison's summary.
+    if (compact() && !descriptionLabel_.isVisible() && (text.isEmpty() || comparing()))
+        text = descriptionLabel_.getText();
+    if (text == nowLabel_.getText()) return;
+    nowLabel_.setText(text, juce::dontSendNotification);
+    nowLabel_.setTooltip(text);
 }
 
 void EcuTunerComponent::setFuel(const std::string& name, double stoichiometricAirFuelRatio, bool diesel) {
@@ -215,7 +291,6 @@ void EcuTunerComponent::setVtecFittable(bool fittable) {
     if (vtecFittable_ == fittable) return;
     vtecFittable_ = fittable;
     updateVtecButton();
-    resized();
 }
 
 void EcuTunerComponent::updateVtecButton() {
@@ -225,8 +300,11 @@ void EcuTunerComponent::updateVtecButton() {
     vtecButton_.setButtonText(setting != nullptr ? (on ? "VTEC on" : "VTEC off") : "Fit VTEC cams");
     vtecButton_.setColour(juce::TextButton::buttonColourId,
                           on ? ui::colours::accentDeep : ui::colours::panelRaised);
-    vtecButton_.setVisible(setting != nullptr || vtecFittable_);
     vtecButton_.setEnabled(!sessionLocked_);
+    if (const auto offered = setting != nullptr || vtecFittable_; offered != vtecOffered_) {
+        vtecOffered_ = offered;
+        resized();
+    }
 }
 
 void EcuTunerComponent::updateAntiLagButton() {
@@ -237,8 +315,8 @@ void EcuTunerComponent::updateAntiLagButton() {
     antiLagButton_.setColour(juce::TextButton::buttonColourId,
                              on ? ui::colours::accentDeep : ui::colours::panelRaised);
     antiLagButton_.setEnabled(!sessionLocked_);
-    if (antiLagButton_.isVisible() != (setting != nullptr)) {
-        antiLagButton_.setVisible(setting != nullptr);
+    if (antiLagOffered_ != (setting != nullptr)) {
+        antiLagOffered_ = setting != nullptr;
         resized();
     }
 }
@@ -274,7 +352,6 @@ void EcuTunerComponent::setSessionLocked(bool locked) {
     if (sessionLocked_ == locked) return;
     sessionLocked_ = locked;
     loadButton_.setEnabled(!locked);
-    refreshButton_.setEnabled(!locked);
     if (!locked) {
         reloadFromSnapshot();
         return;
@@ -292,15 +369,12 @@ void EcuTunerComponent::setSessionLocked(bool locked) {
 }
 
 juce::String EcuTunerComponent::selectedCalibrationId() const {
-    const auto index = mapSelector_.getSelectedItemIndex();
-    return index >= 0 && static_cast<std::size_t>(index) < mapIds_.size()
-        ? utf8(mapIds_[static_cast<std::size_t>(index)]) : juce::String {};
+    const auto* page = selectedPage();
+    return page != nullptr ? utf8(page->id) : juce::String {};
 }
 
 const EcuTunerComponent::Page* EcuTunerComponent::selectedPage() const {
-    const auto index = mapSelector_.getSelectedItemIndex();
-    return index >= 0 && static_cast<std::size_t>(index) < pages_.size()
-        ? &pages_[static_cast<std::size_t>(index)] : nullptr;
+    return pageIndex_ < pages_.size() ? &pages_[pageIndex_] : nullptr;
 }
 
 std::string EcuTunerComponent::entryIdOfCell(std::size_t valueIndex) const {
@@ -316,85 +390,144 @@ std::string EcuTunerComponent::toolEntryId() const {
 void EcuTunerComponent::selectPageOf(const std::string& entryId) {
     for (std::size_t index = 0; index < pages_.size(); ++index) {
         const auto& members = pages_[index].members;
-        if (std::find(members.begin(), members.end(), entryId) == members.end()) continue;
-        if (mapSelector_.getSelectedItemIndex() != static_cast<int>(index)) {
-            mapSelector_.setSelectedItemIndex(static_cast<int>(index), juce::dontSendNotification);
+        if (pages_[index].id != entryId && std::find(members.begin(), members.end(), entryId) == members.end())
+            continue;
+        if (pageIndex_ != index) {
+            pageIndex_ = index;
             selection_.clear();
         }
         return;
     }
 }
 
+void EcuTunerComponent::choosePage(std::size_t index) {
+    if (index >= pages_.size() || index == pageIndex_) return;
+    commitPending();
+    pageIndex_ = index;
+    selection_.clear();
+    rebuildCells();
+}
+
+void EcuTunerComponent::chooseTab(int index) {
+    if (index < 0) return;
+    if (static_cast<std::size_t>(index) < tabbedPages_) {
+        choosePage(static_cast<std::size_t>(index));
+        return;
+    }
+    // Its tab is not a page: the one shown stays selected.
+    tabs_.setSelected(static_cast<int>(std::min(pageIndex_, tabbedPages_)));
+    showOtherPagesMenu();
+}
+
+void EcuTunerComponent::showOtherPagesMenu() {
+    juce::PopupMenu menu;
+    for (auto index = tabbedPages_; index < pages_.size(); ++index)
+        menu.addItem(static_cast<int>(index) + 1, utf8(pages_[index].title), true, index == pageIndex_);
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&tabs_), [safe](int choice) {
+        if (safe && choice > 0) safe->choosePage(static_cast<std::size_t>(choice) - 1);
+    });
+}
+
+void EcuTunerComponent::layOutTabs(juce::Rectangle<int> area) {
+    const auto namesOf = [this](std::size_t count) {
+        juce::StringArray names;
+        for (std::size_t index = 0; index < count; ++index) names.add(utf8(pages_[index].tab));
+        if (count < pages_.size())
+            names.add((pageIndex_ >= count && pageIndex_ < pages_.size() ? utf8(pages_[pageIndex_].tab)
+                                                                         : juce::String("Other")) + "...");
+        return names;
+    };
+    tabbedPages_ = pages_.size();
+    tabs_.setOptions(namesOf(tabbedPages_));
+    while (tabbedPages_ > 0 && tabs_.minimumWidth() > area.getWidth()) tabs_.setOptions(namesOf(--tabbedPages_));
+    for (std::size_t index = 0; index < tabbedPages_; ++index)
+        tabs_.setOptionTooltip(static_cast<int>(index), utf8(pages_[index].title));
+    tabs_.setSelected(static_cast<int>(std::min(pageIndex_, tabbedPages_)));
+    tabs_.setBounds(area.withWidth(std::min(area.getWidth(), tabs_.idealWidth())));
+}
+
 std::vector<EcuTunerComponent::Page> EcuTunerComponent::pagesOf(const calibration::CalibrationSnapshot& snapshot) {
-    // A single-value setting shares its page with every other one of its
-    // prefix (the id before its first dot) when there are two or more.
+    namespace keys = calibration::keys;
     const auto prefixOf = [](const std::string& id) {
         const auto dot = id.find('.');
         return dot == std::string::npos ? std::string {} : id.substr(0, dot);
+    };
+    /** Where an entry goes: its tab's rank and name, and the page it shares
+     *  (empty: one of its own). */
+    struct Theme final {
+        int rank { 100 };
+        std::string tab;
+        std::string group;
+        std::string title;
     };
     std::map<std::string, std::size_t> scalarsPerPrefix;
     for (const auto& [id, entry] : snapshot.entries())
         if (std::holds_alternative<calibration::ScalarCalibration>(entry) && !prefixOf(id).empty())
             ++scalarsPerPrefix[prefixOf(id)];
-    const auto groupTitle = [](const std::string& prefix) -> std::string {
-        if (prefix == "antilag") return "Anti-lag";
-        if (prefix == "afterfire") return "Pops and bangs";
-        if (prefix == "vtec") return "VTEC";
-        if (prefix == "limits") return "Limits";
-        auto title = prefix;
-        if (!title.empty()) title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
-        return title;
+    const auto diesel = snapshot.find(keys::dieselFuelQuantityMgPerCycle) != nullptr;
+    const auto themeOf = [&](const std::string& id, const calibration::CalibrationEntry& entry) -> Theme {
+        // A diesel's advance is its injection's start, its mixture map its
+        // smoke limit; its quantity curve is what makes its torque.
+        if (id == keys::ignitionAdvance) return { 0, diesel ? "Injection" : "Spark", {}, {} };
+        if (id == keys::dieselFuelQuantityMgPerCycle) return { 1, "Fuel", {}, {} };
+        if (id == keys::targetAirFuelRatio) return { 2, diesel ? "Smoke limit" : "Mixture", {}, {} };
+        if (id == keys::boostTargetGauge) return { 3, "Boost", {}, {} };
+        const auto prefix = prefixOf(id);
+        if (std::holds_alternative<calibration::ScalarCalibration>(entry)) {
+            if (prefix == "limits" || prefix == "idle" || prefix == "knock")
+                return { 4, "Limits", "limits.*", "Idle, limits and knock control" };
+            if (prefix == "vtec") return { 5, "VTEC", "vtec.*", "VTEC" };
+            if (prefix == "antilag") return { 6, "Anti-lag", "antilag.*", "Anti-lag" };
+            if (prefix == "afterfire") return { 7, "Pops", "afterfire.*", "Pops and bangs" };
+        }
+        // Not one of this tuner's: by itself, or with those of its prefix.
+        const auto& name = calibration::metadataOf(entry).displayName;
+        const auto title = name.empty() ? id : name;
+        if (std::holds_alternative<calibration::ScalarCalibration>(entry) && !prefix.empty()
+            && scalarsPerPrefix[prefix] >= 2)
+            return { 100, prefix, prefix + ".*", prefix };
+        return { 100, title, {}, title };
     };
-    std::vector<Page> pages;
+    std::vector<std::pair<int, Page>> ranked;
     std::map<std::string, std::size_t> groupPage;
     for (const auto& [id, entry] : snapshot.entries()) {
-        const auto prefix = prefixOf(id);
-        const auto grouped = std::holds_alternative<calibration::ScalarCalibration>(entry) && !prefix.empty()
-            && scalarsPerPrefix[prefix] >= 2;
-        if (!grouped) {
-            const auto& name = calibration::metadataOf(entry).displayName;
-            pages.push_back({ id, name.empty() || name == id ? id : name, { id } });
+        const auto theme = themeOf(id, entry);
+        if (!theme.group.empty()) {
+            if (const auto found = groupPage.find(theme.group); found != groupPage.end()) {
+                ranked[found->second].second.members.push_back(id);
+                continue;
+            }
+            groupPage.emplace(theme.group, ranked.size());
+            ranked.push_back({ theme.rank, { theme.group, theme.title, theme.tab, { id } } });
             continue;
         }
-        if (const auto found = groupPage.find(prefix); found != groupPage.end()) {
-            pages[found->second].members.push_back(id);
-            continue;
-        }
-        groupPage.emplace(prefix, pages.size());
-        pages.push_back({ prefix + ".*", groupTitle(prefix) + " settings", { id } });
+        const auto& name = calibration::metadataOf(entry).displayName;
+        ranked.push_back({ theme.rank, { id, name.empty() ? id : name, theme.tab, { id } } });
     }
-    // A group's switch ("enabled") reads first.
-    for (auto& page : pages)
-        if (page.group())
-            std::stable_partition(page.members.begin(), page.members.end(),
-                                  [](const std::string& id) { return id.ends_with(".enabled"); });
+    std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Page> pages;
+    for (auto& [rank, page] : ranked) {
+        // A group's switch ("enabled") reads first.
+        std::stable_partition(page.members.begin(), page.members.end(),
+                              [](const std::string& id) { return id.ends_with(".enabled"); });
+        pages.push_back(std::move(page));
+    }
     return pages;
 }
 
 void EcuTunerComponent::reloadFromSnapshot(bool preserveSelection) {
-    const auto selected = preserveSelection ? selectedCalibrationId() : juce::String {};
+    const auto selected = preserveSelection ? selectedCalibrationId().toStdString() : std::string {};
     const auto snapshot = store_->snapshot();
     draft_ = calibration::makeDraft(*snapshot);
     baseRevision_ = snapshot->revision();
-    mapSelector_.clear(juce::dontSendNotification);
-    mapIds_.clear();
     pages_ = pagesOf(*snapshot);
-    int itemId = 1;
-    for (const auto& page : pages_) {
-        mapSelector_.addItem(utf8(page.title == page.id ? page.id : page.title + "  (" + page.id + ")"), itemId++);
-        mapIds_.push_back(page.id);
-    }
-    if (selected.isNotEmpty()) {
-        for (std::size_t index = 0; index < mapIds_.size(); ++index) {
-            if (utf8(mapIds_[index]) == selected) {
-                mapSelector_.setSelectedItemIndex(static_cast<int>(index), juce::dontSendNotification);
-                break;
-            }
-        }
-    }
-    if (mapSelector_.getSelectedItemIndex() < 0 && mapSelector_.getNumItems() > 0) {
-        mapSelector_.setSelectedItemIndex(0, juce::dontSendNotification);
+    const auto kept = std::find_if(pages_.begin(), pages_.end(), [&](const Page& page) { return page.id == selected; });
+    if (kept == pages_.end()) {
+        pageIndex_ = 0;
         selection_.clear();
+    } else {
+        pageIndex_ = static_cast<std::size_t>(std::distance(pages_.begin(), kept));
     }
     statusLabel_.setText("Revision " + juce::String(baseRevision_) + utf8("  ·  ")
         + (hotReloader_->watching() ? "hot reload: " + juce::String(hotReloader_->path().string())
@@ -423,6 +556,7 @@ void EcuTunerComponent::rebuildCells() {
     const auto* entry = draft_.find(id);
     if (entry == nullptr) {
         descriptionLabel_.setText("No table available.", juce::dontSendNotification);
+        (void)updateShownRows();
         rebuilding_ = false;
         resized();
         repaint();
@@ -511,17 +645,19 @@ void EcuTunerComponent::rebuildCells() {
     for (auto& editor : valueEditors_)
         editor->setReadOnly(sessionLocked_);
     std::erase_if(selection_, [count](std::size_t index) { return index >= count; });
+    (void)updateShownRows();
     updateToolState();
     rebuilding_ = false;
     resized();
+    updateAppliedText(true);
     repaint();
 }
 
 void EcuTunerComponent::rebuildGroupPage(const Page& page) {
     // One row per setting: its name and unit, its value, its description
     // as the row's tooltip. A switch reads 1 on, 0 off.
-    descriptionLabel_.setText(utf8(page.title + "  ·  every single-value setting of " + page.id
-        + " on one page; type a value and press Enter, it is taken at once."), juce::dontSendNotification);
+    descriptionLabel_.setText(utf8(page.title + "  ·  type a value and press Enter, it is taken at once; a "
+                                                "switch is 1 on, 0 off."), juce::dontSendNotification);
     for (const auto& member : page.members) {
         const auto* entry = draft_.find(member);
         const auto* scalar = entry != nullptr ? std::get_if<calibration::ScalarCalibration>(entry) : nullptr;
@@ -558,10 +694,12 @@ void EcuTunerComponent::rebuildGroupPage(const Page& page) {
     yCount_ = valueEditors_.size();
     const auto count = valueEditors_.size();
     std::erase_if(selection_, [count](std::size_t index) { return index >= count; });
+    (void)updateShownRows();
     updateDifferences();
     updateToolState();
     rebuilding_ = false;
     resized();
+    updateAppliedText(true);
     repaint();
 }
 
@@ -586,12 +724,6 @@ void EcuTunerComponent::wireCell(juce::TextEditor& editor, std::size_t index) {
 }
 
 void EcuTunerComponent::updateActiveCellHighlight() {
-    for (auto& editor : valueEditors_)
-        editor->setColour(juce::TextEditor::outlineColourId, ui::colours::lineHover);
-    const auto* entry = draft_.find(selectedCalibrationId().toStdString());
-    const auto* table = entry != nullptr
-        ? std::get_if<calibration::CalibrationTable2D>(entry) : nullptr;
-    if (table == nullptr || table->xAxis.breakpoints.empty() || table->yAxis.breakpoints.empty()) return;
     const auto nearest = [](const std::vector<double>& axis, double value) {
         auto best = std::size_t { 0 };
         auto distance = std::numeric_limits<double>::infinity();
@@ -601,11 +733,19 @@ void EcuTunerComponent::updateActiveCellHighlight() {
         }
         return best;
     };
-    const auto x = nearest(table->xAxis.breakpoints, operatingRpm_);
-    const auto y = nearest(table->yAxis.breakpoints, operatingLoad_);
-    const auto active = y * xCount_ + x;
-    if (active < valueEditors_.size())
-        valueEditors_[active]->setColour(juce::TextEditor::outlineColourId, ui::colours::accent);
+    const auto* entry = draft_.find(selectedCalibrationId().toStdString());
+    const auto* table = entry != nullptr
+        ? std::get_if<calibration::CalibrationTable2D>(entry) : nullptr;
+    auto active = valueEditors_.size();
+    if (table != nullptr && !table->xAxis.breakpoints.empty() && !table->yAxis.breakpoints.empty())
+        active = nearest(table->yAxis.breakpoints, operatingLoad_) * xCount_
+            + nearest(table->xAxis.breakpoints, operatingRpm_);
+    for (std::size_t index = 0; index < valueEditors_.size(); ++index) {
+        const auto colour = index == active ? ui::colours::accent : ui::colours::lineHover;
+        auto& editor = *valueEditors_[index];
+        if (editor.findColour(juce::TextEditor::outlineColourId) != colour)
+            editor.setColour(juce::TextEditor::outlineColourId, colour);
+    }
 }
 
 bool EcuTunerComponent::commitCell(std::size_t valueIndex) {
@@ -782,9 +922,15 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
     // In the number being typed for a block: it places the caret, the block
     // stays the one that takes it.
     if (plain && blockTyping_ && blockTyping_->cell == index) return;
-    if (event.mods.isShiftDown() && !selection_.empty()) {
+    clickCell(index, event.mods);
+    dragSelecting_ = event.mods.isLeftButtonDown() && !event.mods.isCtrlDown() && !event.mods.isCommandDown();
+    draggedToBlock_ = false;
+}
+
+void EcuTunerComponent::clickCell(std::size_t index, juce::ModifierKeys mods) {
+    if (mods.isShiftDown() && !selection_.empty()) {
         selection_ = calibration::cellRectangle(selectionAnchor_, index, std::max<std::size_t>(1, xCount_));
-    } else if (event.mods.isCtrlDown() || event.mods.isCommandDown()) {
+    } else if (mods.isCtrlDown() || mods.isCommandDown()) {
         const auto existing = std::find(selection_.begin(), selection_.end(), index);
         if (existing != selection_.end()) selection_.erase(existing);
         else selection_.push_back(index);
@@ -795,8 +941,6 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
     }
     selectionCursor_ = index;
     holdsKeys_ = docked_;
-    dragSelecting_ = event.mods.isLeftButtonDown() && !event.mods.isCtrlDown() && !event.mods.isCommandDown();
-    draggedToBlock_ = false;
     updateToolState();
 }
 
@@ -813,7 +957,7 @@ std::optional<std::size_t> EcuTunerComponent::cellAt(juce::Point<int> position) 
         return static_cast<std::size_t>(std::clamp(cell, 0, static_cast<int>(count) - 1));
     };
     const auto columns = std::max<std::size_t>(1, xCount_);
-    const auto index = step(position.y - gridArea_.getY(), gridArea_.getHeight(), std::max<std::size_t>(1, yCount_))
+    const auto index = step(position.y - gridArea_.getY(), gridArea_.getHeight(), std::max<std::size_t>(1, shownRows_))
         * columns + step(position.x - gridArea_.getX(), gridArea_.getWidth(), columns);
     return index < valueEditors_.size() ? std::optional(index) : std::nullopt;
 }
@@ -864,6 +1008,7 @@ void EcuTunerComponent::showPage(const std::string& id) {
 
 void EcuTunerComponent::selectCell(std::size_t index) {
     if (index >= valueEditors_.size()) return;
+    if (index >= shownCells()) setAllRowsShown(true);
     selection_ = { index };
     selectionAnchor_ = index;
     selectionCursor_ = index;
@@ -944,9 +1089,12 @@ void EcuTunerComponent::refreshValues() {
                          cellColour(values[index] * scale, *low * scale, *high * scale));
         committedTexts_[index] = text;
     }
+    // An edited boost target or load axis may move the rows folded away.
+    if (updateShownRows()) resized();
     updateActiveCellHighlight();
     updateDifferences();
     updateToolState();
+    updateAppliedText(true);
     repaint();
 }
 
@@ -974,9 +1122,9 @@ void EcuTunerComponent::focusCell(std::size_t index) {
 }
 
 void EcuTunerComponent::moveSelectionTo(std::size_t index, bool extend) {
-    if (index >= valueEditors_.size()) return;
+    if (index >= shownCells()) return;
     commitPending();
-    if (index >= valueEditors_.size()) return;
+    if (index >= shownCells()) return;
     if (extend && !selection_.empty()) {
         selection_ = calibration::cellRectangle(selectionAnchor_, index, std::max<std::size_t>(1, xCount_));
     } else {
@@ -1023,8 +1171,8 @@ void EcuTunerComponent::setDocked(bool docked) {
     // Docked, a click on a button leaves the keyboard to the map or to the
     // engine: focused, Space and Enter would press it again.
     for (auto* child : getChildren())
-        if (dynamic_cast<juce::Button*>(child) != nullptr || dynamic_cast<juce::ComboBox*>(child) != nullptr)
-            child->setWantsKeyboardFocus(!docked);
+        if (dynamic_cast<juce::Button*>(child) != nullptr) child->setWantsKeyboardFocus(!docked);
+    tabs_.setKeyboardNavigable(!docked);
     updateToolState();
     resized();
 }
@@ -1064,9 +1212,9 @@ bool EcuTunerComponent::takeKey(const juce::KeyPress& key) {
     if (!holdsKeys() || !mapKey(key)) return false;
     if (handleKey(key)) return true;
     if (!numberCharacter(key.getTextCharacter()) || sessionLocked_ || selection_.empty()) return true;
-    if (mapView_.isVisible()) {
-        // The curves and the surface show no cell to type in: the number
-        // goes in the field beside Set (Enter sets it).
+    if (!cellsShown()) {
+        // The curves and the surface alone show no cell to type in: the
+        // number goes in the field beside Set (Enter sets it).
         amountField_.setText({}, false);
         if (amountField_.isShowing()) amountField_.grabKeyboardFocus();
         (void)amountField_.keyPressed(key);
@@ -1124,7 +1272,9 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();
     const auto columns = std::max<std::size_t>(1, xCount_);
-    const auto rows = std::max<std::size_t>(1, valueEditors_.size() / columns);
+    // The rows folded away take no key.
+    const auto cells = shownCells();
+    const auto rows = std::max<std::size_t>(1, cells / columns);
     if (mods.isCommandDown() || mods.isCtrlDown()) {
         const auto letter = code > 0 && code < 128
             ? static_cast<char>(std::toupper(static_cast<unsigned char>(code))) : '\0';
@@ -1134,9 +1284,9 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
             case 'A':
                 commitPending();
                 selection_.clear();
-                for (std::size_t index = 0; index < valueEditors_.size(); ++index) selection_.push_back(index);
+                for (std::size_t index = 0; index < cells; ++index) selection_.push_back(index);
                 selectionAnchor_ = 0;
-                selectionCursor_ = valueEditors_.size() - 1;
+                selectionCursor_ = cells - 1;
                 updateToolState();
                 return true;
             case 'Z': commitPending(); stepHistory(!mods.isShiftDown()); return true;
@@ -1145,7 +1295,7 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
         }
     }
     if (mods.isAltDown()) return false;
-    const auto from = selection_.empty() ? std::size_t { 0 } : std::min(selectionCursor_, valueEditors_.size() - 1);
+    const auto from = selection_.empty() ? std::size_t { 0 } : std::min(selectionCursor_, cells - 1);
     const auto x = from % columns;
     const auto y = from / columns;
     const auto extend = mods.isShiftDown();
@@ -1161,7 +1311,7 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
     }
     if (code == juce::KeyPress::tabKey) {
         // Along the row, on to the next (or back to the previous) at its end.
-        const auto next = extend ? (from > 0 ? from - 1 : 0) : std::min(from + 1, valueEditors_.size() - 1);
+        const auto next = extend ? (from > 0 ? from - 1 : 0) : std::min(from + 1, cells - 1);
         moveSelectionTo(next, false);
         return true;
     }
@@ -1267,6 +1417,8 @@ bool EcuTunerComponent::pasteText(const juce::String& text) {
         const auto rows = valueEditors_.size() / columns;
         const auto right = std::min(topLeft % columns + block.columns, columns) - 1;
         const auto bottom = std::min(topLeft / columns + block.rows, rows) - 1;
+        // Pasted over rows folded away too: they are shown.
+        if (bottom >= shownRows_) setAllRowsShown(true);
         selection_ = calibration::cellRectangle(topLeft, bottom * columns + right, columns);
         selectionAnchor_ = topLeft;
         selectionCursor_ = bottom * columns + right;
@@ -1276,15 +1428,16 @@ bool EcuTunerComponent::pasteText(const juce::String& text) {
 }
 
 std::optional<juce::Point<float>> EcuTunerComponent::traceAt(double rpm, double load) const {
-    if (gridArea_.isEmpty() || xCount_ == 0 || yCount_ == 0) return std::nullopt;
+    if (gridArea_.isEmpty() || xCount_ == 0 || shownRows_ == 0) return std::nullopt;
     const auto* entry = draft_.find(selectedCalibrationId().toStdString());
     if (entry == nullptr) return std::nullopt;
     const auto cell = calibration::operatingCell(*entry, rpm, load);
     if (!cell) return std::nullopt;
     const auto width = static_cast<double>(gridArea_.getWidth()) / static_cast<double>(xCount_);
-    const auto height = static_cast<double>(gridArea_.getHeight()) / static_cast<double>(yCount_);
+    const auto height = static_cast<double>(gridArea_.getHeight()) / static_cast<double>(shownRows_);
     return juce::Point<float>(static_cast<float>(gridArea_.getX() + (cell->column + 0.5) * width),
-                              static_cast<float>(gridArea_.getY() + (cell->row + 0.5) * height));
+                              static_cast<float>(gridArea_.getY()
+                                                 + (std::min(cell->row, static_cast<double>(shownRows_ - 1)) + 0.5) * height));
 }
 
 std::optional<juce::Point<float>> EcuTunerComponent::tracePosition() const {
@@ -1294,23 +1447,23 @@ std::optional<juce::Point<float>> EcuTunerComponent::tracePosition() const {
 
 void EcuTunerComponent::setTraceShown(bool shown) {
     traceShown_ = shown;
-    traceButton_.setButtonText(shown ? "Trace on" : "Trace off");
     repaint();
 }
 
 void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
     // The curves and the surface draw their own selection and trace.
-    if (mapView_.isVisible()) return;
+    if (!cellsShown()) return;
+    const auto cells = shownCells();
     // Docked, a selection the keyboard has left is drawn faded.
     graphics.setColour(docked_ && !holdsKeys_ ? ui::colours::label : ui::colours::intake);
     for (const auto index : selection_)
-        if (index < valueEditors_.size())
+        if (index < cells)
             graphics.drawRect(valueEditors_[index]->getBounds().expanded(compact() ? 1 : 2), 2);
     if (!differences_.empty() && differences_.size() == valueEditors_.size()) {
         // Each cell's difference from the reference, in its corner.
         graphics.setFont(juce::FontOptions(10.0F));
         const auto shown = std::pow(10.0, -differencePrecision_) / 2.0;
-        for (std::size_t index = 0; index < differences_.size(); ++index) {
+        for (std::size_t index = 0; index < std::min(cells, differences_.size()); ++index) {
             const auto delta = differences_[index];
             if (!std::isfinite(delta) || std::abs(delta) < shown) continue;
             const auto area = valueEditors_[index]->getBounds().reduced(4, 2);
@@ -1535,13 +1688,8 @@ void EcuTunerComponent::chooseReferenceFile() {
     });
 }
 
-void EcuTunerComponent::updateAxisModeButton() {
-    axisModeButton_.setButtonText(axisEditKeepsValues_ ? "Axes: keep values" : "Axes: interpolate");
-}
-
 void EcuTunerComponent::setAxisEditKeepsValues(bool keep) {
     axisEditKeepsValues_ = keep;
-    updateAxisModeButton();
 }
 
 bool EcuTunerComponent::commitBreakpoint(bool yAxis, std::size_t index, const juce::String& text) {
@@ -1611,19 +1759,8 @@ void EcuTunerComponent::addCsvItems(juce::PopupMenu& menu) const {
     menu.addItem(2, "Import a CSV into this map...", table && !sessionLocked_);
 }
 
-void EcuTunerComponent::showCsvMenu() {
-    juce::PopupMenu menu;
-    addCsvItems(menu);
-    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&csvButton_), [safe](int choice) {
-        if (!safe) return;
-        if (choice == 1) safe->chooseCsvToExport();
-        if (choice == 2) safe->chooseCsvToImport();
-    });
-}
-
 void EcuTunerComponent::showMoreMenu() {
-    const auto map = cellIds_.empty() && !xLabels_.empty();
+    const auto map = mapPage();
     juce::PopupMenu menu;
     menu.addItem(3, "Load tables...", !sessionLocked_);
     menu.addItem(4, "Save tables...");
@@ -1631,8 +1768,17 @@ void EcuTunerComponent::showMoreMenu() {
     menu.addSeparator();
     addCsvItems(menu);
     menu.addSeparator();
+    // Unticked, the map is read again at the new breakpoint: the engine runs
+    // as before.
     menu.addItem(6, "A moved breakpoint keeps the cells' values", map, axisEditKeepsValues_);
     menu.addItem(7, "Show the operating point's trace", map, traceShown_);
+    if (vtecOffered_ || antiLagOffered_) menu.addSeparator();
+    if (antiLagOffered_)
+        menu.addItem(8, "Anti-lag", !sessionLocked_, antiLagButton_.getButtonText() == "Anti-lag on");
+    if (vtecOffered_) {
+        const auto fitted = draft_.find(calibration::keys::vtecEnabled) != nullptr;
+        menu.addItem(9, fitted ? "VTEC" : "Fit VTEC cams", !sessionLocked_, vtecButton_.getButtonText() == "VTEC on");
+    }
     auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&moreButton_), [safe](int choice) {
         if (!safe) return;
@@ -1644,6 +1790,8 @@ void EcuTunerComponent::showMoreMenu() {
             case 5: safe->reloadFromSnapshot(); break;
             case 6: safe->setAxisEditKeepsValues(!safe->axisEditKeepsValues_); break;
             case 7: safe->setTraceShown(!safe->traceShown_); break;
+            case 8: safe->pressAntiLagButton(); break;
+            case 9: safe->pressVtecButton(); break;
             default: break;
         }
     });
@@ -1685,6 +1833,7 @@ void EcuTunerComponent::chooseCsvToImport() {
 }
 
 void EcuTunerComponent::timerCallback() {
+    updateAppliedText(false);
     if (sessionLocked_) return;
     const auto reload = hotReloader_->poll();
     if (reload.changed) {
@@ -1709,14 +1858,11 @@ void EcuTunerComponent::paint(juce::Graphics& graphics) {
     graphics.setColour(ui::colours::label);
     graphics.setFont(11.0F);
     const auto point = ui::fixed(operatingRpm_, 0) + utf8(" rpm  ·  ") + juce::String(operatingLoad_ * 100.0, 1) + " %";
-    if (compact()) {
-        if (cellIds_.empty())
-            graphics.drawText("Load / rpm", 6, place.columnLabelsY, 50, 18, juce::Justification::centredLeft);
-        graphics.drawText(point, getWidth() - 6 - 126, getHeight() - 22, 126, 18, juce::Justification::centredRight);
-        return;
-    }
-    if (cellIds_.empty()) graphics.drawText("Load / rpm", 12, 76, 96, 18, juce::Justification::centredLeft);
-    graphics.drawText(point, getWidth() - 162, 76, 150, 18, juce::Justification::centredRight);
+    const auto corner = mapPage() && cellsShown() && !yLabels_.empty();
+    if (corner)
+        graphics.drawText("Load / rpm", place.margin, place.columnLabelsY, place.gridLeft - place.margin,
+                          place.columnLabelsHeight, juce::Justification::centredLeft);
+    graphics.drawText(point, operatingTextArea(), juce::Justification::centredRight);
 }
 
 bool EcuTunerComponent::compact() const noexcept {
@@ -1725,62 +1871,71 @@ bool EcuTunerComponent::compact() const noexcept {
 }
 
 EcuTunerComponent::Metrics EcuTunerComponent::metrics() const noexcept {
-    if (!compact()) return { 12, 92, 22, 88, 108, 116, 96, 108, 76, 58, 112, 28 };
-    // The description takes a row of its own where the maps leave one, and
-    // always while comparing: it holds the comparison's summary.
-    const auto top = getHeight() >= 380 || comparing() ? 54 : 36;
-    return { 6, top, 18, 44, 54, top + 19, top, top + 4, 52, 40, 140, 18 };
+    if (!compact()) return { 12, 116, 20, 88, 108, 138, 116, 120, 76, 46, 112, 26 };
+    // The description takes a row of its own where the maps leave one; the
+    // line above it takes its place otherwise.
+    const auto top = getHeight() >= 380 ? 75 : 57;
+    return { 6, top, 16, 44, 54, top + 17, top, top + 4, 52, 40, 140, 18 };
+}
+
+void EcuTunerComponent::layOutSwitches(juce::Rectangle<int>& row, int needed) {
+    const auto place = [&](juce::Component& button, bool offered) {
+        constexpr auto width = 108;
+        const auto fits = offered && row.getWidth() - width - 6 >= needed;
+        button.setVisible(fits);
+        if (!fits) return;
+        button.setBounds(row.removeFromRight(width));
+        row.removeFromRight(6);
+    };
+    place(vtecButton_, vtecOffered_);
+    place(antiLagButton_, antiLagOffered_);
 }
 
 void EcuTunerComponent::layOutHeader() {
-    auto top = getLocalBounds().reduced(12).removeFromTop(34);
-    if (vtecButton_.isVisible()) {
-        vtecButton_.setBounds(top.removeFromRight(124));
-        top.removeFromRight(8);
-    }
-    if (antiLagButton_.isVisible()) {
-        antiLagButton_.setBounds(top.removeFromRight(124));
-        top.removeFromRight(8);
-    }
-    // The buttons after the selector take 314 px.
-    mapSelector_.setBounds(top.removeFromLeft(std::clamp(top.getWidth() - 314, 150, 330)));
-    top.removeFromLeft(8);
-    loadButton_.setBounds(top.removeFromLeft(76)); top.removeFromLeft(6);
-    saveButton_.setBounds(top.removeFromLeft(76)); top.removeFromLeft(6);
-    refreshButton_.setBounds(top.removeFromLeft(84)); top.removeFromLeft(6);
-    csvButton_.setBounds(top.removeFromLeft(58));
+    layOutTabs({ 12, 6, getWidth() - 24, 32 });
+    auto row = juce::Rectangle<int>(12, 44, getWidth() - 24, 26);
+    // The buttons from the left take 494 px.
+    layOutSwitches(row, 494);
+    const auto fromLeft = [&row](juce::Component& component, int width, int gap) {
+        if (!component.isVisible()) return;
+        component.setBounds(row.removeFromLeft(width));
+        row.removeFromLeft(gap);
+    };
+    fromLeft(loadButton_, 60, 6);
+    fromLeft(saveButton_, 60, 6);
+    fromLeft(moreButton_, 60, 16);
+    fromLeft(compareButton_, 104, 6);
+    fromLeft(viewButton_, 104, 6);
+    fromLeft(rowsButton_, 72, 0);
+    // What the ECU does with the map, then what the map is.
+    nowLabel_.setBounds(8, 74, getWidth() - 8 - 166, 20);
     descriptionLabel_.setVisible(true);
-    descriptionLabel_.setBounds(12, 50, getWidth() - 24, 22);
-    // The row above the grid: the axes' edit mode (the corner's "Load /
-    // rpm" before it, the operating point after it).
-    auto mapRow = juce::Rectangle<int>(112, 74, std::max(0, getWidth() - 112 - 170), 18);
-    axisModeButton_.setBounds(mapRow.removeFromLeft(128));
-    mapRow.removeFromLeft(8);
-    traceButton_.setBounds(mapRow.removeFromLeft(76));
-    mapRow.removeFromLeft(8);
-    compareButton_.setBounds(mapRow.removeFromLeft(120));
-    mapRow.removeFromLeft(8);
-    viewButton_.setBounds(mapRow.removeFromLeft(std::min(98, std::max(0, mapRow.getWidth()))));
+    descriptionLabel_.setBounds(8, 95, getWidth() - 20, 18);
 }
 
 void EcuTunerComponent::layOutCompactHeader() {
-    // One row: 640 px hold the page's name, the view, the comparison, the
-    // menu and, on an engine with both, VTEC and anti-lag.
-    auto top = getLocalBounds().reduced(6).removeFromTop(26);
-    const auto fromRight = [&top](juce::Component& component, int width) {
+    auto top = juce::Rectangle<int>(6, 3, getWidth() - 12, 26);
+    if (placementButton_.isVisible()) {
+        placementButton_.setBounds(top.removeFromRight(62).reduced(0, 1));
+        top.removeFromRight(6);
+    }
+    layOutTabs(top);
+    // The line on the map keeps 360 px; the switches are in the menu where
+    // it would have less.
+    auto row = juce::Rectangle<int>(6, 32, getWidth() - 12, 22);
+    const auto fromRight = [&row](juce::Component& component, int width) {
         if (!component.isVisible()) return;
-        component.setBounds(top.removeFromRight(width));
-        top.removeFromRight(4);
+        component.setBounds(row.removeFromRight(width));
+        row.removeFromRight(4);
     };
-    fromRight(placementButton_, 58);
-    fromRight(vtecButton_, 100);
-    fromRight(antiLagButton_, 88);
-    fromRight(moreButton_, 50);
-    fromRight(compareButton_, 72);
+    fromRight(moreButton_, 52);
+    fromRight(compareButton_, 76);
     fromRight(viewButton_, 92);
-    mapSelector_.setBounds(top.removeFromLeft(std::min(top.getWidth(), 330)));
-    descriptionLabel_.setVisible(metrics().viewTop > 36);
-    descriptionLabel_.setBounds(6, 34, getWidth() - 12, 18);
+    fromRight(rowsButton_, 68);
+    layOutSwitches(row, 360);
+    nowLabel_.setBounds(row.withLeft(2));
+    descriptionLabel_.setVisible(metrics().viewTop > 57);
+    descriptionLabel_.setBounds(2, 55, getWidth() - 8, 18);
 }
 
 void EcuTunerComponent::layOutTools() {
@@ -1842,13 +1997,11 @@ void EcuTunerComponent::layOutCompactTools() {
 void EcuTunerComponent::resized() {
     const auto narrow = compact();
     const auto place = metrics();
-    const auto map = cellIds_.empty() && !xLabels_.empty();
-    for (auto* button : { &loadButton_, &saveButton_, &refreshButton_, &csvButton_ }) button->setVisible(!narrow);
-    axisModeButton_.setVisible(map && !narrow);
-    traceButton_.setVisible(map && !narrow);
-    moreButton_.setVisible(narrow);
+    for (auto* button : { &loadButton_, &saveButton_ }) button->setVisible(!narrow);
+    moreButton_.setVisible(true);
     placementButton_.setVisible(onPlacement != nullptr);
-    updateViewVisibility();
+    viewButton_.setVisible(mapPage());
+    rowsButton_.setVisible(mapPage() && unreachedRows() > 0);
     if (narrow) {
         layOutCompactHeader();
         layOutCompactTools();
@@ -1857,8 +2010,22 @@ void EcuTunerComponent::resized() {
         layOutTools();
     }
     amountField_.setBounds(amountBox_.getLocalBounds());
-    mapView_.setBounds(place.margin, place.viewTop, std::max(0, getWidth() - 2 * place.margin),
-                       std::max(0, getHeight() - place.viewTop - place.bottom));
+    // The drawn map: in the cells' place, or beside them where they keep
+    // 46 px each and it has 240.
+    const auto whole = juce::Rectangle<int>(place.margin, place.viewTop, std::max(0, getWidth() - 2 * place.margin),
+                                            std::max(0, getHeight() - place.viewTop - place.bottom));
+    auto cellsRight = getWidth() - place.margin - 6;
+    auto drawn = juce::Rectangle<int> {};
+    const auto curvePage = mapPage() && yLabels_.empty();
+    if (mapPage() && !cellsShown()) {
+        drawn = whole;
+    } else if (mapPage() && view_ == EcuMapViewMode::tableAndSurface) {
+        const auto narrowest = place.gridLeft + static_cast<int>(xCount_) * 46;
+        const auto room = cellsRight - narrowest - 10;
+        if (curvePage) drawn = whole.withTop(place.gridTop + 44);
+        else if (room >= 240) drawn = whole.withLeft(whole.getRight() - std::clamp(getWidth() * 38 / 100, 240, room));
+        if (!curvePage && !drawn.isEmpty()) cellsRight = drawn.getX() - 10;
+    }
 
     gridArea_ = {};
     if (!cellIds_.empty()) {
@@ -1882,20 +2049,26 @@ void EcuTunerComponent::resized() {
             if (row < rowLabels_.size()) rowLabels_[row]->setBounds(x, y, labelWidth, rowHeight);
             valueEditors_[row]->setBounds(x + labelWidth + 8, y + inset, valueWidth, rowHeight - 2 * inset);
         }
+        mapView_.setBounds({});
+        updateViewVisibility();
         return;
     }
-    const auto availableWidth = std::max(100, getWidth() - place.gridLeft - place.margin - 6);
+    const auto availableWidth = std::max(100, cellsRight - place.gridLeft);
     const auto cellWidth = std::clamp(availableWidth / static_cast<int>(std::max<std::size_t>(1, xCount_)),
                                       place.minimumCellWidth, place.maximumCellWidth);
     // Between the axis labels and the tool row: the ten load rows fit the
     // window's minimum height, and the docked tuner's.
-    const auto cellHeight = std::clamp((getHeight() - place.gridTop - place.bottom)
-        / static_cast<int>(std::max<std::size_t>(1, yCount_)), place.minimumRowHeight, 54);
+    const auto beside = !curvePage && cellsShown() && !drawn.isEmpty();
+    const auto cellHeight = curvePage && !drawn.isEmpty() ? 36
+        : std::clamp((getHeight() - place.gridTop - place.bottom)
+              / static_cast<int>(std::max<std::size_t>(1, shownRows_)), place.minimumRowHeight, 54);
     const auto gridWidth = cellWidth * static_cast<int>(xCount_);
-    const auto originX = place.gridLeft + std::max(0, (availableWidth - gridWidth) / 2);
+    const auto originX = place.gridLeft + (beside ? 0 : std::max(0, (availableWidth - gridWidth) / 2));
+    // Beside cells at their widest, the relief takes what they leave.
+    if (beside) drawn.setLeft(std::min(drawn.getX(), originX + gridWidth + 10));
     const auto originY = place.gridTop;
     const auto inset = narrow ? 1 : 2;
-    gridArea_ = { originX, originY, gridWidth, cellHeight * static_cast<int>(std::max<std::size_t>(1, yCount_)) };
+    gridArea_ = { originX, originY, gridWidth, cellHeight * static_cast<int>(std::max<std::size_t>(1, shownRows_)) };
     for (std::size_t x = 0; x < xLabels_.size(); ++x)
         xLabels_[x]->setBounds(originX + static_cast<int>(x) * cellWidth, place.columnLabelsY, cellWidth,
                                place.columnLabelsHeight);
@@ -1908,39 +2081,46 @@ void EcuTunerComponent::resized() {
         valueEditors_[index]->setBounds(originX + static_cast<int>(x) * cellWidth + inset,
             originY + static_cast<int>(y) * cellHeight + inset, cellWidth - 2 * inset, cellHeight - 2 * inset);
     }
+    mapView_.setBounds(drawn);
+    updateViewVisibility();
 }
 
 void EcuTunerComponent::setView(EcuMapViewMode mode) {
     view_ = mode;
-    viewButton_.setButtonText(mode == EcuMapViewMode::table ? "View: table"
-                              : mode == EcuMapViewMode::curves ? "View: curves" : "View: surface");
-    updateViewVisibility();
+    viewButton_.setButtonText(mode == EcuMapViewMode::table ? "Table"
+                              : mode == EcuMapViewMode::curves ? "Curves"
+                              : mode == EcuMapViewMode::surface ? "3-D" : "Table + 3-D");
     resized();
     repaint();
 }
 
 void EcuTunerComponent::updateViewVisibility() {
     // A table or a curve has views; a page of single values is its rows.
-    const auto grid = cellIds_.empty() && !xLabels_.empty();
-    const auto drawn = grid && view_ != EcuMapViewMode::table;
-    viewButton_.setVisible(grid);
-    mapView_.setVisible(drawn);
-    for (auto& editor : valueEditors_) editor->setVisible(!drawn);
-    for (auto* labels : { &xLabels_, &yLabels_ })
-        for (auto& label : *labels) label->setVisible(!drawn);
+    mapView_.setVisible(mapPage() && !mapView_.getBounds().isEmpty());
+    const auto cells = cellsShown() ? shownCells() : 0;
+    for (std::size_t index = 0; index < valueEditors_.size(); ++index) valueEditors_[index]->setVisible(index < cells);
+    for (auto& label : xLabels_) label->setVisible(cellsShown());
+    for (std::size_t row = 0; row < yLabels_.size(); ++row) yLabels_[row]->setVisible(cellsShown() && row < shownRows_);
 }
 
 void EcuTunerComponent::showViewMenu() {
     juce::PopupMenu menu;
-    menu.addItem(1, "Table (the cells, to edit)", true, view_ == EcuMapViewMode::table);
-    menu.addItem(2, "Curves (one line a load, against speed)", true, view_ == EcuMapViewMode::curves);
-    menu.addItem(3, "Surface (3-D; drag to turn, double-click to reset)", true, view_ == EcuMapViewMode::surface);
+    const auto item = [&](int id, const char* text, EcuMapViewMode mode) { menu.addItem(id, text, true, view_ == mode); };
+    item(4, "Table + 3-D (the surface beside the cells, where the width allows)", EcuMapViewMode::tableAndSurface);
+    item(1, "Table (the cells alone)", EcuMapViewMode::table);
+    item(2, "Curves (one line a load, against speed)", EcuMapViewMode::curves);
+    item(3, "3-D (the surface alone; drag to turn, double-click to reset)", EcuMapViewMode::surface);
     auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&viewButton_), [safe](int choice) {
         if (!safe || choice == 0) return;
         safe->setView(choice == 1 ? EcuMapViewMode::table
-                      : choice == 2 ? EcuMapViewMode::curves : EcuMapViewMode::surface);
+                      : choice == 2 ? EcuMapViewMode::curves
+                      : choice == 3 ? EcuMapViewMode::surface : EcuMapViewMode::tableAndSurface);
     });
+}
+
+bool EcuMapView::asSurface(const Data& data) const {
+    return !data.curve && (owner_.view_ == EcuMapViewMode::surface || owner_.view_ == EcuMapViewMode::tableAndSurface);
 }
 
 bool EcuMapView::collect(Data& data) const {
@@ -1971,6 +2151,15 @@ bool EcuMapView::collect(Data& data) const {
     if (tuner.differences_.size() == data.values.size())
         for (std::size_t index = 0; index < data.values.size(); ++index)
             data.reference[index] = data.values[index] - tuner.differences_[index];
+    data.colourMinimum = *std::min_element(data.values.begin(), data.values.end());
+    data.colourMaximum = *std::max_element(data.values.begin(), data.values.end());
+    if (!data.curve && owner_.shownRows_ > 0 && owner_.shownRows_ < data.rows) {
+        // The rows folded away in the table are not drawn either.
+        data.rows = owner_.shownRows_;
+        data.ys.resize(data.rows);
+        data.values.resize(data.rows * data.columns);
+        data.reference.resize(data.values.size());
+    }
     data.minimum = *std::min_element(data.values.begin(), data.values.end());
     data.maximum = *std::max_element(data.values.begin(), data.values.end());
     for (const auto value : data.reference)
@@ -2000,17 +2189,23 @@ bool EcuMapView::collect(Data& data) const {
     return true;
 }
 
-juce::Rectangle<float> EcuMapView::plotArea() const {
+juce::Rectangle<float> EcuMapView::plotArea(bool surface) const {
     auto area = getLocalBounds().toFloat();
+    if (surface) {
+        area.reduce(28.0F, 0.0F);
+        area.removeFromTop(8.0F);
+        area.removeFromBottom(34.0F);
+        return area;
+    }
     area.removeFromLeft(58.0F);
-    area.removeFromRight(owner_.view_ == EcuMapViewMode::curves ? 60.0F : 16.0F);
+    area.removeFromRight(60.0F);
     area.removeFromTop(12.0F);
     area.removeFromBottom(30.0F);
     return area;
 }
 
 juce::Point<float> EcuMapView::curvePoint(const Data& data, double x, double value) const {
-    const auto area = plotArea();
+    const auto area = plotArea(false);
     const auto xSpan = std::max(1.0e-9, data.xs.back() - data.xs.front());
     const auto ySpan = data.maximum - data.minimum;
     const auto low = data.minimum - 0.05 * ySpan;
@@ -2056,7 +2251,7 @@ juce::Point<float> EcuMapView::surfacePoint(const Data& data, double column, dou
                 top = std::min(top, corner.y);
                 bottom = std::max(bottom, corner.y);
             }
-    const auto area = plotArea();
+    const auto area = plotArea(true);
     const auto scale = std::min(static_cast<double>(area.getWidth()) / std::max(1.0e-9, right - left),
                                 static_cast<double>(area.getHeight()) / std::max(1.0e-9, bottom - top));
     const auto point = project(u, v, w, yaw_, pitch_);
@@ -2073,17 +2268,35 @@ float EcuMapView::surfaceDepth(const Data& data, double column, double row) cons
 std::optional<juce::Point<float>> EcuMapView::pointOf(std::size_t index) const {
     Data data;
     if (!isVisible() || !collect(data) || index >= data.values.size()) return std::nullopt;
+    return pointOf(data, index);
+}
+
+juce::Point<float> EcuMapView::pointOf(const Data& data, std::size_t index) const {
     const auto column = index % data.columns;
     const auto row = index / data.columns;
-    if (owner_.view_ == EcuMapViewMode::surface && !data.curve)
+    if (asSurface(data))
         return surfacePoint(data, static_cast<double>(column), static_cast<double>(row), data.values[index]);
     return curvePoint(data, data.xs[column], data.values[index]);
+}
+
+std::optional<std::size_t> EcuMapView::cellNear(juce::Point<float> position) const {
+    Data data;
+    if (!isVisible() || !collect(data)) return std::nullopt;
+    std::optional<std::size_t> nearest;
+    auto distance = 40.0F;
+    for (std::size_t index = 0; index < data.values.size(); ++index) {
+        const auto away = pointOf(data, index).getDistanceFrom(position);
+        if (away >= distance) continue;
+        distance = away;
+        nearest = index;
+    }
+    return nearest;
 }
 
 std::optional<juce::Point<float>> EcuMapView::operatingPoint() const {
     Data data;
     if (!isVisible() || !collect(data) || !data.operating) return std::nullopt;
-    if (owner_.view_ == EcuMapViewMode::surface && !data.curve)
+    if (asSurface(data))
         return surfacePoint(data, data.operating->column, data.operating->row, data.operatingValue);
     const auto column = static_cast<std::size_t>(data.operating->column);
     const auto next = std::min(column + 1, data.columns - 1);
@@ -2103,26 +2316,76 @@ void EcuMapView::mouseDown(const juce::MouseEvent&) {
 }
 
 void EcuMapView::mouseDrag(const juce::MouseEvent& event) {
-    if (owner_.view_ != EcuMapViewMode::surface) return;
+    Data data;
+    // A click's own small movement does not turn it.
+    if (!event.mouseWasDraggedSinceMouseDown() || !collect(data) || !asSurface(data)) return;
     setOrientation(dragYaw_ + event.getDistanceFromDragStartX() * 0.01,
                    dragPitch_ + event.getDistanceFromDragStartY() * 0.01);
 }
 
+void EcuMapView::mouseUp(const juce::MouseEvent& event) {
+    if (event.mouseWasDraggedSinceMouseDown()) return;
+    const auto cell = cellNear(event.position);
+    if (!cell) return;
+    // As a click on the cell itself: the keyboard goes to it too.
+    owner_.commitPending();
+    owner_.clickCell(*cell, event.mods);
+    owner_.focusCell(*cell);
+}
+
 void EcuMapView::mouseDoubleClick(const juce::MouseEvent&) { setOrientation(0.65, 0.62); }
 
+EcuMapView::EcuMapView(EcuTunerComponent& owner) : owner_(owner) { setOpaque(true); }
+
+bool EcuMapView::Still::sameAs(const Still& other) const {
+    // A reference's gaps are NaN, equal to nothing: compared apart.
+    const auto alike = [](double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); };
+    return surface == other.surface && bounds == other.bounds && scale == other.scale && yaw == other.yaw
+        && pitch == other.pitch && colourMinimum == other.colourMinimum && colourMaximum == other.colourMaximum
+        && xs == other.xs && ys == other.ys && values == other.values && selection == other.selection
+        && std::equal(reference.begin(), reference.end(), other.reference.begin(), other.reference.end(), alike);
+}
+
 void EcuMapView::paint(juce::Graphics& graphics) {
-    graphics.fillAll(ui::colours::well);
     Data data;
-    if (!collect(data)) return;
-    graphics.setColour(ui::colours::line);
-    graphics.drawRect(getLocalBounds(), 1);
-    if (owner_.view_ == EcuMapViewMode::surface && !data.curve) paintSurface(graphics, data);
-    else paintCurves(graphics, data);
+    if (!collect(data)) {
+        graphics.fillAll(ui::colours::well);
+        return;
+    }
+    const auto surface = asSurface(data);
+    const auto scale = static_cast<double>(graphics.getInternalContext().getPhysicalPixelScaleFactor());
+    Still still { data.xs, data.ys, data.values, data.reference, owner_.selection_,
+                  data.colourMinimum, data.colourMaximum, yaw_, pitch_, scale, getLocalBounds(), surface };
+    if (!drawing_.isValid() || !still.sameAs(still_)) {
+        still_ = std::move(still);
+        drawing_ = juce::Image(juce::Image::RGB, std::max(1, juce::roundToInt(getWidth() * scale)),
+                               std::max(1, juce::roundToInt(getHeight() * scale)), false);
+        juce::Graphics kept(drawing_);
+        kept.addTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
+        kept.fillAll(ui::colours::well);
+        kept.setColour(ui::colours::line);
+        kept.drawRect(getLocalBounds(), 1);
+        if (surface) paintSurface(kept, data);
+        else paintCurves(kept, data);
+    }
+    graphics.drawImage(drawing_, getLocalBounds().toFloat());
+    const auto now = operatingPoint();
+    if (!now) return;
+    if (!surface) {
+        const auto area = plotArea(false);
+        graphics.setColour(ui::colours::accent.withAlpha(0.35F));
+        graphics.drawVerticalLine(static_cast<int>(now->x), area.getY(), area.getBottom());
+    }
+    const auto dot = juce::Rectangle<float>(11.0F, 11.0F).withCentre(*now);
+    graphics.setColour(ui::colours::accent);
+    graphics.fillEllipse(dot);
+    graphics.setColour(juce::Colours::white);
+    graphics.drawEllipse(dot, 2.0F);
 }
 
 void EcuMapView::paintCurves(juce::Graphics& graphics, const Data& data) const {
-    const auto area = plotArea();
-    graphics.setFont(juce::FontOptions(10.5F));
+    const auto area = plotArea(false);
+    graphics.setFont(juce::FontOptions(11.0F));
     // The value axis: five ticks over the map's range.
     const auto ySpan = data.maximum - data.minimum;
     for (int tick = 0; tick <= 4; ++tick) {
@@ -2191,15 +2454,6 @@ void EcuMapView::paintCurves(juce::Graphics& graphics, const Data& data) const {
                               juce::Justification::centredLeft);
         }
     }
-    if (const auto now = operatingPoint()) {
-        graphics.setColour(ui::colours::accent.withAlpha(0.35F));
-        graphics.drawVerticalLine(static_cast<int>(now->x), area.getY(), area.getBottom());
-        const auto dot = juce::Rectangle<float>(11.0F, 11.0F).withCentre(*now);
-        graphics.setColour(ui::colours::accent);
-        graphics.fillEllipse(dot);
-        graphics.setColour(juce::Colours::white);
-        graphics.drawEllipse(dot, 2.0F);
-    }
     graphics.setColour(ui::colours::muted);
     graphics.drawText(data.curve ? juce::String("one value a breakpoint") : juce::String("one line a load (right)"),
                       juce::Rectangle<float>(area.getX(), 0.0F, area.getWidth(), 12.0F), juce::Justification::centredLeft);
@@ -2231,6 +2485,20 @@ void EcuMapView::paintSurface(juce::Graphics& graphics, const Data& data) const 
     floor.lineTo(surfacePoint(data, 0.0, static_cast<double>(data.rows - 1), data.minimum));
     floor.closeSubPath();
     graphics.strokePath(floor, juce::PathStrokeType(1.0F));
+    // The axes' ends, on the floor: the surface hides one it covers.
+    graphics.setFont(juce::FontOptions(11.0F));
+    graphics.setColour(ui::colours::label);
+    const auto label = [&](double column, double row, const juce::String& text) {
+        const auto point = surfacePoint(data, column, row, data.minimum);
+        const auto place = juce::Rectangle<float>(point.x - 40.0F, point.y + 2.0F, 80.0F, 14.0F)
+                               .constrainedWithin(getLocalBounds().toFloat().reduced(2.0F));
+        graphics.drawText(text, place, juce::Justification::centred);
+    };
+    const auto lastColumn = static_cast<double>(data.columns - 1);
+    const auto lastRow = static_cast<double>(data.rows - 1);
+    label(0.0, 0.0, number(data.xs.front(), 0) + " rpm, " + number(data.ys.front(), 2));
+    label(lastColumn, 0.0, number(data.xs.back(), 0) + " rpm");
+    label(0.0, lastRow, "load " + number(data.ys.back(), 2));
     for (const auto& quad : quads) {
         juce::Path face;
         face.startNewSubPath(at(quad.column, quad.row));
@@ -2240,7 +2508,7 @@ void EcuMapView::paintSurface(juce::Graphics& graphics, const Data& data) const 
         face.closeSubPath();
         const auto mean = (value(quad.column, quad.row) + value(quad.column + 1, quad.row)
                            + value(quad.column, quad.row + 1) + value(quad.column + 1, quad.row + 1)) / 4.0;
-        graphics.setColour(cellColour(mean, data.minimum, data.maximum).brighter(0.25F));
+        graphics.setColour(cellColour(mean, data.colourMinimum, data.colourMaximum).brighter(0.25F));
         graphics.fillPath(face);
         graphics.setColour(juce::Colours::black.withAlpha(0.45F));
         graphics.strokePath(face, juce::PathStrokeType(0.8F));
@@ -2251,29 +2519,9 @@ void EcuMapView::paintSurface(juce::Graphics& graphics, const Data& data) const 
         graphics.setColour(ui::colours::intake);
         graphics.fillEllipse(juce::Rectangle<float>(7.0F, 7.0F).withCentre(point));
     }
-    // The axes' ends, on the floor.
-    graphics.setFont(juce::FontOptions(10.5F));
-    graphics.setColour(ui::colours::label);
-    const auto label = [&](double column, double row, const juce::String& text) {
-        const auto point = surfacePoint(data, column, row, data.minimum);
-        graphics.drawText(text, juce::Rectangle<float>(point.x - 40.0F, point.y + 2.0F, 80.0F, 14.0F),
-                          juce::Justification::centred);
-    };
-    const auto lastColumn = static_cast<double>(data.columns - 1);
-    const auto lastRow = static_cast<double>(data.rows - 1);
-    label(0.0, 0.0, number(data.xs.front(), 0) + " rpm, " + number(data.ys.front(), 2));
-    label(lastColumn, 0.0, number(data.xs.back(), 0) + " rpm");
-    label(0.0, lastRow, "load " + number(data.ys.back(), 2));
-    if (const auto now = operatingPoint()) {
-        const auto dot = juce::Rectangle<float>(11.0F, 11.0F).withCentre(*now);
-        graphics.setColour(ui::colours::accent);
-        graphics.fillEllipse(dot);
-        graphics.setColour(juce::Colours::white);
-        graphics.drawEllipse(dot, 2.0F);
-    }
     graphics.setColour(ui::colours::muted);
-    graphics.drawText("drag to turn, double-click to reset;  " + number(data.minimum, data.precision) + " to "
-                          + number(data.maximum, data.precision),
+    graphics.drawText("click: select, drag: turn" + (getWidth() < 300 ? juce::String {} : "   "
+                          + number(data.minimum, data.precision) + " to " + number(data.maximum, data.precision)),
                       getLocalBounds().toFloat().removeFromBottom(16.0F).reduced(8.0F, 0.0F),
                       juce::Justification::centredRight);
 }

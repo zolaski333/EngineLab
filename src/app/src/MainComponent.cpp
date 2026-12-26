@@ -6,6 +6,7 @@
 #include <enginelab/calibration/CalibrationJson.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
+#include <enginelab/ecu/EcuMapExplanation.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/foundation/CylinderResize.hpp>
 #include <enginelab/serialization/EngineFileVersion.hpp>
@@ -1041,6 +1042,12 @@ EcuTunerComponent& MainComponent::ecuTuner() {
         ecuTuner_->setTableCompletion([this](calibration::CalibrationDraft& draft) {
             calibration::addMissingDefaultSettings(draft, config_);
         });
+        ecuTuner_->setLoadCeiling([this](const calibration::CalibrationDraft& draft) {
+            return calibration::highestMapLoad(config_, draft);
+        });
+        ecuTuner_->explainApplied = [this](const std::string& id) {
+            return explainAppliedValue(id, config_, model_.state);
+        };
         ecuTuner_->onFitVtecCams = [this] { fitVtecCamsToEngine(); };
         ecuTuner_->onEngineKey = [this](const juce::KeyPress& key) { return keyPressed(key); };
         ecuTuner_->onEngineKeyState = [this](bool isKeyDown) { return keyStateChanged(isKeyDown); };
@@ -2502,11 +2509,9 @@ void MainComponent::timerCallback() {
     syncEquipmentTables();
     if (ecuTuner_) {
         ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
-        const auto normalizedLoad = std::clamp(model_.state.manifoldPressureKpa
-            / std::max(1.0, config_.ambientPressureKpa),
-            calibration::ecuLimits::minimumNormalizedLoad,
-            calibration::ecuLimits::maximumNormalizedLoad);
-        ecuTuner_->setOperatingPoint(model_.state.rpm, normalizedLoad);
+        // The load the ECU read its maps at: a diesel's and a two-stroke's
+        // are not their manifold pressure.
+        ecuTuner_->setOperatingPoint(model_.state.rpm, model_.state.ecuMapReadout.load);
     }
     if (renderSnapshotBuilder_) {
         renderSnapshotInterpolator_.push(renderSnapshotBuilder_->build(model_.state));

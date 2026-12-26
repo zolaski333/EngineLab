@@ -25,6 +25,13 @@ file formats, always with an in-memory migration).
   Docked, a selected cell takes the digits and the arrows and the letters
   still drive the engine; Escape or a click on the engine gives them back. The
   window opens on the engine alone, as before, until you choose otherwise.
+- **A clearer ECU tuner.** Tabs by theme (spark, mixture, boost, limits, VTEC,
+  anti-lag, pops) replace the list, and it opens on the spark map. The map's
+  3-D surface stands beside its table with the same selection: click it to
+  select a cell, drag to turn it. The load rows an engine never reaches are
+  folded away, a button shows them. A line over the map says what the ECU
+  applies there and why it differs from the map: the engine's knock limit,
+  knock control, a hot coolant, a gear change, nitrous, anti-lag, a fuel cut.
 
 ### Changed
 
@@ -42,6 +49,9 @@ file formats, always with an in-memory migration).
   1 kHz, backfires on or off. Power is within 1 % on the flat-six and 0.2 %
   above 7,000 rpm on the other two (3 % at most below). An engine you saved
   from one of them keeps its own exhaust.
+- **The ECU tuner's operating point** is where the ECU reads the map on a
+  diesel and on a two-stroke too: it used to follow the manifold pressure,
+  which is not their load, and marked the wrong cell.
 - **The throttle stays where you set it** (slider or preset button) when you
   click in another window: it used to shut, so an engine could not be held
   under load while its ECU maps were edited. A throttle held by a key still

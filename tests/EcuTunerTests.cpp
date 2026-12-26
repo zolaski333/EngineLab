@@ -499,8 +499,7 @@ void checkAxes(const enginelab::EngineConfig& config) {
     auto& tuner = *bench.tuner;
     const auto original = afrTable(*bench.store);
     const auto& xs = original.xAxis.breakpoints;
-    require(!tuner.axisEditKeepsValues() && button(tuner, "Axes: interpolate").isVisible(),
-            "a moved breakpoint re-interpolates by default");
+    require(!tuner.axisEditKeepsValues(), "a moved breakpoint re-interpolates by default");
 
     // A double-clicked speed typed between its neighbours: the map is read
     // at the new speed, the other columns exact.
@@ -519,8 +518,7 @@ void checkAxes(const enginelab::EngineConfig& config) {
     require(speed.getText() == juce::String(moved, 0), "the axis shows the new speed");
 
     // Keep values: the cells stay, the load moves.
-    button(tuner, "Axes: interpolate").onClick();
-    require(tuner.axisEditKeepsValues() && button(tuner, "Axes: keep values").isVisible(), "the mode switches");
+    tuner.setAxisEditKeepsValues(true);
     const auto ys = original.yAxis.breakpoints;
     const auto load = (ys[1] + ys[2]) / 2.0;
     axisLabel(tuner, "y-breakpoint-1").setText(juce::String(load, 3), juce::sendNotificationSync);
@@ -584,10 +582,10 @@ void checkTrace(const enginelab::EngineConfig& config) {
     tuner.setOperatingPoint(xs.back() * 3.0, ys.back() * 3.0);
     require(tuner.tracePosition() && tuner.gridArea().toFloat().contains(*tuner.tracePosition()),
             "past the map's ends the dot stays on its edge, as the ECU reads it clamped");
-    button(tuner, "Trace on").onClick();
-    require(!tuner.traceShown() && !tuner.tracePosition(), "Trace off hides it");
-    button(tuner, "Trace off").onClick();
-    require(tuner.tracePosition().has_value(), "and Trace on shows it again");
+    tuner.setTraceShown(false);
+    require(!tuner.tracePosition(), "hidden, it is drawn nowhere");
+    tuner.setTraceShown(true);
+    require(tuner.tracePosition().has_value(), "and shown again it is");
 }
 
 void checkComparison(const enginelab::EngineConfig& config) {
@@ -642,9 +640,13 @@ void checkViews(const enginelab::EngineConfig& config) {
     const auto table = afrTable(*bench.store);
     const auto columns = table.xAxis.breakpoints.size();
     const auto rows = table.yAxis.breakpoints.size();
-    require(tuner.view() == enginelab::EcuMapViewMode::table && !tuner.mapView().isVisible()
-                && button(tuner, "View: table").isVisible(), "the table view first");
+    require(tuner.view() == enginelab::EcuMapViewMode::tableAndSurface && tuner.mapView().isVisible()
+                && cell(tuner, 0).isVisible() && button(tuner, "Table + 3-D").isVisible(),
+            "the cells and their surface first");
+    require(tuner.gridArea().getRight() < tuner.mapView().getX() && tuner.mapView().getWidth() >= 240
+                && tuner.mapView().getRight() <= tuner.getWidth(), "the surface is beside the cells");
     tuner.setOperatingPoint(table.xAxis.breakpoints[2], table.yAxis.breakpoints[1]);
+    require(tuner.tracePosition() && tuner.mapView().operatingPoint(), "the operating point is on both");
 
     // Curves: one line a load against speed, read off the same values.
     tuner.setView(enginelab::EcuMapViewMode::curves);
@@ -676,7 +678,7 @@ void checkViews(const enginelab::EngineConfig& config) {
 
     // Surface: a raised cell rises on screen and stays above its place.
     tuner.setView(enginelab::EcuMapViewMode::surface);
-    require(view.isVisible() && button(tuner, "View: surface").isVisible(), "the surface view");
+    require(view.isVisible() && button(tuner, "3-D").isVisible() && !cell(tuner, 0).isVisible(), "the surface alone");
     const auto target = columns + 2;
     const auto before = view.pointOf(target);
     tuner.selectCell(target);
@@ -693,9 +695,224 @@ void checkViews(const enginelab::EngineConfig& config) {
 
     tuner.setView(enginelab::EcuMapViewMode::table);
     require(!view.isVisible() && cell(tuner, 0).isVisible(), "back to the cells");
-    // At the narrowest window the view buttons stay inside the tuner.
-    tuner.setSize(720 - 16, 520 - 30);
-    require(button(tuner, "View: table").getRight() <= tuner.getWidth() - 160, "the view button clears the operating point");
+}
+
+/** A click on the drawn map, as JUCE reports it. */
+void clickMap(enginelab::EcuMapView& view, juce::Point<float> at, juce::ModifierKeys mods = {}) {
+    const juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(), at,
+                                 mods.withFlags(juce::ModifierKeys::leftButtonModifier), 1.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                                 &view, &view, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false);
+    view.mouseDown(event);
+    view.mouseUp(event);
+}
+
+/** How many pixels two pictures of the same size do not share. */
+int pixelsApart(const juce::Image& a, const juce::Image& b) {
+    require(a.getBounds() == b.getBounds(), "two pictures of one size");
+    int apart = 0;
+    for (int y = 0; y < a.getHeight(); ++y)
+        for (int x = 0; x < a.getWidth(); ++x)
+            if (a.getPixelAt(x, y) != b.getPixelAt(x, y)) ++apart;
+    return apart;
+}
+
+// The surface's drawing is kept between two moves of the operating point, and
+// made again when anything it shows changes.
+void checkKeptDrawing(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    auto& view = tuner.mapView();
+    const auto picture = [&] { return view.createComponentSnapshot(view.getLocalBounds(), true, 1.0F); };
+    auto last = picture();
+    require(pixelsApart(last, picture()) == 0, "nothing moved, the same picture");
+    const auto changed = [&](const std::string& what) {
+        const auto now = picture();
+        const auto apart = pixelsApart(last, now);
+        last = now;
+        require(apart > 20, what + " shows on the surface: " + std::to_string(apart) + " pixels");
+    };
+    // Away from the cell edited: the dot stands on the map's value.
+    tuner.setOperatingPoint(6'600.0, 0.05);
+    changed("the operating point");
+    tuner.selectCell(2 * afrTable(*bench.store).xAxis.breakpoints.size() + 3);
+    changed("a selection");
+    require(tuner.pasteText("11.2"), "the cell is edited");
+    changed("an edit");
+    view.setOrientation(0.9, 0.9);
+    changed("a turn");
+    tuner.setLoadCeiling([](const calibration::CalibrationDraft&) { return 1.02; });
+    changed("folding the rows");
+}
+
+// The surface beside the cells holds the same selection: a click on it
+// selects the nearest cell, Shift the block to it.
+void checkRelief(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    auto& view = tuner.mapView();
+    const auto columns = afrTable(*bench.store).xAxis.breakpoints.size();
+    // Seen from high enough that no cell hides another.
+    view.setOrientation(0.4, 1.3);
+    for (const auto index : { std::size_t { 0 }, columns + 3, 4 * columns + 6 }) {
+        const auto at = view.pointOf(index);
+        require(at.has_value(), "the surface draws the cell");
+        clickMap(view, *at);
+        require(tuner.selectedCells() == std::vector<std::size_t> { index }, "a click on the surface selects its cell");
+    }
+    clickMap(view, *view.pointOf(columns + 1));
+    clickMap(view, *view.pointOf(3 * columns + 4), juce::ModifierKeys::shiftModifier);
+    require(tuner.selectedCells() == calibration::cellRectangle(columns + 1, 3 * columns + 4, columns),
+            "Shift-click on the surface selects the block");
+    require(tuner.pasteText("12.7") && near(afrTable(*bench.store).values[2 * columns + 2], 12.7),
+            "and the block is the one edited");
+    const auto before = tuner.selectedCells();
+    clickMap(view, { 1.0F, 1.0F });
+    require(tuner.selectedCells() == before, "a click away from the surface changes nothing");
+    snapshot(tuner, "ecu-tuner-relief.png");
+
+    // Too narrow for both: the cells alone, whole.
+    tuner.setDocked(true);
+    tuner.setSize(652, 308);
+    require(!view.isVisible() && cell(tuner, 0).isVisible(), "a narrow tuner keeps its cells and drops the surface");
+    tuner.setSize(812, 339);
+    require(view.isVisible() && tuner.gridArea().getRight() < view.getX(), "an ordinary docked one has both");
+}
+
+// The tabs: one a theme, the spark first; every entry on one of them.
+void checkPages(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    const auto snapshotNow = bench.store->snapshot();
+    const auto pages = enginelab::EcuTunerComponent::pagesOf(*snapshotNow);
+    std::size_t members = 0;
+    for (const auto& page : pages) {
+        members += page.members.size();
+        require(!page.tab.empty() && !page.title.empty(), "every page has a tab's name and a title");
+    }
+    require(members == snapshotNow->entries().size(), "every entry is on one page: " + config.name);
+    enginelab::EcuTunerComponent fresh(bench.store);
+    require(pages.front().tab == (config.fuel == enginelab::FuelType::diesel ? "Injection" : "Spark"),
+            "the first tab is the ignition's: " + config.name);
+    require(fresh.shownPageId() == juce::String(std::string(calibration::keys::ignitionAdvance)),
+            "the tuner opens on the spark map: " + config.name + " " + fresh.shownPageId().toStdString());
+    require(!cellFields(fresh).empty(), "and shows cells");
+    const auto limits = std::find_if(pages.begin(), pages.end(), [](const auto& page) { return page.tab == "Limits"; });
+    require(limits != pages.end() && std::find(limits->members.begin(), limits->members.end(),
+                                               std::string(calibration::keys::revLimit)) != limits->members.end(),
+            "the rev limit is on the Limits tab");
+    require(std::none_of(pages.begin(), pages.end(), [](const auto& page) { return page.id.starts_with("idle.")
+                                                                                || page.id.starts_with("knock."); }),
+            "the idle and the knock control share it");
+    // A tab clicked shows its page; the page keeps through a reload, by its id.
+    auto& tuner = *bench.tuner;
+    tuner.setSize(980, 620);
+    for (std::size_t index = 0; index < pages.size(); ++index) {
+        tuner.tabs().setSelected(static_cast<int>(index), juce::sendNotificationSync);
+        require(tuner.shownPageId().toStdString() == pages[index].id, "a tab shows its page: " + pages[index].id);
+        tuner.showPage(pages[index].id);
+        require(tuner.shownPageId().toStdString() == pages[index].id, "a page is found by its id");
+    }
+    require(tuner.tabs().getWidth() >= tuner.tabs().minimumWidth(), "the tabs' names show whole");
+}
+
+// Maps this tuner does not know, more than the tabs hold: the known ones keep
+// their tabs, the others are in the last tab's menu, still reachable.
+void checkManyPages(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto draft = calibration::makeDraft(*bench.store->snapshot());
+    for (int index = 0; index < 12; ++index) {
+        auto extra = afrTable(*bench.store);
+        extra.metadata.id = "custom" + std::to_string(index) + ".map";
+        extra.metadata.displayName = "Another long map name " + std::to_string(index);
+        draft.set(extra);
+    }
+    require(bench.store->publish(draft, { bench.store->snapshot()->revision(), "test" }).published, "they publish");
+    enginelab::EcuTunerComponent tuner(bench.store);
+    tuner.setSize(980, 620);
+    const auto pages = enginelab::EcuTunerComponent::pagesOf(*bench.store->snapshot());
+    require(pages.front().id == calibration::keys::ignitionAdvance && pages.back().id.starts_with("custom"),
+            "the unknown maps come last");
+    require(tuner.tabs().getRight() <= tuner.getWidth() && tuner.tabs().minimumWidth() <= tuner.tabs().getWidth(),
+            "the tabs stay inside");
+    tuner.showPage("custom11.map");
+    require(tuner.shownPageId() == "custom11.map" && tuner.tabs().selected() >= 0
+                && !cellFields(tuner).empty(), "a map without a tab of its own still shows");
+}
+
+// The load rows an engine never reaches are folded: hidden, out of the
+// selection's and the keyboard's way, still in the store; and back as soon as
+// the engine reaches them.
+void checkFolding(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto original = afrTable(*bench.store);
+    const auto& loads = original.yAxis.breakpoints;
+    const auto columns = original.xAxis.breakpoints.size();
+    require(tuner.shownRows() == loads.size(), "every row without a ceiling");
+    tuner.setLoadCeiling([&](const calibration::CalibrationDraft& draft) {
+        return calibration::highestMapLoad(config, draft);
+    });
+    const auto shown = tuner.shownRows();
+    const auto ceiling = calibration::highestMapLoad(config, calibration::makeDraft(*bench.store->snapshot()));
+    require(shown < loads.size() && loads[shown - 1] >= ceiling && loads[shown - 2] < ceiling,
+            "the rows go up to the first load over the highest the engine reaches");
+    require(cell(tuner, shown * columns - 1).isVisible() && !cell(tuner, shown * columns).isVisible(),
+            "the rows past it are hidden");
+    require(tuner.gridArea().getHeight() / static_cast<int>(shown) > 32, "and their room goes to the others");
+    snapshot(tuner, "ecu-tuner-folded.png");
+    tuner.handleKey(ctrl('A'));
+    require(tuner.selectedCells().size() == shown * columns, "Ctrl+A takes the cells shown");
+    require(tuner.pasteText("13.3"), "one value over them");
+    auto values = afrTable(*bench.store).values;
+    require(near(values[shown * columns - 1], 13.3) && values[shown * columns] == original.values[shown * columns],
+            "the rows folded away keep theirs");
+    tuner.handleKey(ctrl('Z'));
+    tuner.selectCell((shown - 1) * columns);
+    tuner.handleKey(key(juce::KeyPress::downKey));
+    require(tuner.selectedCells() == std::vector<std::size_t> { (shown - 1) * columns }, "Down stops at the last row shown");
+
+    // Shown on demand, folded again without what was selected in them.
+    button(tuner, "+" + juce::String(static_cast<int>(loads.size() - shown)) + " rows").onClick();
+    require(tuner.shownRows() == loads.size() && cell(tuner, loads.size() * columns - 1).isVisible(), "the button shows them");
+    tuner.selectCell(loads.size() * columns - 1);
+    button(tuner, "Fold rows").onClick();
+    require(tuner.shownRows() == shown && tuner.selectedCells().empty(), "and folds them, unselected");
+
+    // A block pasted over them brings them back.
+    tuner.selectCell((shown - 1) * columns);
+    require(tuner.pasteText("13.1\n13.2\n") && tuner.shownRows() == loads.size(), "a paste into them shows them");
+    tuner.handleKey(ctrl('Z'));
+    tuner.setAllRowsShown(false);
+
+    // The engine goes there: its rows are back.
+    tuner.setOperatingPoint(3'000.0, loads[shown] - 0.01);
+    require(tuner.shownRows() == shown + 1 && cell(tuner, shown * columns).isVisible(),
+            "a load reached shows its rows");
+    require(tuner.tracePosition() && tuner.gridArea().toFloat().contains(*tuner.tracePosition()), "with the dot on them");
+}
+
+// The line over the map: what the ECU applies here, for the page shown.
+void checkAppliedLine(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    std::string asked;
+    tuner.explainApplied = [&](const std::string& id) {
+        asked = id;
+        return id == calibration::keys::ignitionAdvance ? std::string("Map 28.0, applied 24.0") : std::string {};
+    };
+    tuner.showPage(std::string(calibration::keys::ignitionAdvance));
+    require(asked == calibration::keys::ignitionAdvance && tuner.appliedText() == "Map 28.0, applied 24.0",
+            "the line follows the page shown");
+    tuner.showPage(std::string(calibration::keys::targetAirFuelRatio));
+    require(tuner.appliedText().isEmpty(), "and is empty where there is nothing to say");
+    // The narrow form has one line for it and for what the map is.
+    tuner.setDocked(true);
+    tuner.setSize(812, 339);
+    tuner.showPage(std::string(calibration::keys::targetAirFuelRatio));
+    require(tuner.appliedText().isNotEmpty(), "there the map's description takes its place");
+    tuner.showPage(std::string(calibration::keys::ignitionAdvance));
+    require(tuner.appliedText() == "Map 28.0, applied 24.0", "until the ECU applies something");
+    tuner.compareWithOriginal();
+    require(tuner.appliedText().contains("Compared"), "comparing, the summary is what it says");
 }
 
 /** What a key typed in a cell's field does: the tuner's listener first, then
@@ -841,7 +1058,13 @@ int main() {
     checkTrace(ls3->config);
     checkComparison(ls3->config);
     checkViews(ls3->config);
+    checkRelief(ls3->config);
+    checkManyPages(ls3->config);
+    checkFolding(ls3->config);
+    checkAppliedLine(ls3->config);
+    checkKeptDrawing(ls3->config);
     checkDockedKeys(ls3->config);
+    for (const auto& entry : catalog.entries) checkPages(entry.config);
     for (const auto& entry : catalog.entries) checkDockedLayout(entry.config);
     {
         Bench bench(ls3->config);
@@ -851,6 +1074,8 @@ int main() {
         bench.tuner->setSize(652, 308);
         clickCell(*bench.tuner, 10);
         snapshot(*bench.tuner, "ecu-docked-652x308.png");
+        bench.tuner->setSize(812, 339);
+        snapshot(*bench.tuner, "ecu-docked-812x339.png");
         bench.tuner->setSize(1'292, 420);
         snapshot(*bench.tuner, "ecu-docked-1292x420.png");
     }

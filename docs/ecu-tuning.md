@@ -330,9 +330,9 @@ and the bar's place are kept in `%APPDATA%/EngineLab/layout.json`.
 ECU tuner in its own window…* too), and **Dock** back: it is one tuner, so
 the page, the selection and the undo history follow it.
 
-Where it is short, the docked tuner takes a narrow form: one header row, the
-rows of ten loads from 308 px high, and a **More** menu for the files, the
-CSV, the axes' mode and the trace.
+Where it is short, the docked tuner takes a narrow form: the tabs, one row
+under them, and room for ten load rows from 308 px high; the files join the
+CSV, the axes' mode, the trace and the switches in the **More** menu.
 
 The docked tuner shares the keyboard with the engine. Click a cell and the
 map holds the digits, `.`, `,`, `-`, the arrows, Tab, Enter, Page Up and Down
@@ -371,13 +371,17 @@ the previous or next version of that entry live, switching to its table if
 another one is shown. The history is dropped when it no longer applies (an
 engine change removed the entry, or the store rejected the version). The
 operations are in `calibration::applyCellOperation`, tested by
-`EngineLab.CalibrationEditing`. The selector shows each entry's display name
-with its id. Single-value settings that share a prefix with another one (the
-id before its first dot: `antilag.*`, `vtec.*`, `limits.*`) are one page
-instead, *Anti-lag settings (antilag.*)*: one row each, its name and unit,
-its value, its description as the tooltip, the switch (`.enabled`) first. A
-row typed is published at once, and the tools act on the selected rows
-(`EcuTunerComponent::pagesOf`).
+`EngineLab.CalibrationEditing`.
+
+The tabs are the pages, by theme: *Spark* (a diesel's *Injection*), *Mixture*
+(a diesel's *Fuel* and *Smoke limit*), *Boost*, *Limits*, *VTEC*, *Anti-lag*,
+*Pops*, those the engine has; the tuner opens on the first. Single-value
+settings of one theme share a page, one row each: its name and unit, its
+value, its id and description as the tooltip, the switch (`.enabled`) first.
+*Limits* holds the rev, launch and overboost limits, the idle target and the
+knock control. A row typed is published at once, and the tools act on the
+selected rows. An entry this tuner does not know has a tab after them; those
+that do not fit are in the last tab's menu (`EcuTunerComponent::pagesOf`).
 
 ### Keyboard and clipboard
 
@@ -429,10 +433,11 @@ changes (`calibration::entryToCsv`, `entryFromCsv`).
 
 A double-click on a speed or load breakpoint above or beside the grid moves
 it: it must stay strictly between its neighbours, and the ECU's own bounds
-(0 to 25,000 rpm, 0 to 4 load) are checked when it is published. *Axes:*
-beside the corner says what the cells do:
+(0 to 25,000 rpm, 0 to 4 load) are checked when it is published. *A moved
+breakpoint keeps the cells' values*, in the **More** menu, says what the
+cells do:
 
-- **interpolate** (the default): every cell becomes the old map read at its
+- unticked (the default): every cell becomes the old map read at its
   new breakpoints, bilinearly and clamped at the ends as the ECU reads it.
   A cell whose breakpoints did not move keeps its exact value; a moved
   breakpoint's cells take what the engine was already running there. The
@@ -440,7 +445,7 @@ beside the corner says what the cells do:
   them does the finer or coarser grid change anything. This is the default
   because moving resolution to where it is needed should not retune the
   engine by itself.
-- **keep values**: the cells keep their numbers and now stand at the new
+- ticked: the cells keep their numbers and now stand at the new
   speed or load (the moved row or column is retuned by the move).
 
 One live edit and one undo step (`calibration::setBreakpoint`).
@@ -451,8 +456,10 @@ The engine's speed and load are drawn on the map where the ECU reads it: a
 dot between the cells (the bilinear position, clamped at the map's ends) and
 a fading line of its last 90 moves. The nearest cell keeps its outline. It
 shows on a table on speed and load, and on a curve on either; not on a
-curve over another axis. *Trace on / Trace off* hides it
-(`calibration::operatingCell`).
+curve over another axis. The **More** menu hides it
+(`calibration::operatingCell`). The load is the one the ECU read its maps at:
+manifold pressure over ambient, a diesel's pedal, a two-stroke's delivered
+charge.
 
 ### Comparison
 
@@ -468,16 +475,49 @@ page of single values compares row by row. The comparison publishes nothing.
 
 ### Views
 
-**View** shows the map as its cells (to edit), its **curves** or its
-**surface**. The curves are one line a load row against engine speed on a
-true speed scale (cool at low load, warm at high, each labelled at its right
-end), the value axis ticked, the selected cells marked, the comparison's
-reference dashed and the operating point on its line. The surface is the
-map as a shaded 3-D grid (one quad between four cells, drawn far to near),
-dragged to turn and double-clicked to reset, with the selection and the
-operating point on it. Both views draw the values the cells hold and edit
-nothing; the tool row and the keyboard still act on the selection. A page
-of single values keeps its rows.
+The view button picks how a map is shown:
+
+- **Table + 3-D** (the default): the cells, and the map as a shaded 3-D
+  surface beside them, with the same selection and the same operating point.
+  A click on the surface selects the nearest cell (Shift, the block to it),
+  as a click in the table does; a drag turns it, a double-click puts it back.
+  A curve has its plot under its cells. Where the cells would get under
+  46 px each (a docked tuner under about 700 px wide), the surface is left out.
+- **Table**, **3-D**: one of the two alone.
+- **Curves**: one line a load row against engine speed on a true speed scale
+  (cool at low load, warm at high, each labelled at its right end), the
+  comparison's reference dashed.
+
+The surface and the curves draw the values the cells hold; the tool row and
+the keyboard act on the selection. A page of single values keeps its rows.
+
+### Folded load rows
+
+Every engine's tables run to a load of 4, which a naturally aspirated engine
+never sees. The rows past the first breakpoint over the highest load the
+engine reaches are folded away and the others take their room
+(`calibration::highestMapLoad`: 1.02 without a compressor, the boost target
+and a tenth with a turbocharger, a supercharger's ratio, 1 on a diesel, whose
+load is its pedal, 1.5 on a two-stroke, whose load is its delivered charge).
+**+4 rows** shows them, **Fold rows** folds them again. They come back by
+themselves when the engine reaches them or when a block is pasted over them.
+Folded rows keep their values, are saved and exported with the others, and
+Ctrl+A and the arrows leave them alone.
+
+### The value applied
+
+A line over the map says what the ECU does with it where the engine runs, and
+why, for example *Map 28.0°, applied 22.5°: the engine's knock limit −4.0,
+knock control −1.5*. The spark names the engine's own knock limit
+(`ignition.knock_limit_curve`), the knock control, a gear change, a hot
+coolant, the nitrous and the live trim, or says that anti-lag or the pops set
+it. The mixture names the trim, the coolant and the extra fuel of a cold
+start, says when the overrun cuts the fuel, and says that a carburetted
+engine does not use this map; a diesel's smoke limit says whether it holds
+the fuel or the pedal asks for less. The boost gives the target and the boost
+now. The ECU reports each term in `EcuMapReadout`, telemetry only;
+`explainAppliedValue` writes the line, and `EngineLab.ActiveLimits` checks
+that the terms add up to the value applied.
 
 The editor is tested by `EngineLab.EcuTuner` (real components, no window
 shown, each edit through the live store); with `ENGINELAB_SNAPSHOT_DIR` set
@@ -612,7 +652,7 @@ The tuner is being reworked in four steps (agreed 2026-12-25), the owner
 trying the app between two: (1) the gestures, done: the throttle stays when
 the ECU is clicked, a number typed fills the selection, a drag selects;
 (2) the tuner docked in the main window, done: three layouts, detachable,
-one keyboard for both; (3) tabs by
+one keyboard for both; (3) the clarity, done: tabs by
 theme, the 3-D relief beside the table with the same selection, unused load
 rows folded, the applied value and why it differs from the map's; (4) editing
 while the dyno holds a speed, with the torque gained or lost, such runs marked

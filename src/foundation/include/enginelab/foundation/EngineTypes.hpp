@@ -2132,6 +2132,36 @@ struct DynoSessionConfig final {
     double maximumDurationSeconds { 60.0 };
 };
 
+/** What the ECU read in its spark and mixture maps for one command, and each
+ *  correction between the map and what it applied (telemetry only). The
+ *  command itself is `ignitionAdvanceDegrees` and `targetAirFuelRatio`:
+ *  anti-lag and pops-and-bangs replace the map, and are flagged apart. */
+struct EcuMapReadout final {
+    /** The normalised load the maps are read at: the manifold pressure over
+     *  ambient; a diesel's pedal, a two-stroke's delivered charge. */
+    double load { 0.0 };
+    double mapAdvanceDegrees { 0.0 };
+    /** Degrees taken off by the engine's measured knock limit, by the knock
+     *  control, by a gear change, by a hot coolant, by the nitrous kit. */
+    double knockLimitRetardDegrees { 0.0 };
+    double knockControlRetardDegrees { 0.0 };
+    double shiftRetardDegrees { 0.0 };
+    double coolantRetardDegrees { 0.0 };
+    double nitrousRetardDegrees { 0.0 };
+    /** The driver's live trim, added to the map. */
+    double sparkTrimDegrees { 0.0 };
+    /** The mixture map's value in the fuel's own AFR, the live trim added to
+     *  it, and what a hot coolant takes off (richer), in the same AFR. */
+    double mapAirFuelRatio { 0.0 };
+    double airFuelRatioTrim { 0.0 };
+    double coolantEnrichmentAfr { 0.0 };
+    /** The fuel's factor over the map's mixture (cold, cranking, refilling
+     *  after a fuel cut): 1 on a warm running engine. */
+    double fuelCorrection { 1.0 };
+    /** The boost map's target, gauge kPa; negative without one. */
+    double boostTargetGaugeKpa { -1.0 };
+};
+
 struct EngineState final {
     double simulationTimeSeconds { 0.0 };
     double rpm { 0.0 };
@@ -2625,6 +2655,8 @@ struct EngineState final {
     std::uint32_t antiLagBlockers { 0U };
     double antiLagAuthority { 0.0 };
     double antiLagTargetTorqueNm { 0.0 };
+    /** What the ECU read in its maps and what it took off them. */
+    EcuMapReadout ecuMapReadout {};
 };
 
 struct EcuCommand final {
@@ -2695,6 +2727,8 @@ struct EcuCommand final {
     std::uint32_t antiLagBlockers { 0U };
     double antiLagAuthority { 0.0 };
     double antiLagTargetTorqueNm { 0.0 };
+    /** Telemetry only: how this command follows from the maps. */
+    EcuMapReadout mapReadout {};
 };
 
 // Output of the mean-value model SimplifiedGasolinePhysics::evaluateCombustion.

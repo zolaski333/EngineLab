@@ -212,6 +212,16 @@ void SegmentedControl::setSelected(int index, juce::NotificationType notificatio
     if (notification != juce::dontSendNotification && onChange) onChange(selected_);
 }
 
+void SegmentedControl::setOptions(juce::StringArray options) {
+    if (options == options_) return;
+    options_ = std::move(options);
+    tooltips_.clear();
+    for (int i = 0; i < options_.size(); ++i) tooltips_.add({});
+    selected_ = -1;
+    hovered_ = -1;
+    repaint();
+}
+
 void SegmentedControl::setKeyboardNavigable(bool navigable) {
     setWantsKeyboardFocus(navigable);
 }
@@ -256,13 +266,17 @@ float SegmentedControl::optionWidth(int index) const {
     return textWidth(segmentFont(style_), options_[index]) + padding;
 }
 
-int SegmentedControl::idealWidth() const {
-    // The natural width, whatever width it was last given.
+int SegmentedControl::widthWithPadding(float padding) const {
     auto width = style_ == Style::tabs ? 0.0F : 6.0F;
     for (int index = 0; index < options_.size(); ++index)
-        width += textWidth(segmentFont(style_), options_[index]) + (style_ == Style::tabs ? 24.0F : 20.0F) + 2.0F;
+        width += textWidth(segmentFont(style_), options_[index]) + padding + 2.0F;
     return static_cast<int>(std::ceil(width));
 }
+
+// The natural width, whatever width it was last given.
+int SegmentedControl::idealWidth() const { return widthWithPadding(style_ == Style::tabs ? 24.0F : 20.0F); }
+
+int SegmentedControl::minimumWidth() const { return widthWithPadding(8.0F); }
 
 juce::Rectangle<float> SegmentedControl::optionBounds(int index) const {
     auto area = getLocalBounds().toFloat();

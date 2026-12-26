@@ -460,6 +460,26 @@ bool syncVtecSettings(CalibrationDraft& draft, const EngineConfig& config) {
     return changed;
 }
 
+double highestMapLoad(const EngineConfig& config, const CalibrationDraft& draft) {
+    if (config.fuel == FuelType::diesel) return 1.0;
+    if (config.cycle == EngineCycle::twoStroke) return 1.5;
+    // A tuned intake fills the manifold a little past ambient.
+    constexpr double tunedIntakeLoad = 1.02;
+    if (!config.forcedInduction.enabled) return tunedIntakeLoad;
+    auto load = std::max(tunedIntakeLoad, config.forcedInduction.pressureRatio * 1.05);
+    if (config.forcedInduction.type == ForcedInductionType::turbocharger) {
+        const auto* entry = draft.find(keys::boostTargetGauge);
+        const auto* curve = entry != nullptr ? std::get_if<CalibrationCurve1D>(entry) : nullptr;
+        const auto gaugeKpa = curve != nullptr && !curve->values.empty()
+            ? *std::max_element(curve->values.begin(), curve->values.end())
+            : (config.forcedInduction.wastegatePressureRatio - 1.0) * 101.325;
+        // A tenth over the target: the boost overshoots before the wastegate
+        // settles.
+        load = std::max(tunedIntakeLoad, 1.0 + 1.1 * std::max(0.0, gaugeKpa) / std::max(1.0, config.ambientPressureKpa));
+    }
+    return std::clamp(load, ecuLimits::minimumNormalizedLoad, ecuLimits::maximumNormalizedLoad);
+}
+
 CalibrationDraft makeDraft(const CalibrationSnapshot& snapshot) {
     CalibrationDraft draft;
     draft.name = snapshot.name();

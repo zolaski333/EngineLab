@@ -5,6 +5,12 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-26 — ECU tuner rework, step 3: tabs, the relief beside the table, the value applied
+
+- `--ui-bench`, K20A at 20 % throttle, 1440 x 860, 5-7 s warm then 6-8 s, one run each. Message thread, ms of CPU a second: drawn again at every frame, the relief took the docked tuner from 107 to 258 and the tuner alone from 152 to 260. Its drawing kept until something it shows changes, and only the trace, the dot and the speed repainted as the engine moves: 107 and 137. View 60 fps, real-time factor 1.00.
+- The operating point followed manifold over ambient; the ECU reads a diesel's maps at its pedal and a two-stroke's at its delivered charge. It now takes the ECU's own load (`EcuMapReadout`). Telemetry only: no command reads it. The simulator's output was not compared bit for bit.
+- `EngineLab.ActiveLimits`, `EngineLab.EcuTuner`: seven pieces taken out one at a time, each fails its test. Seen in the app: the spark page docked and alone, on the K20A. Not seen there: a turbo, a diesel. Not run: the full ctest.
+
 ## 2026-12-26 — ECU tuner rework, step 2: the tuner in the main window
 
 - `--ui-bench`, K20A at 20 % throttle, 1440 x 860, 7 s warm then 8 s, one run each. Message thread, ms of CPU a second: engine alone 122, tuner under the engine 107, tuner alone 152, tuner in its own window 153. View 60 fps, real-time factor 0.98-1.00. One run each: the differences between the first two are within what a run moves.

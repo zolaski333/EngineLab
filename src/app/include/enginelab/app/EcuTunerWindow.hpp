@@ -3,6 +3,7 @@
 #include <enginelab/calibration/CalibrationFileHotReloader.hpp>
 #include <enginelab/calibration/CalibrationEditing.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/app/Widgets.hpp>
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
@@ -21,20 +22,25 @@ namespace enginelab {
 class EcuTunerComponent;
 
 /** How the selected map is shown: its cells, its curves (one line a load
- *  row against engine speed) or its surface (a 3-D grid, dragged to turn). */
-enum class EcuMapViewMode { table, curves, surface };
+ *  row against engine speed), its surface (a 3-D grid, dragged to turn), or
+ *  its cells with the surface beside them (a curve's plot under its cells). */
+enum class EcuMapViewMode { table, curves, surface, tableAndSurface };
 
-/** The selected map drawn instead of its cells (the curves or the surface
- *  view). It draws what the tuner holds: the values as shown, the
- *  selection, the comparison's reference and the operating point; it edits
- *  nothing (edits stay in the table and the tool row). */
+/** The selected map drawn beside its cells or in their place. It draws what
+ *  the tuner holds: the values as shown, the selection, the comparison's
+ *  reference and the operating point. A click on it selects the nearest
+ *  cell; the edits stay in the table and the tool row. */
 class EcuMapView final : public juce::Component {
 public:
-    explicit EcuMapView(const EcuTunerComponent& owner) : owner_(owner) {}
+    explicit EcuMapView(EcuTunerComponent& owner);
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
+    /** The cell whose value is drawn nearest to `position`, none within
+     *  40 px. */
+    [[nodiscard]] std::optional<std::size_t> cellNear(juce::Point<float> position) const;
     /** Where cell `index`'s value is drawn, in this view's coordinates. */
     [[nodiscard]] std::optional<juce::Point<float>> pointOf(std::size_t index) const;
     /** Where the operating point is drawn (nothing off a speed/load map). */
@@ -54,6 +60,9 @@ public:
         std::vector<double> reference;
         double minimum { 0.0 };
         double maximum { 1.0 };
+        /** The whole map's range, folded rows included: the cells' colours. */
+        double colourMinimum { 0.0 };
+        double colourMaximum { 1.0 };
         int precision { 2 };
         bool curve { false };
         /** The operating point in cells, and the map's value there. */
@@ -63,7 +72,9 @@ public:
 
 private:
     [[nodiscard]] bool collect(Data& data) const;
-    [[nodiscard]] juce::Rectangle<float> plotArea() const;
+    [[nodiscard]] bool asSurface(const Data& data) const;
+    [[nodiscard]] juce::Point<float> pointOf(const Data& data, std::size_t index) const;
+    [[nodiscard]] juce::Rectangle<float> plotArea(bool surface) const;
     [[nodiscard]] juce::Point<float> curvePoint(const Data& data, double x, double value) const;
     /** A grid position (cells) and a value projected on the surface. */
     [[nodiscard]] juce::Point<float> surfacePoint(const Data& data, double column, double row, double value) const;
@@ -71,7 +82,27 @@ private:
     void paintCurves(juce::Graphics&, const Data& data) const;
     void paintSurface(juce::Graphics&, const Data& data) const;
 
-    const EcuTunerComponent& owner_;
+    /** What the drawing shows but for the operating point, which moves
+     *  thirty times a second: the drawing is kept while this holds. */
+    struct Still final {
+        std::vector<double> xs;
+        std::vector<double> ys;
+        std::vector<double> values;
+        std::vector<double> reference;
+        std::vector<std::size_t> selection;
+        double colourMinimum { 0.0 };
+        double colourMaximum { 0.0 };
+        double yaw { 0.0 };
+        double pitch { 0.0 };
+        double scale { 0.0 };
+        juce::Rectangle<int> bounds;
+        bool surface { false };
+        [[nodiscard]] bool sameAs(const Still& other) const;
+    };
+
+    EcuTunerComponent& owner_;
+    Still still_;
+    juce::Image drawing_;
     double yaw_ { 0.65 };
     double pitch_ { 0.62 };
     double dragYaw_ { 0.0 };
@@ -124,6 +155,21 @@ public:
     /** The Detach (docked) or Dock (its own window) button. */
     std::function<void()> onPlacement;
     void setOperatingPoint(double rpm, double normalizedLoad);
+    /** The highest load the engine reads its maps at, for the draft given
+     *  (calibration::highestMapLoad). The rows past the first breakpoint
+     *  over it are folded; without this every row shows. A higher load
+     *  reached by the engine unfolds its rows. */
+    void setLoadCeiling(std::function<double(const calibration::CalibrationDraft&)> ceiling);
+    /** Shows the folded rows, or folds them again. */
+    void setAllRowsShown(bool shown);
+    [[nodiscard]] bool allRowsShown() const noexcept { return allRowsShown_; }
+    /** The load rows shown now, and those the engine does not reach. */
+    [[nodiscard]] std::size_t shownRows() const noexcept { return shownRows_; }
+    [[nodiscard]] std::size_t unreachedRows() const noexcept { return yCount_ - reachedRows_; }
+    /** One line on the map of `id`: its value here, what the ECU applies and
+     *  why (explainAppliedValue). Asked five times a second at most. */
+    std::function<std::string(const std::string& id)> explainApplied;
+    [[nodiscard]] juce::String appliedText() const { return nowLabel_.getText(); }
     void setSessionLocked(bool locked);
     /** The fuel in the tank. A spark engine's target AFR map is stored in
      *  petrol AFR (lambda x 14.7); it is shown and typed in this fuel's own
@@ -140,31 +186,34 @@ public:
     std::function<void()> onFitVtecCams;
     /** The VTEC button's text now (for tests). */
     [[nodiscard]] juce::String vtecButtonText() const { return vtecButton_.getButtonText(); }
-    [[nodiscard]] bool vtecButtonVisible() const { return vtecButton_.isVisible(); }
+    [[nodiscard]] bool vtecButtonVisible() const { return vtecOffered_; }
     /** Presses the VTEC button, as a click does. */
     void pressVtecButton();
     /** Anti-lag's switch: shown when the tables carry it (a turbocharged
      *  petrol engine); its speed, air, spark, mixture and cut are tables of
      *  their own. Its text now, whether it shows, and a press (for tests). */
     [[nodiscard]] juce::String antiLagButtonText() const { return antiLagButton_.getButtonText(); }
-    [[nodiscard]] bool antiLagButtonVisible() const { return antiLagButton_.isVisible(); }
+    [[nodiscard]] bool antiLagButtonVisible() const { return antiLagOffered_; }
     void pressAntiLagButton();
     /** Completes tables loaded from a file (LOAD and its hot reload) with
         the settings the file predates. */
     void setTableCompletion(calibration::DraftCompletion complete);
 
-    /** One page of the selector: a table or curve, or every single-value
-     *  setting sharing a prefix with another one ("antilag", "vtec",
-     *  "limits") shown together, one row each. */
+    /** One page, on a tab of its own: a table or curve, or single-value
+     *  settings of one theme shown together, one row each (anti-lag, VTEC,
+     *  pops; the idle, the limits and the knock control on one page). */
     struct Page final {
         /** The entry's id, or "<prefix>.*" for a group. */
         std::string id;
         std::string title;
+        /** Its tab's name. */
+        std::string tab;
         /** The entries on the page: one, or the group's settings in order. */
         std::vector<std::string> members;
         [[nodiscard]] bool group() const noexcept { return id.ends_with(".*"); }
     };
-    /** The selector's pages, in its order. */
+    /** The pages in the tabs' order: spark, mixture, boost, limits, then the
+     *  equipment's, then what this tuner does not know. */
     [[nodiscard]] static std::vector<Page> pagesOf(const calibration::CalibrationSnapshot& snapshot);
 
     /** The keyboard on the cells, as a spreadsheet's: the arrows move the
@@ -235,7 +284,8 @@ public:
      *  is always its rows). */
     void setView(EcuMapViewMode mode);
     [[nodiscard]] EcuMapViewMode view() const noexcept { return view_; }
-    /** The curves or surface view's component (hidden in the table view). */
+    /** The curves or surface view's component (hidden in the table view, and
+     *  where the cells and the surface do not fit side by side). */
     [[nodiscard]] EcuMapView& mapView() noexcept { return mapView_; }
     /** The selected cells (row-major), and a click on one (for tests). */
     [[nodiscard]] const std::vector<std::size_t>& selectedCells() const noexcept { return selection_; }
@@ -243,8 +293,9 @@ public:
     /** The page shown now: its id, and the text of cell `index` (tests). */
     [[nodiscard]] juce::String shownPageId() const { return selectedCalibrationId(); }
     [[nodiscard]] juce::String cellText(std::size_t index) const;
-    /** Selects the selector's page of `id` (tests, and undo). */
+    /** Shows the page of entry or page `id`. */
     void showPage(const std::string& id);
+    [[nodiscard]] ui::SegmentedControl& tabs() noexcept { return tabs_; }
 
 private:
     /** Hands the cells' keys to the tuner before a cell's own editor. */
@@ -294,6 +345,30 @@ private:
     /** The narrow form's menu: files, CSV, axes, trace. */
     void showMoreMenu();
     void addCsvItems(juce::PopupMenu& menu) const;
+    /** The tabs of the pages that fit `width`, the others in a menu. */
+    void layOutTabs(juce::Rectangle<int> area);
+    void chooseTab(int index);
+    void choosePage(std::size_t index);
+    void showOtherPagesMenu();
+    /** The VTEC and anti-lag switches at the row's right end where
+     *  `needed` px stay for the rest; in the menu otherwise. */
+    void layOutSwitches(juce::Rectangle<int>& row, int needed);
+    /** Whether the page is a map, and whether its cells are on screen. */
+    [[nodiscard]] bool mapPage() const noexcept { return cellIds_.empty() && !xLabels_.empty(); }
+    [[nodiscard]] bool cellsShown() const noexcept {
+        return !mapPage() || view_ == EcuMapViewMode::table || view_ == EcuMapViewMode::tableAndSurface;
+    }
+    /** The cells of the rows shown: every index below it. */
+    [[nodiscard]] std::size_t shownCells() const noexcept;
+    /** Counts the rows the engine reaches; whether the shown ones changed. */
+    bool updateShownRows();
+    void updateAppliedText(bool now);
+    /** The part of the table the trace is drawn on. */
+    [[nodiscard]] juce::Rectangle<int> traceArea() const;
+    /** Where the engine's speed and load are written. */
+    [[nodiscard]] juce::Rectangle<int> operatingTextArea() const;
+    /** What a click on cell `index` does, on the table or on the relief. */
+    void clickCell(std::size_t index, juce::ModifierKeys mods);
     /** The amount field's number (a decimal comma reads as a point) applied
      *  to the selection: set to it, add it, or scale by it in percent. */
     void applyAmount(calibration::CellOperation operation);
@@ -328,8 +403,6 @@ private:
     void updateAntiLagButton();
     void chooseCalibrationToLoad();
     void chooseCalibrationToSave();
-    void showCsvMenu();
-    void updateAxisModeButton();
     /** The cells' differences from the reference, and their tint. */
     void updateDifferences();
     void showCompareMenu();
@@ -362,9 +435,21 @@ private:
     /** A spark engine whose fuel is known: its AFR map reads in that fuel. */
     bool fuelAfr_ { false };
 
-    juce::ComboBox mapSelector_;
-    std::vector<std::string> mapIds_;
+    ui::SegmentedControl tabs_ { juce::StringArray {}, ui::SegmentedControl::Style::tabs };
     std::vector<Page> pages_;
+    std::size_t pageIndex_ { 0 };
+    /** The pages with a tab: the first ones; the others in the last tab's
+     *  menu. */
+    std::size_t tabbedPages_ { 0 };
+    /** The load rows on screen, and those the engine reaches. */
+    std::function<double(const calibration::CalibrationDraft&)> loadCeiling_;
+    double highestLoadSeen_ { 0.0 };
+    std::size_t shownRows_ { 1 };
+    std::size_t reachedRows_ { 1 };
+    bool allRowsShown_ { false };
+    juce::TextButton rowsButton_;
+    juce::Label nowLabel_;
+    std::uint32_t appliedAtMs_ { 0 };
     /** On a group page, the entry of each row (empty on a table's page). */
     std::vector<std::string> cellIds_;
     std::vector<std::unique_ptr<juce::Label>> rowLabels_;
@@ -406,12 +491,8 @@ private:
     std::vector<calibration::CalibrationEntry> redo_;
     juce::TextButton loadButton_ { "Load" };
     juce::TextButton saveButton_ { "Save" };
-    juce::TextButton refreshButton_ { "Reload" };
-    juce::TextButton csvButton_ { "CSV" };
     juce::TextButton moreButton_ { "More" };
     juce::TextButton placementButton_ { "Dock" };
-    juce::TextButton axisModeButton_;
-    juce::TextButton traceButton_;
     static constexpr std::size_t traceCapacity = 90;
     /** The operating point's last moves, (rpm, normalised load), oldest first. */
     std::deque<std::pair<double, double>> trace_;
@@ -426,14 +507,17 @@ private:
     std::vector<double> differences_;
     int differencePrecision_ { 2 };
     juce::String comparisonSummary_;
-    juce::TextButton viewButton_ { "View: table" };
-    EcuMapViewMode view_ { EcuMapViewMode::table };
+    juce::TextButton viewButton_ { "Table + 3-D" };
+    EcuMapViewMode view_ { EcuMapViewMode::tableAndSurface };
     EcuMapView mapView_ { *this };
     friend class EcuMapView;
     bool axisEditKeepsValues_ { false };
     juce::TextButton vtecButton_ { "Fit VTEC cams" };
     juce::TextButton antiLagButton_ { "Anti-lag off" };
     bool vtecFittable_ { false };
+    /** The switches the engine has, on screen or in the menu. */
+    bool vtecOffered_ { false };
+    bool antiLagOffered_ { false };
     juce::Label statusLabel_;
     juce::Label descriptionLabel_;
     std::vector<std::unique_ptr<juce::Label>> xLabels_;

@@ -2588,8 +2588,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // The kit's retard box takes its spark off the map while it
             // sprays, and its oxygen is invisible to the ECU's air reading:
             // the lambda loop holds its trims while any is in the charge.
+            const auto advanceBefore = ecuCommand.ignitionAdvanceDegrees;
             ecuCommand.ignitionAdvanceDegrees -= nitrousSprayFraction_
                 * config_.nitrous.sparkRetardDegreesPer50Hp * config_.nitrous.shotKw / (50.0 * 0.745'70);
+            ecuCommand.mapReadout.nitrousRetardDegrees = advanceBefore - ecuCommand.ignitionAdvanceDegrees;
             if (nitrousOxygenShare_ > 1.0e-4) ecuCommand.lambdaLearningAllowed = false;
         }
         if (hasVariableValveProfiles_) {
@@ -2675,6 +2677,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         state_.ecuHardRevLimiterActive = ecuCommand.hardRevLimiterActive;
         state_.activeRevLimitRpm = ecuCommand.revLimitRpm;
         state_.activeLimits = ecuCommand.activeLimits;
+        state_.ecuMapReadout = ecuCommand.mapReadout;
+        state_.ecuMapReadout.boostTargetGaugeKpa = ecuCommand.boostTargetGaugeKpa;
         state_.ecuAlternatingSparkCutActive =
             ecuCommand.alternatingSparkCutActive;
         state_.ecuDecelerationFuelCutActive =

@@ -6,6 +6,7 @@
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/ecu/EcuMapExplanation.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
@@ -139,6 +140,115 @@ void checkKnockLimitCurve() {
     const auto mapMidway = advanceAt(enginelab::makeDefaultInlineFour(), midway);
     require(std::abs(advanceAt(config, midway) - (mapMidway - 0.5 * (mapMidway - 6.0))) < 1.0e-9,
         "halfway from the onset, half the gap to the limit");
+}
+
+// The ECU tuner's "map, applied, why": the map as read plus each correction
+// is the spark and the mixture the ECU commands, on each kind of engine.
+void checkMapReadout() {
+    auto config = enginelab::makeDefaultInlineFour();
+    const auto full = config.ambientPressureKpa * 0.97;
+    config.ignition.knockLimitCurve = { { 2'000.0, 20.0, full }, { 4'000.0, 24.0, full } };
+    config.fuelProperties.stoichiometricAirFuelRatio = 9.0;
+    enginelab::SimpleEcuModel ecu;
+    ecu.initialiseCalibration(config);
+    ecu.beginFrame();
+    enginelab::EngineState state;
+    state.rpm = 3'000.0;
+    state.manifoldPressureKpa = full;
+    state.coolantTemperatureC = 90.0;
+    state.simulationTimeSeconds = 1.0;
+    enginelab::EngineControls controls;
+    controls.ignitionEnabled = true;
+    controls.throttle = 1.0;
+    ecu.setIgnitionTrimDegrees(1.5);
+    ecu.setAirFuelRatioTrim(-0.5);
+    controls.shiftSparkRetardDegrees = 2.0;
+    enginelab::EcuCommand command;
+    for (auto step = 0; step < 50; ++step) {
+        state.simulationTimeSeconds += 1.0e-3;
+        state.knockLevel = 0.2;
+        command = ecu.evaluate(config, state, controls);
+    }
+    state.coolantTemperatureC = 112.0;
+    state.simulationTimeSeconds += 1.0e-3;
+    command = ecu.evaluate(config, state, controls);
+    const auto& readout = command.mapReadout;
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1.0e-9; };
+    const auto snapshot = ecu.calibrationStore()->snapshot();
+    using namespace enginelab::calibration;
+    const AxisCoordinate speed { AxisQuantity::engineSpeed, CalibrationUnit::revolutionsPerMinute, state.rpm };
+    const AxisCoordinate load { AxisQuantity::normalizedLoad, CalibrationUnit::ratio, 0.97 };
+    require(near(readout.load, 0.97), "the map is read at the manifold pressure over ambient");
+    require(near(readout.mapAdvanceDegrees, *snapshot->sampleTable(keys::ignitionAdvance, speed, load)),
+        "the readout's spark is the map's");
+    require(near(readout.mapAirFuelRatio, *snapshot->sampleTable(keys::targetAirFuelRatio, speed, load) * 9.0 / 14.7),
+        "the readout's mixture is the map's, in the fuel's own AFR");
+    require(readout.knockLimitRetardDegrees > 1.0 && readout.knockControlRetardDegrees > 1.0
+            && near(readout.shiftRetardDegrees, 2.0) && near(readout.coolantRetardDegrees, 0.8)
+            && near(readout.sparkTrimDegrees, 1.5), "each spark correction is reported");
+    require(near(readout.mapAdvanceDegrees + readout.sparkTrimDegrees - readout.knockLimitRetardDegrees
+                     - readout.knockControlRetardDegrees - readout.shiftRetardDegrees - readout.coolantRetardDegrees,
+                 command.ignitionAdvanceDegrees), "the map and its corrections add up to the spark applied");
+    require(near(readout.mapAirFuelRatio + readout.airFuelRatioTrim - readout.coolantEnrichmentAfr,
+                 command.targetAirFuelRatio) && readout.airFuelRatioTrim < 0.0 && readout.coolantEnrichmentAfr > 0.0,
+        "and to the mixture asked for");
+
+    // The same in words, the largest correction first, for the page shown.
+    state.runningState = enginelab::RunningState::running;
+    state.ignitionAdvanceDegrees = command.ignitionAdvanceDegrees;
+    state.targetAirFuelRatio = command.targetAirFuelRatio;
+    state.ecuMapReadout = readout;
+    const auto spark = enginelab::explainAppliedValue(keys::ignitionAdvance, config, state);
+    const auto has = [](const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; };
+    require(has(spark, "applied") && has(spark, "knock limit") && has(spark, "knock control") && has(spark, "gear change \xe2\x88\x92" "2.0")
+            && has(spark, "live trim +1.5") && !has(spark, "nitrous") && !has(spark, "own range"),
+        "the spark's line names each correction there is: " + spark);
+    const auto mixture = enginelab::explainAppliedValue(keys::targetAirFuelRatio, config, state);
+    require(has(mixture, "live trim") && has(mixture, "hot coolant") && !has(mixture, "knock"),
+        "the mixture's line names its own: " + mixture);
+    state.antiLagActive = true;
+    require(has(enginelab::explainAppliedValue(keys::ignitionAdvance, config, state), "anti-lag sets the spark"),
+        "anti-lag replaces the map, and the line says so");
+    state.antiLagActive = false;
+    auto carburetted = config;
+    carburetted.intake.carburettor.enabled = true;
+    for (auto& path : carburetted.intakePaths) path.geometry.carburettor.enabled = true;
+    require(has(enginelab::explainAppliedValue(keys::targetAirFuelRatio, carburetted, state), "carburettors meter"),
+        "a carburetted engine's mixture map is said to be unused");
+    auto plain = state;
+    plain.ecuMapReadout = {};
+    plain.ecuMapReadout.mapAdvanceDegrees = plain.ignitionAdvanceDegrees = 21.0;
+    require(has(enginelab::explainAppliedValue(keys::ignitionAdvance, config, plain), "Map 21.0\xc2\xb0, applied as it reads"),
+        "without a correction the map is applied as it reads");
+    plain.runningState = enginelab::RunningState::stopped;
+    require(enginelab::explainAppliedValue(keys::ignitionAdvance, config, plain).empty(), "a stopped engine applies nothing");
+
+    // A two-stroke's crankcase and a diesel's manifold say nothing of the
+    // load their maps are read at.
+    state.load = 0.4;
+    controls.throttle = 0.7;
+    config.cycle = enginelab::EngineCycle::twoStroke;
+    require(near(ecu.evaluate(config, state, controls).mapReadout.load, 0.4), "a two-stroke's load is its delivered charge");
+    config.cycle = enginelab::EngineCycle::fourStroke;
+    config.fuel = enginelab::FuelType::diesel;
+    require(near(ecu.evaluate(config, state, controls).mapReadout.load, 0.7), "a diesel's load is its pedal");
+    require(near(highestMapLoad(config, makeDefaultEcuCalibration(config)), 1.0), "and never over 1");
+
+    // The rows an engine can reach follow its boost target.
+    config = enginelab::makeDefaultInlineFour();
+    config.forcedInduction.enabled = false;
+    const auto unboosted = highestMapLoad(config, makeDefaultEcuCalibration(config));
+    require(unboosted > 1.0 && unboosted < 1.25, "without a compressor the load stops at about ambient");
+    config.forcedInduction.enabled = true;
+    config.forcedInduction.type = enginelab::ForcedInductionType::turbocharger;
+    config.forcedInduction.wastegatePressureRatio = 2.0;
+    auto tables = makeDefaultEcuCalibration(config);
+    const auto boosted = highestMapLoad(config, tables);
+    require(boosted > 2.0 && boosted < 2.3, "a turbocharged engine's follows its boost target");
+    auto target = std::get<CalibrationCurve1D>(*tables.find(keys::boostTargetGauge));
+    for (auto& value : target.values) value += 100.0;
+    tables.set(target);
+    require(highestMapLoad(config, tables) > boosted + 1.0, "and rises with it");
 }
 
 struct Engine final {
@@ -370,6 +480,7 @@ int main() {
     try {
         checkEcu();
         checkKnockLimitCurve();
+        checkMapReadout();
         const auto catalog = enginelab::loadEngineCatalog(std::filesystem::path(ENGINELAB_CATALOG_ROOT));
         require(catalog.errors.empty(), "the catalogue must load");
         checkSimulator(catalog);

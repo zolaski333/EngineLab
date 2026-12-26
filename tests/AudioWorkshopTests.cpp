@@ -1094,17 +1094,9 @@ int main() {
         tuner.setSize(980, 620);
         constexpr double methanolStoichiometricAfr = 6.47;
         tuner.setFuel("Methanol M100", methanolStoichiometricAfr, false);
-        juce::ComboBox* selector = nullptr;
-        for (auto* child : tuner.getChildren())
-            if (auto* box = dynamic_cast<juce::ComboBox*>(child)) selector = box;
-        require(selector != nullptr, "the tuner lists its maps");
-        auto afrItem = -1;
-        for (int index = 0; index < selector->getNumItems(); ++index)
-            if (selector->getItemText(index).contains(juce::String(std::string(
-                    enginelab::calibration::keys::targetAirFuelRatio))))
-                afrItem = index;
-        require(afrItem >= 0, "the tuner lists the target AFR map");
-        selector->setSelectedItemIndex(afrItem, juce::sendNotificationSync);
+        const std::string afrPage(enginelab::calibration::keys::targetAirFuelRatio);
+        tuner.showPage(afrPage);
+        require(tuner.shownPageId().toStdString() == afrPage, "the tuner lists the target AFR map");
         std::vector<juce::TextEditor*> cells;
         for (auto* child : tuner.getChildren())
             if (auto* cell = dynamic_cast<juce::TextEditor*>(child)) cells.push_back(cell);
@@ -1200,28 +1192,17 @@ int main() {
         require(tuner.antiLagButtonText() == "Anti-lag on" && antiLag() == 1.0, "one click arms it");
         tuner.pressAntiLagButton();
         require(tuner.antiLagButtonText() == "Anti-lag off" && antiLag() == 0.0, "and one more turns it off");
-        // Its single-value settings are one page, one row each, not one
-        // selector item per value; so are the limits.
-        juce::ComboBox* selector = nullptr;
-        for (auto* child : tuner.getChildren())
-            if (auto* box = dynamic_cast<juce::ComboBox*>(child)) selector = box;
-        require(selector != nullptr, "the tuner lists its pages");
-        auto antiLagPage = -1;
-        auto limitsPage = -1;
-        for (int index = 0; index < selector->getNumItems(); ++index) {
-            const auto text = selector->getItemText(index);
-            require(!text.contains("(antilag.min_rpm)") && !text.contains("(limits.overboost_kpa)"),
-                    "a grouped setting has no selector item of its own");
-            if (text.contains("(antilag.*)")) antiLagPage = index;
-            if (text.contains("(limits.*)")) limitsPage = index;
-        }
-        require(antiLagPage >= 0 && limitsPage >= 0, "the selector has an Anti-lag page and a Limits page");
+        // Its single-value settings are one page, one row each, not one page
+        // per value; so are the limits.
         const auto pages = enginelab::EcuTunerComponent::pagesOf(*store->snapshot());
+        for (const auto& page : pages)
+            require(page.id != "antilag.min_rpm" && page.id != "limits.overboost_kpa",
+                    "a grouped setting has no page of its own");
         const auto group = std::find_if(pages.begin(), pages.end(), [](const auto& page) { return page.id == "antilag.*"; });
         require(group != pages.end() && group->members.size() == 12U
                     && group->members.front() == calibration::keys::antiLagEnabled,
                 "the Anti-lag page holds its twelve settings, its switch first");
-        selector->setSelectedItemIndex(antiLagPage, juce::sendNotificationSync);
+        tuner.showPage(group->id);
         std::vector<juce::TextEditor*> rows;
         for (auto* child : tuner.getChildren())
             if (auto* cell = dynamic_cast<juce::TextEditor*>(child)) rows.push_back(cell);
@@ -1523,14 +1504,6 @@ int main() {
         require(limits != nullptr && limits->getMinimumHeight() >= 520, "the tuner's minimum height fits its maps");
         enginelab::EcuTunerComponent tuner(store);
         tuner.setSize(limits->getMinimumWidth(), limits->getMinimumHeight() - 30);
-        juce::ComboBox* selector = nullptr;
-        for (auto* child : tuner.getChildren())
-            if (auto* box = dynamic_cast<juce::ComboBox*>(child)) selector = box;
-        require(selector != nullptr, "the tuner lists its pages");
-        auto pageItem = -1;
-        for (int index = 0; index < selector->getNumItems(); ++index)
-            if (selector->getItemText(index).containsIgnoreCase("anti-lag settings")) pageItem = index;
-        require(pageItem >= 0, "the tuner lists the anti-lag settings page");
         juce::Rectangle<int> tools;
         const auto checkInside = [&](const char* what) {
             auto editors = 0;
@@ -1548,12 +1521,11 @@ int main() {
             }
             return editors;
         };
-        selector->setSelectedItemIndex(pageItem, juce::sendNotificationSync);
+        tuner.showPage("antilag.*");
         require(checkInside("anti-lag page") >= 10, "the anti-lag page shows its settings");
-        for (int index = 0; index < selector->getNumItems(); ++index) {
-            if (selector->getItemText(index).contains("settings")) continue;
-            selector->setSelectedItemIndex(index, juce::sendNotificationSync);
-            (void)checkInside(selector->getItemText(index).toRawUTF8());
+        for (const auto& page : enginelab::EcuTunerComponent::pagesOf(*store->snapshot())) {
+            tuner.showPage(page.id);
+            (void)checkInside(page.id.c_str());
         }
     }
 

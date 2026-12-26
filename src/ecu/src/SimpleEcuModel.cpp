@@ -922,6 +922,28 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
              lambdaLearningAllowed,
              decelerationFuelResumeEvent };
     command.revLimitRpm = revLimit;
+    // Telemetry only: the maps' values and each correction above.
+    const auto coolantExcessC = std::max(0.0, state.coolantTemperatureC - 108.0);
+    const auto fuelAfrScale = config.fuel == FuelType::diesel ? 1.0
+        : config.fuelProperties.stoichiometricAirFuelRatio
+            / calibration::ecuLimits::petrolStoichiometricAirFuelRatio;
+    const auto mapAdvance = calibratedAdvance.value_or(legacyAdvance);
+    const auto fuelTrim = afrTrim_.load(std::memory_order_relaxed);
+    command.mapReadout = {
+        .load = normalizedLoad,
+        .mapAdvanceDegrees = mapAdvance,
+        .knockLimitRetardDegrees = mapAdvance - limitedAdvance,
+        .knockControlRetardDegrees = knockRetardDegrees,
+        .shiftRetardDegrees = std::max(0.0, controls.shiftSparkRetardDegrees),
+        .coolantRetardDegrees = coolantExcessC * 0.20,
+        .nitrousRetardDegrees = 0.0,
+        .sparkTrimDegrees = liveTrim,
+        .mapAirFuelRatio = (afrCommand - fuelTrim) * fuelAfrScale,
+        .airFuelRatioTrim = fuelTrim * fuelAfrScale,
+        .coolantEnrichmentAfr = coolantExcessC * 0.025 * fuelAfrScale,
+        .fuelCorrection = fuelCorrection,
+        .boostTargetGaugeKpa = -1.0,
+    };
     // A dual clutch's upshift asks for less torque than the retard floor
     // leaves: the rest is met by suppressing injection on a share of the
     // firings. A cut cylinder's air is no lambda observation.

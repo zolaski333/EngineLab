@@ -59,6 +59,10 @@ public:
     void setSelected(int index, juce::NotificationType = juce::dontSendNotification);
     [[nodiscard]] int selected() const noexcept { return selected_; }
     [[nodiscard]] int idealWidth() const;
+    /** The narrowest width that still shows every label whole. */
+    [[nodiscard]] int minimumWidth() const;
+    /** Other options, none selected and without tooltips. */
+    void setOptions(juce::StringArray options);
     void setOptionTooltip(int index, const juce::String&);
     /** Takes Tab focus; the left and right arrows, Home and End then pick. */
     void setKeyboardNavigable(bool);
@@ -76,6 +80,7 @@ private:
     [[nodiscard]] juce::Rectangle<float> optionBounds(int index) const;
     [[nodiscard]] int optionAt(juce::Point<float>) const;
     [[nodiscard]] float optionWidth(int index) const;
+    [[nodiscard]] int widthWithPadding(float padding) const;
     juce::StringArray options_;
     juce::StringArray tooltips_;
     Style style_;

@@ -33,6 +33,13 @@ bool syncEquipmentSettings(CalibrationDraft& draft, const EngineConfig& config);
  *  lookup per setting, cheap enough to ask every frame. */
 [[nodiscard]] bool equipmentSettingsInStep(const CalibrationSnapshot& snapshot, const EngineConfig& config);
 
+/** The highest normalised load the engine reads its spark and mixture maps
+ *  at in ordinary running, for the tuner to fold the rows above it: just over
+ *  ambient without a compressor (a tuned intake fills a little past it), the
+ *  boost target and a tenth of it with a turbocharger, a supercharger's own
+ *  ratio; a diesel's pedal, 1; a two-stroke's delivered charge, 1.5. */
+[[nodiscard]] double highestMapLoad(const EngineConfig& config, const CalibrationDraft& draft);
+
 /** Create a mutable transaction from an immutable realtime snapshot. */
 [[nodiscard]] CalibrationDraft makeDraft(const CalibrationSnapshot& snapshot);
 

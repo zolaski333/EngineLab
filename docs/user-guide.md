@@ -351,12 +351,17 @@ three layouts, and the choice is kept.
 
 ![The ECU tuner on its anti-lag page](guide/window-ecu.png)
 
-- The selector lists the tables: target AFR (by speed and load), spark
-  advance (on a diesel, start of injection), the boost target (turbo), and
-  pages of single settings (*Limits*: rev limiter, launch, overboost cut;
-  *VTEC*; *Anti-lag*; the idle target; the knock control's authority).
-- The cell under the current operating point is highlighted. Load is the
-  manifold pressure over the ambient (0 to 4).
+- One tab a theme: *Spark* (on a diesel, *Injection*), *Mixture*, *Boost*
+  (turbo), then pages of single settings: *Limits* (rev limiter, launch,
+  overboost cut, idle target, knock control), *VTEC*, *Anti-lag*, *Pops*.
+- The map is a table with its 3-D surface beside it. Click the surface to
+  select a cell, drag to turn it. The button that reads **Table + 3-D** shows
+  one alone, or the curves.
+- The dot is where the engine runs. Load is the manifold pressure over the
+  ambient. The load rows your engine never reaches are folded away:
+  **+4 rows** shows them.
+- The line over the map says what the ECU applies here and why it is not the
+  map's value: knock, a hot engine, a gear change, nitrous...
 - Select cells: click one, drag or shift-click for a block, ctrl-click for one
   more. A number typed then goes into every selected cell at Enter.
 - Or change the selection with **-** / **+** (one step), **-5 %** / **+5 %**,
@@ -370,7 +375,8 @@ three layouts, and the choice is kept.
 - AFR is shown in the fuel's own ratio (E85, methanol...).
 - **Save** writes the tables to a `.ecu.json` file; **Load** reads one (2 MiB
   at most); after either, the file is watched and an outside edit is taken
-  within a tenth of a second. **Reload** re-reads what the engine runs.
+  within a tenth of a second. **More** has the rest: reload, CSV, what a moved
+  breakpoint does, the trace.
 - Locked during a dyno run.
 
 The left column's *Calibration trims* add an AFR trim (−3 to +3; on a diesel,
