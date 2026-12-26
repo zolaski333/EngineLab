@@ -214,6 +214,21 @@ int main() {
         state.activeRevLimitRpm = 7'200.0;
         require(!has(enginelab::EngineDiagnostics {}.evaluate(config, state), "mechanical.overrev"),
             "an engine at its limiter, past its redline, is not over-revving");
+        // The limiter's own cuts are no misfires, nor their fuel a rich mixture.
+        state.misfireRate = 0.5;
+        state.airFuelRatioValid = true;
+        state.lambda = 0.65;
+        require(has(enginelab::EngineDiagnostics {}.evaluate(config, state), "combustion.misfire")
+                && has(enginelab::EngineDiagnostics {}.evaluate(config, state), "combustion.rich"),
+            "off the limiter, unlit charges and a flooded mixture are faults");
+        state.ecuSoftRevLimiterActive = true;
+        require(!has(enginelab::EngineDiagnostics {}.evaluate(config, state), "combustion.misfire")
+                && !has(enginelab::EngineDiagnostics {}.evaluate(config, state), "combustion.rich"),
+            "sparks cut by the rev limiter are not reported as misfires");
+        state.ecuSoftRevLimiterActive = false;
+        state.misfireRate = 0.0;
+        state.airFuelRatioValid = false;
+        state.lambda = 1.0;
         state.rpm = 7'500.0;
         state.coolantTemperatureC = 120.0;
         state.tractionLimited = true;

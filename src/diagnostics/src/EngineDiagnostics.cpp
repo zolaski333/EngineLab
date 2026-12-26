@@ -8,7 +8,10 @@ std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, 
     std::vector<Diagnostic> result;
     if (state.knockLevel > 0.45) result.push_back({ DiagnosticSeverity::critical, "combustion.knock", "Severe knock: reduce compression, spark advance or load." });
     if (state.coolantTemperatureC > 112.0) result.push_back({ DiagnosticSeverity::warning, "thermal.coolant", "Coolant temperature too high." });
-    if (state.misfireRate > 0.2) result.push_back({ DiagnosticSeverity::warning, "combustion.misfire", "Unstable combustion: check mixture and ignition." });
+    // The rev limiter leaves charges unlit on purpose: neither they nor the
+    // fuel they leave in the cylinder are a fault.
+    const auto limiterCutsSparks = state.ecuSoftRevLimiterActive || state.ecuHardRevLimiterActive;
+    if (state.misfireRate > 0.2 && !limiterCutsSparks) result.push_back({ DiagnosticSeverity::warning, "combustion.misfire", "Unstable combustion: check mixture and ignition." });
     // Past the rev limit the engine is damaged (EngineSimulator measures its
     // over-revving the same way: 2 % over the limit the ECU applies). The
     // redline is a display mark: 12 of the 18 catalogue engines cut above
@@ -37,7 +40,7 @@ std::vector<Diagnostic> EngineDiagnostics::evaluate(const EngineConfig& config, 
         if (state.airFuelRatioValid && state.load > 0.55
                 && state.lambda > 1.03)
             result.push_back({ DiagnosticSeverity::critical, "combustion.lean", "Mixture too lean under load." });
-        if (state.airFuelRatioValid && state.lambda < 0.74)
+        if (state.airFuelRatioValid && state.lambda < 0.74 && !limiterCutsSparks)
             result.push_back({ DiagnosticSeverity::warning, "combustion.rich", "Mixture far too rich: oil dilution possible." });
     }
     if (state.solverResolutionLimited)
