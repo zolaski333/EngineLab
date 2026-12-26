@@ -979,7 +979,6 @@ private:
     double pressureSampleIntervalSeconds_ { 0.0 };
     double mechanicalPhase_ { 0.0 };
     double valvetrainPhase_ { 0.0 };
-    double starterPhase_ { 0.0 };
     float smoothedRpm_ { 0.0F };
     float intakeFilter_ { 0.0F };
     float intakeSvfLow_ { 0.0F };

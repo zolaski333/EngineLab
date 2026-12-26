@@ -190,6 +190,48 @@ void aChangeIsAnIntakeEdit() {
     require(scope.intake && !scope.other, "a closing time alone is an intake edit, not a restart");
 }
 
+/** The opening lag's own file key, live edit and effect: a blip opens the
+ *  plate at once, slower than the default, or as today. */
+void theOpeningHasItsOwnLag() {
+    auto config = catalogueEngine("Audi I5");
+    require(!config.throttleOpeningTimeConstantS, "a catalogue engine leaves the opening time unset");
+    const JsonEngineSerializer json;
+    const YamlEngineSerializer yaml;
+    require(json.encode(config).find("throttle_opening_time_constant_s") == std::string::npos,
+            "unset, the file does not carry the opening time");
+    const auto running = config;
+    config.throttleOpeningTimeConstantS = 0.4;
+    const auto fromJson = json.decode(json.encode(config));
+    const auto fromYaml = yaml.decode(yaml.encode(config));
+    require(fromJson.config && fromJson.config->throttleOpeningTimeConstantS == 0.4 && fromJson.unknownKeys.empty()
+                && fromYaml.config && fromYaml.config->throttleOpeningTimeConstantS == 0.4,
+            "both formats read back the opening time");
+    const auto scope = engineEditScope(running, config);
+    require(scope.intake && !scope.other, "an opening time alone is an intake edit, not a restart");
+    const auto plateAfterTenthSecond = [&running](std::optional<double> lag) {
+        auto engine = running;
+        engine.throttleOpeningTimeConstantS = lag;
+        auto rig = std::make_unique<Rig>(engine);
+        rig->start(2.0);
+        double plate = 0.0;
+        for (int frame = 0; frame < 24; ++frame) {
+            EngineControls controls;
+            controls.ignitionEnabled = true;
+            controls.throttle = 1.0;
+            plate = rig->simulator->step(frameSeconds, controls).state.throttle;
+        }
+        return plate;
+    };
+    const auto today = plateAfterTenthSecond(std::nullopt);
+    const auto instant = plateAfterTenthSecond(0.0);
+    const auto slow = plateAfterTenthSecond(0.4);
+    std::cout << "plate 0.1 s after the pedal goes down: " << today << " by default, " << instant << " instant, "
+              << slow << " at 0.4 s\n";
+    require(today > 0.60 && today < 0.70, "unset, the plate is 63 % open after 0.1 s");
+    require(instant > 0.99, "instant, it is open at once");
+    require(slow > 0.18 && slow < 0.30, "at 0.4 s it is under a third open");
+}
+
 /** Instant, the plate is shut on the first frame of a lift and the fuel is
  *  cut within a few frames; unset, the 0.1 s lag of today. Each engine falls
  *  back to an idle with its fuel on. */
@@ -233,6 +275,7 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::string_view(argv[1]) == "--measure") return measure(argv[2], argv[3]);
     theFileCarriesItOnlyWhenSet();
     aChangeIsAnIntakeEdit();
+    theOpeningHasItsOwnLag();
     theLiftFollowsTheSetting();
     if (failures > 0) {
         std::cerr << failures << " failure(s)\n";

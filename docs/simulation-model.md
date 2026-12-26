@@ -656,11 +656,12 @@ all follow it. Four-strokes and two-strokes are bit-identical to before.
   1,080 deg cycle, so a designed rotary can stage its ports; the catalogue's
   does not: Mazda's published port areas, staged, move 8,500 rpm by 0.4 %
   (journal 2026-11-01). Measured
-  (`DynoSweepHarness`, WOT): 233 N.m at 5,500 (+10 %), 169 kW at 8,500
-  (-8 %), idle 801 rpm. Its torque is flat from 2,000 to 5,500 rpm and falls
-  to 190 N.m at 8,500, where the real engine's variable intake keeps about
-  206. Its BSFC reads 245-278 g/kWh at lambda 0.9, 15-20 % above the
-  catalogue K20's: the chamber's heat loss. A real rotary at full load is
+  (`DynoSweepHarness`, WOT, 0.16.0): 210 N.m at 5,500 (-0.4 %), 155 kW at
+  8,500 (-16 %, an accepted exception), idle 801 rpm. Its torque is nearly
+  flat from 2,000 to 6,500 rpm and falls to 174 N.m at 8,500, where the real
+  engine's variable intake keeps about 206. Its BSFC reads 272-304 g/kWh at
+  lambda 0.9, 25 % above the catalogue K20's at 2,000 rpm and 6 % at 8,000:
+  the chamber's heat loss. A real rotary at full load is
   usually quoted above 300 (no measured map at a known speed was found):
   the petrol over-efficiency every engine shows, with no crevice or
   trailing-edge quench loss modelled.
@@ -783,9 +784,10 @@ spark to 10 % burned, is the measured quantity; the model's reads 13-22 deg at
 full load (`DynoSweepHarness --energy-balance`, `spark_to_ca10_deg`). The laminar
 speed follows a Metghalchi-Keck type correlation; a closure based on mean
 piston speed adds turbulence, while dilution reduces speed and efficiency. The
-turbulence term grows with load up to a full cylinder and no further: the
-piston stirs the charge, not the intake pressure, so boost does not burn it
-faster.
+turbulence term has no load in it: the piston stirs the charge, not the intake
+pressure (Tabaczynski, SAE 770647), so neither a throttle nor boost changes
+it. A throttled flame is slow because its charge holds more residual, which
+the dilution term carries.
 
 A spark misfires at random, with a probability built from the mixture's
 distance to its lean and rich limits, cranking speed, and the charge's
@@ -834,8 +836,11 @@ ECU's knock control retards in steps and gives the advance back slowly
 knock limit. Only knock above 0.45 (the diagnostics' "severe") adds damage,
 which lowers efficiency for good.
 
-The correlation is global, not multi-species kinetics, and it over-predicts
-knock under boost: the Audi I5 knocks heavily at its maker's 2.5 bar even at
+The correlation is global, not multi-species kinetics. It was once held to
+over-predict knock under boost; as used here (twice the published prefactor,
+from the spark) its delay at 118-250 bar is instead 1.4-2.8 times the ones
+published for boosted engines ([refuted.md](refuted.md), Knock; journal
+2026-11-14). What is still not explained: the Audi I5 knocks heavily at its maker's 2.5 bar even at
 the ECU's -10 deg floor, where the real engine (10:1, direct injection) holds
 it on 98 RON (journal 2026-10-22).
 
@@ -928,8 +933,8 @@ the parallel solve, each shaft its own inertia, each turbine face its own
 area, and the overspeed line is each unit's. A smaller unit spins faster and
 spools sooner. All sizes 1 run the identical-unit arithmetic unchanged (the
 catalogue bit for bit). The turbocharger's sound and its 3-D drawing stay the
-authored unit's. A sequential system (one unit cut in at speed) is not
-modelled: both units always run.
+authored unit's. Here both units always run; one that
+is cut in at speed is a sequential pair, [below](#sequential-turbochargers).
 
 `compressor_surge` (off by default) resolves the compressor duct and the
 charge in time, Greitzer's model (ASME J. Eng. Power 98, 1976): the duct's
@@ -1130,9 +1135,11 @@ since the first commit and not sourced. On a lift it is under 2 % only after
 0.39 s, and the overrun fuel cut waits for the plate under 2 %
 (`SimpleEcuModel`), so a lift from full load keeps fuelling for that long.
 `intake.throttle_closing_time_constant_s` (unset by default; in the engine
-file and in scripts; the THROTTLES inspector's *Own closing lag* and *Instant*) sets the
-lag of a closing plate only: a time constant in seconds (0 to 2), or 0 to
-shut it at once. Opening keeps the 0.1 s. It is engine-wide, stored beside
+file and in scripts) sets the lag of a closing plate, and
+`intake.throttle_opening_time_constant_s` of an opening one: a time constant
+in seconds (0 to 2), or 0 to follow at once. The THROTTLES section's *Own
+lags* and *Instant* and the throttle body's inspector set both. They are
+engine-wide, stored beside
 `throttleDiameterMm` and not in an intake path, and a change is taken live as
 an intake edit. Bosch's DV-E/RKL-E electronic throttle valves quote an
 actuation time t90 under 100 ms (data sheet 292000P1GO-2015-DS, direction
@@ -1203,6 +1210,10 @@ bounded by grip. The normal load on the driven axle responds to traction and to
 the quasi-static transfer `m*a*h/L`; forward acceleration loads a rear-wheel
 drive, unloads a front-wheel drive and keeps the total weight available for
 all-wheel drive. Drag, rolling resistance and brakes then dissipate the energy.
+With the grip limit on, a two-wheel drive brakes on both axles: the driven one
+through its wheel, the other straight on the vehicle, each within its own
+tyres' grip. The driven axle's share is `vehicle.driven_axle_brake_fraction`,
+or, at 0 (default), its share of the load at the hardest stop the tyres allow.
 The runtime sub-samples this coupling at 1 ms.
 
 ### Shift styles
@@ -1329,14 +1340,23 @@ selecting first from neutral does not.
 `shift_style: cvt` makes the gearbox a belt variator whose ratio runs anywhere
 between the first gear ratio (lowest) and the last (tallest); the selector
 has drive, neutral and reverse only (the UI shows D). `VariatorControl` holds
-the engine at a speed scheduled from the driver's pedal: max(1.5 × idle,
-0.25 × limit) foot-light, 0.85 × the active rev limit flat out, along
-pedal^1.5, never under a centrifugal clutch's lock speed. The ratio moves
+the engine at a speed set by the driver's pedal, by one of two laws. A car's
+(hydraulic) goes from max(1.5 × idle, 0.25 × limit) foot-light to 0.85 × the
+active rev limit flat out, along pedal^1.5; `variator_cruise_rpm` and
+`variator_full_throttle_rpm` (0: those) set the two ends. A scooter's
+(`centrifugal_clutch`) is its parts': six rollers' centrifugal force against
+the rear spring and the torque cam, so the speed held goes as
+sqrt(`variator_spring_force_ratio` / roller mass), and at a closed pedal it is
+sqrt(0.54) = 0.73 of its full-throttle speed. `variator_roller_mass_g` is one
+roller's mass; 0 takes the mass that holds 0.85 × the limit. The balance uses
+15 N of belt force per cc and a roller radius of 9.5 mm × cc^(1/3): orders of
+magnitude chosen so that a 50 cc's rollers weigh near 6 g and a 125 cc's near
+11 g, not a measured unit's, and the 0.54 is a choice too. Neither law goes
+under a centrifugal clutch's lock speed. The ratio moves
 toward the one that gives that speed at the current road speed, at most the
 whole range in 1.5 s (not measured), and goes back to its lowest whenever the
-start clutch is not holding. A car's or a scooter's mechanical balance
-(hydraulics; roller weights, spring and torque cam) is not modelled, only the
-engine speed it holds.
+start clutch is not holding. The belt's own slip, grip and losses are not
+modelled, only the engine speed held.
 
 The moving ratio lives inside the clutch model: through a frame the ratio is
 interpolated over the 1 ms mechanical steps, and the stick constraint makes

@@ -17,7 +17,7 @@ namespace enginelab {
 [[nodiscard]] std::string unsupportedEngineSchemaError(std::uint64_t schema, std::string_view writtenBy);
 
 /** What a load tells the user about keys it did not read: who wrote the file,
-    that their values are not in the engine and that a save drops them, then
+    that their values are not in the engine and that a save writes them back, then
     one key per line. Empty when `keys` is. */
 [[nodiscard]] std::string unknownEngineKeysNotice(std::string_view writtenBy, const std::vector<std::string>& keys);
 

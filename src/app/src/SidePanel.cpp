@@ -378,7 +378,7 @@ void AudioPanel::resized() {
 namespace {
 // The vehicle's figures in the order shown; their bounds are
 // validateEngineConfig's, which says why an edit is refused.
-const std::array<VehiclePanel::Field, 10> vehicleFields { {
+const std::array<VehiclePanel::Field, 11> vehicleFields { {
     { "Mass", "kg", &VehicleConfig::massKg, 0, "With the driver and any load: a tractor and its trailer weigh up to 40 t" },
     { "Drag coefficient", "", &VehicleConfig::dragCoefficient, 3, "Cd: about 0.30 a saloon, 0.6 a truck, 0.6-0.9 a motorcycle" },
     { "Frontal area", "m\xc2\xb2", &VehicleConfig::frontalAreaM2, 2, "Seen from the front: about 2.2 a car, 10 a truck" },
@@ -389,6 +389,7 @@ const std::array<VehiclePanel::Field, 10> vehicleFields { {
     { "Wheelbase", "m", &VehicleConfig::wheelbaseM, 2, "For the load transfer under acceleration and braking" },
     { "Centre of gravity height", "m", &VehicleConfig::centerOfGravityHeightM, 2, "Above the road, below the wheelbase" },
     { "Brake force", "N", &VehicleConfig::maximumBrakeForceN, 0, "At full brake pedal, all axles together" },
+    { "Driven axle braking", "", &VehicleConfig::drivenAxleBrakeFraction, 2, "Its share of the brake force when the tyres can spin (0-1); 0: from the weight" },
 } };
 constexpr int vehicleRowHeight = 32;
 } // namespace

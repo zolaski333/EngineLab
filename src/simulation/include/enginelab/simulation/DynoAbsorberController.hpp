@@ -70,4 +70,38 @@ private:
     return config.idleRpm > 0.0 ? std::min(550.0, 0.86 * config.idleRpm) : 550.0;
 }
 
+/** The crank speed at which the starter motor has no torque left. */
+[[nodiscard]] inline double starterFreeSpeedRpm(const EngineConfig& config) noexcept {
+    return config.starterFreeSpeedRpm > 0.0 ? config.starterFreeSpeedRpm : 760.0;
+}
+
+/** The starter turns the crank no faster than this (its free-wheel lets go). */
+[[nodiscard]] inline double starterMaximumCrankingRpm(const EngineConfig& config) noexcept {
+    return config.starterFreeSpeedRpm > 0.0 ? config.starterFreeSpeedRpm * (620.0 / 760.0) : 620.0;
+}
+
+/** What the driver's starter key does. The starter meshes with a stopped or
+ *  dying engine only, and drops out once the engine runs on its own (the
+ *  dyno's cut-out): held or pressed later, the key does nothing. Pressed on a
+ *  running engine it used to put the ECU back into cranking, its start-up air
+ *  open 0.88 and its mixture enriched (owner report 2026-12-23). With the
+ *  ignition off nothing can catch, and the starter turns the engine for as
+ *  long as the key is held. */
+class StarterCutout final {
+public:
+    [[nodiscard]] bool engaged(bool key, bool ignition, double rpm, const EngineConfig& config) noexcept {
+        const auto idle = config.idleRpm > 0.0 ? config.idleRpm : 800.0;
+        if (!key) meshed_ = false;
+        else if (!meshed_) meshed_ = rpm < std::min(300.0, 0.5 * idle);
+        else if (ignition) {
+            const auto cutout = std::min(550.0 * starterFreeSpeedRpm(config) / 760.0, 0.86 * idle);
+            meshed_ = rpm < cutout;
+        }
+        return meshed_;
+    }
+
+private:
+    bool meshed_ { false };
+};
+
 } // namespace enginelab

@@ -1,5 +1,7 @@
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
 #include "EngineKeyTracking.hpp"
+#include <enginelab/serialization/JsonEngineSerializer.hpp>
+#include <enginelab/serialization/YamlJson.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <enginelab/serialization/EngineFileVersion.hpp>
 #include <yaml-cpp/yaml.h>
@@ -310,26 +312,47 @@ namespace {
     since nothing says which of them this version reads. The walk follows
     only the vocabulary's paths, so an alias that loops ends with them. */
 void collectUnreadKeys(const YAML::Node& node, const std::string& path, const detail::KeyVocabulary& vocabulary,
-                       std::set<std::string>& unread) {
+                       std::set<std::string>& unread, std::vector<UnreadEngineSetting::Step>& steps,
+                       std::vector<UnreadEngineSetting>& kept) {
     if (node.IsMap()) {
         const auto known = vocabulary.find(path);
         if (known == vocabulary.end()) return;
         for (const auto& item : node) {
             const auto& key = item.first.Scalar();
             auto childPath = detail::keyPath(path, key);
-            if (!known->second.contains(key)) unread.insert(std::move(childPath));
-            else collectUnreadKeys(item.second, childPath, vocabulary, unread);
+            steps.push_back({ key, 0U, 0U });
+            if (!known->second.contains(key)) {
+                unread.insert(std::move(childPath));
+                if (steps.size() > 1U || key != detail::calibrationTablesKey) {
+                    // An alias loop has no end to write back: named only.
+                    try {
+                        kept.push_back({ steps, jsonOf(item.second).dump() });
+                    } catch (const std::exception&) {}
+                }
+            } else collectUnreadKeys(item.second, childPath, vocabulary, unread, steps, kept);
+            steps.pop_back();
         }
     } else if (node.IsSequence()) {
         const auto elementPath = path + "[]";
         if (!vocabulary.contains(elementPath)) return;
-        for (const auto& item : node) collectUnreadKeys(item, elementPath, vocabulary, unread);
+        std::size_t index = 0;
+        for (const auto& item : node) {
+            steps.push_back({ {}, index++, node.size() });
+            collectUnreadKeys(item, elementPath, vocabulary, unread, steps, kept);
+            steps.pop_back();
+        }
     }
 }
 } // namespace
 
 std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     YAML::Emitter out;
+    if (!config.unreadSettings.empty()) {
+        // The JSON document has the same keys and shape, and puts the unread
+        // settings back.
+        emitYaml(out, nlohmann::json::parse(JsonEngineSerializer {}.encode(config)));
+        return out.c_str();
+    }
     out << YAML::BeginMap << YAML::Key << "schema_version" << YAML::Value << currentEngineSchemaVersion
         << YAML::Key << "enginelab_version" << YAML::Value << std::string(engineLabVersion())
         << YAML::Key << "engine" << YAML::Value << YAML::BeginMap
@@ -577,7 +600,17 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << config.transmission.dualClutchUpshiftCylinderCutFraction
         << YAML::Key << "centrifugal_clutch" << YAML::Value << config.transmission.centrifugalClutch
         << YAML::Key << "centrifugal_clutch_engage_rpm" << YAML::Value
-        << config.transmission.centrifugalClutchEngageRpm << YAML::EndMap
+        << config.transmission.centrifugalClutchEngageRpm;
+    // Written only when set, as the throttle's lags below.
+    if (config.transmission.variatorCruiseRpm > 0.0)
+        out << YAML::Key << "variator_cruise_rpm" << YAML::Value << config.transmission.variatorCruiseRpm;
+    if (config.transmission.variatorFullThrottleRpm > 0.0)
+        out << YAML::Key << "variator_full_throttle_rpm" << YAML::Value << config.transmission.variatorFullThrottleRpm;
+    if (config.transmission.variatorRollerMassGrams > 0.0)
+        out << YAML::Key << "variator_roller_mass_g" << YAML::Value << config.transmission.variatorRollerMassGrams;
+    if (config.transmission.variatorSpringForceRatio != 1.0)
+        out << YAML::Key << "variator_spring_force_ratio" << YAML::Value << config.transmission.variatorSpringForceRatio;
+    out << YAML::EndMap
         << YAML::Key << "vehicle" << YAML::Value << YAML::BeginMap
         << YAML::Key << "mass_kg" << YAML::Value << config.vehicle.massKg
         << YAML::Key << "drag_coefficient" << YAML::Value << config.vehicle.dragCoefficient
@@ -590,7 +623,10 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
         << YAML::Key << "driven_axle_weight_fraction" << YAML::Value << config.vehicle.drivenAxleWeightFraction
         << YAML::Key << "wheelbase_m" << YAML::Value << config.vehicle.wheelbaseM
         << YAML::Key << "center_of_gravity_height_m" << YAML::Value << config.vehicle.centerOfGravityHeightM
-        << YAML::Key << "maximum_brake_force_n" << YAML::Value << config.vehicle.maximumBrakeForceN << YAML::EndMap
+        << YAML::Key << "maximum_brake_force_n" << YAML::Value << config.vehicle.maximumBrakeForceN;
+    if (config.vehicle.drivenAxleBrakeFraction > 0.0)
+        out << YAML::Key << "driven_axle_brake_fraction" << YAML::Value << config.vehicle.drivenAxleBrakeFraction;
+    out << YAML::EndMap
         << YAML::Key << "intake" << YAML::Value << YAML::BeginMap
         << YAML::Key << "plenum_volume_l" << YAML::Value << config.intake.plenumVolumeLitres
         << YAML::Key << "throttle_diameter_mm" << YAML::Value << config.intake.throttleDiameterMm
@@ -630,7 +666,12 @@ std::string YamlEngineSerializer::encode(const EngineConfig& config) const {
     // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         out << YAML::Key << "throttle_closing_time_constant_s" << YAML::Value << *config.throttleClosingTimeConstantS;
-    out << YAML::EndMap
+    if (config.throttleOpeningTimeConstantS)
+        out << YAML::Key << "throttle_opening_time_constant_s" << YAML::Value << *config.throttleOpeningTimeConstantS;
+    out << YAML::EndMap;
+    if (config.starterFreeSpeedRpm > 0.0)
+        out << YAML::Key << "starter_free_speed_rpm" << YAML::Value << config.starterFreeSpeedRpm;
+    out
         << YAML::Key << "intake_paths" << YAML::Value << YAML::BeginSeq;
     for (const auto& path : config.intakePaths)
         out << YAML::BeginMap << YAML::Key << "id" << YAML::Value << path.id
@@ -1098,6 +1139,8 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         else return { std::nullopt, "Unknown engine layout: " + layout };
         config.idleRpm = engine["idle_rpm"].as<double>(); config.redlineRpm = engine["redline_rpm"].as<double>();
         config.rotatingInertiaKgM2 = engine["rotating_inertia_kg_m2"].as<double>();
+        if (engine["starter_free_speed_rpm"])
+            config.starterFreeSpeedRpm = engine["starter_free_speed_rpm"].as<double>();
         config.frictionCoefficient = engine["friction_coefficient"].as<double>(); config.octaneRating = engine["octane_rating"].as<double>();
         if (engine["ambient_pressure_kpa"]) config.ambientPressureKpa = engine["ambient_pressure_kpa"].as<double>();
         if (engine["ambient_temperature_c"]) config.ambientTemperatureC = engine["ambient_temperature_c"].as<double>();
@@ -1405,6 +1448,14 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             if (transmission["centrifugal_clutch_engage_rpm"])
                 config.transmission.centrifugalClutchEngageRpm =
                     transmission["centrifugal_clutch_engage_rpm"].as<double>();
+            if (transmission["variator_cruise_rpm"])
+                config.transmission.variatorCruiseRpm = transmission["variator_cruise_rpm"].as<double>();
+            if (transmission["variator_full_throttle_rpm"])
+                config.transmission.variatorFullThrottleRpm = transmission["variator_full_throttle_rpm"].as<double>();
+            if (transmission["variator_roller_mass_g"])
+                config.transmission.variatorRollerMassGrams = transmission["variator_roller_mass_g"].as<double>();
+            if (transmission["variator_spring_force_ratio"])
+                config.transmission.variatorSpringForceRatio = transmission["variator_spring_force_ratio"].as<double>();
         }
         if (const auto vehicle = engine["vehicle"]) {
             if (vehicle["mass_kg"]) config.vehicle.massKg = vehicle["mass_kg"].as<double>();
@@ -1427,6 +1478,7 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             if (vehicle["center_of_gravity_height_m"])
                 config.vehicle.centerOfGravityHeightM =
                     vehicle["center_of_gravity_height_m"].as<double>();
+            if (vehicle["driven_axle_brake_fraction"]) config.vehicle.drivenAxleBrakeFraction = vehicle["driven_axle_brake_fraction"].as<double>();
             if (vehicle["maximum_brake_force_n"]) config.vehicle.maximumBrakeForceN = vehicle["maximum_brake_force_n"].as<double>();
         }
         if (const auto valve = engine["exhaust_valve"]) {
@@ -1484,6 +1536,8 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
             config.intake.throttleGamma = intake["throttle_gamma"].as<double>(config.intake.throttleGamma);
             if (intake["throttle_closing_time_constant_s"])
                 config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
+            if (intake["throttle_opening_time_constant_s"])
+                config.throttleOpeningTimeConstantS = intake["throttle_opening_time_constant_s"].as<double>();
         }
         if (const auto paths = engine["intake_paths"]) {
             for (const auto& item : paths) {
@@ -1779,7 +1833,10 @@ EngineDecodeResult YamlEngineSerializer::decode(std::string_view text,
         // The keys neither decoder reads: what the JSON decoder asks of the
         // same engine (both read one vocabulary in one shape).
         std::set<std::string> unread;
-        collectUnreadKeys(document, {}, detail::engineKeyVocabulary(config), unread);
+        std::vector<UnreadEngineSetting::Step> steps;
+        std::vector<UnreadEngineSetting> kept;
+        collectUnreadKeys(document, {}, detail::engineKeyVocabulary(config), unread, steps, kept);
+        config.unreadSettings = std::move(kept);
         EngineDecodeResult decoded(std::move(config));
         decoded.writtenBy = std::move(writtenBy);
         decoded.unknownKeys.assign(unread.begin(), unread.end());

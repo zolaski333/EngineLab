@@ -5,6 +5,7 @@
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
+#include <enginelab/catalog/SessionRecovery.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
@@ -749,6 +750,56 @@ void checkFuelPresets(const EngineCatalogLoadResult& catalogue) {
     }
 }
 
+/** The copy of a session's unsaved edits: every engine comes back with its
+ *  tables, a damaged one leaves the others, no edits leave no file. */
+void checkSessionRecovery() {
+    const Folder folder;
+    const auto file = folder.path / std::filesystem::path(u8"récupération") / "session-0.json";
+    const auto shipped = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
+    require(shipped.entries.size() >= 2, "two catalogue engines");
+    auto first = shipped.entries[0].config;
+    auto second = shipped.entries[1].config;
+    first.idleRpm += 40.0;
+    second.idleRpm += 50.0;
+    calibration::CalibrationStore store;
+    require(store.publish(calibration::makeDefaultEcuCalibration(first), { 0, "test" }).published, "tables published");
+    const std::vector<SessionEditCopy> edits { { first.name, first, store.snapshot(), true },
+                                               { second.name, second, nullptr, false } };
+    const auto older = folder.path / "session-1.json";
+    std::ofstream(older) << "{}";
+    {
+        SessionRecoveryWriter writer(file);
+        writer.submit(edits, { older });
+        writer.flush();
+        require(!std::filesystem::exists(older), "the file these edits replace is removed");
+    }
+    auto read = readSessionRecovery(file);
+    require(read.errors.empty() && read.edits.size() == 2, "both edited engines come back");
+    require(read.edits[0].running && !read.edits[1].running, "which one was running comes back");
+    require(read.edits[0].config.idleRpm == first.idleRpm && read.edits[1].config.idleRpm == second.idleRpm,
+            "the edits come back");
+    require(read.edits[0].calibration && !read.edits[1].calibration, "the tables come back with their engine only");
+    require(!EngineBaseline(first, *read.edits[0].calibration).calibrationDiffers(*store.snapshot()),
+            "the tables come back as they were");
+
+    auto text = encodeSessionRecovery(edits);
+    const auto at = text.find("schema_version");
+    require(at != std::string::npos, "an engine's schema key in the copy");
+    text.replace(at, 6, "damage");
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+    read = readSessionRecovery(file);
+    require(read.errors.size() + read.edits.size() == 2 && !read.edits.empty(), "one damaged engine leaves the other");
+    for (const auto* damaged : { "", "{", "[]", "{\"session_recovery\":1,\"engines\":[3]}", "\xff\xfe" }) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << damaged;
+        read = readSessionRecovery(file);
+        require(read.edits.empty() && !read.errors.empty(), "a damaged copy is an error, not an engine");
+    }
+    SessionRecoveryWriter writer(file);
+    writer.submit({});
+    writer.flush();
+    require(!std::filesystem::exists(file), "no unsaved edits, no file");
+}
+
 int main(int argc, char** argv) {
     // `--report <folder>`: what the app would say about a folder of saved
     // engines (a user's, to diagnose a file missing from the menu).
@@ -805,5 +856,6 @@ int main(int argc, char** argv) {
     checkSavedSound(catalogue);
     checkCatalogueRoundTrip(catalogue);
     checkFuelPresets(catalogue);
+    checkSessionRecovery();
     return 0;
 }

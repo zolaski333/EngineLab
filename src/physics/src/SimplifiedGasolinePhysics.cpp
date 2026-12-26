@@ -207,7 +207,10 @@ CombustionResult SimplifiedGasolinePhysics::evaluateCombustion(
     const auto thermalEfficiency = compressionEfficiency * afrEfficiency * timingEfficiency * damageEfficiency
         * std::clamp(0.72 + burnedFraction * 0.28, 0.60, 1.0);
     const auto workPerCycleJ = fuelMassMg * 1.0e-6 * fuelEnergyJPerKg * thermalEfficiency;
-    const auto indicatedTorque = combustionEnabled ? workPerCycleJ / (4.0 * std::numbers::pi) : 0.0;
+    // The work of a cycle over its radians: 4 pi, 2 pi for a two-stroke, 6 pi
+    // of the shaft for a rotary's face.
+    const auto cycleRadians = cycleDegreesOf(config.cycle) * std::numbers::pi / 180.0;
+    const auto indicatedTorque = combustionEnabled ? workPerCycleJ / cycleRadians : 0.0;
 
     // Knock is resolved in EngineSimulator by the Livengood-Wu end-gas model
     // from each cylinder's actual pressure and temperature. The mean-value
@@ -218,10 +221,6 @@ CombustionResult SimplifiedGasolinePhysics::evaluateCombustion(
     const auto lowSpeedMisfire = std::max(0.0, 420.0 - state.rpm) / 1'500.0;
     const auto misfire = combustionEnabled ? std::clamp(mixtureMisfire + lowSpeedMisfire + knock * 0.07, 0.0, 0.85) : 0.0;
     const auto displacementM3 = std::max(1.0e-6, displacedVolumeM3);
-    // Work per cylinder cycle over the displacement: 4 pi radians per cycle,
-    // 2 pi for a two-stroke.
-    const auto cycleRadians = config.cycle == EngineCycle::twoStroke ? 2.0 * std::numbers::pi
-                                                                     : 4.0 * std::numbers::pi;
     const auto imepBar = indicatedTorque * cycleRadians / displacementM3 / 100'000.0;
     const auto heatOutput = combustionEnabled
         ? std::clamp(fuelMassMg / std::max(1.0, displacedVolumeM3 * 100'000.0), 0.0, 1.5) : 0.0;

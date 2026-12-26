@@ -359,7 +359,8 @@ whole selection too:
 - `Smooth`: each cell becomes the mean of itself and its four neighbours
   (selected or not), read before the pass so the order does not matter;
 - `Interpolate`: fills the selection's rectangle bilinearly from its four
-  corner cells (a curve: linearly between its two ends);
+  corner cells (a curve: linearly between its two ends), by the axes' own
+  values: between 0 and 2,500 rpm, the 800 rpm cell is 32 % of the way;
 - a number in the field beside them, then `Set` (or Enter), `Add` or `%`:
   the selection is set to it, raised by it, or scaled by it in percent. It
   is typed as the cells read (a methanol AFR map in methanol AFR); a decimal
@@ -681,16 +682,6 @@ validation and publishing, and `makeDraft` starts again from a snapshot. The
 interpolation, limits, revision conflicts and concurrent reads.
 
 ## Limitations and next extensions
-
-The tuner is being reworked in four steps (agreed 2026-12-25), the owner
-trying the app between two: (1) the gestures, done: the throttle stays when
-the ECU is clicked, a number typed fills the selection, a drag selects;
-(2) the tuner docked in the main window, done: three layouts, detachable,
-one keyboard for both; (3) the clarity, done: tabs by
-theme, the 3-D relief beside the table with the same selection, unused load
-rows folded, the applied value and why it differs from the map's; (4) editing
-while the dyno holds a speed, done: the torque gained or lost, such runs marked
-as tuning runs.
 
 - the dyno holds a speed at full throttle only: the part-load rows cannot be
   tuned on it;

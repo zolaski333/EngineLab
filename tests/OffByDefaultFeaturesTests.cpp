@@ -61,6 +61,11 @@ constexpr DesignChoice designChoices[] {
     { "engine.thermal.liquid_cooled", "liquid or air cooling" },
     { "engine.transmission.centrifugal_clutch", "a CVT's start clutch kind (a scooter's)" },
     { "engine.transmission.auto_blipper", "the gearbox's shift style" },
+    { "engine.transmission.variator_cruise_rpm", "a CVT's held speed typed in; absent, from idle and limit" },
+    { "engine.transmission.variator_full_throttle_rpm", "a CVT's held speed typed in; absent, from the limit" },
+    { "engine.transmission.variator_roller_mass_g", "a scooter's rollers typed in; absent, sized for the engine" },
+    { "engine.transmission.variator_spring_force_ratio", "a scooter's rear spring against the fitted one" },
+    { "engine.starter_free_speed_rpm", "the starter's speed typed in; absent, 760 rpm" },
     { "engine.camshafts.exhaust_port_diameter_mm", "a port size typed in; absent, derived from the valves" },
     { "engine.banks[].camshafts.exhaust_port_diameter_mm", "a port size typed in; absent, derived" },
     { "engine.camshafts.exhaust_port_head_area_fraction", "a port size typed in; absent, derived" },
@@ -77,6 +82,7 @@ constexpr DesignChoice designChoices[] {
     { "engine.rotary", "a rotary's rotors: the engine's cycle" },
     { "engine.forced_induction.unit_sizes", "turbocharger sizes, all 1 by default: not on or off" },
     { "engine.ignition.knock_limit_curve", "a measured knock limit, written by the designer" },
+    { "engine.vehicle.driven_axle_brake_fraction", "a brake split typed in; 0, derived from the weight" },
 };
 
 [[nodiscard]] std::string parentOf(const std::string& path) {

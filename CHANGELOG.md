@@ -7,6 +7,8 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-26
+
 ### Added
 
 - **Three settings for the pops and bangs**, in the Audio workshop's physics
@@ -18,7 +20,6 @@ file formats, always with an in-memory migration).
 - **ECU tuner: one number into many cells.** Select a block of a map and type:
   Enter sets every selected cell, as one undo step. Dragging the mouse selects
   a block, and a click on a cell selects its number, so typing replaces it.
-
 - **The ECU tuner in the main window.** The status bar's right end, the Tune
   menu or `Ctrl+T` choose between the engine alone, the tuner under the engine
   and the tuner alone; *Detach* moves it to its own window and *Dock* back.
@@ -36,6 +37,27 @@ file formats, always with an in-memory migration).
   tables can be edited and the tuner says what each edit did to the torque,
   and all of them together. Such a run is marked *tuning* among the saved
   runs and in its CSV. A sweep still locks the tables.
+- **A scooter's CVT is no longer a car's.** Its engine speed comes from its
+  rollers' mass and its rear spring, both adjustable, as is the speed its
+  clutch bites at. By default it revs higher foot-light than it did. A car's
+  CVT has the speeds it holds foot-light and flat out.
+- **The throttle's opening time**, beside its closing time: in *Design >
+  Equipment > THROTTLES* and on the throttle body. 0.1 s both ways unless set.
+- **The starter's speed**, on the crankshaft.
+- **The first start says how to start an engine.** Until one has run on this
+  computer, the engine view shows the three steps, with your own keys.
+- **Help in the program**: the ⋯ menu has the user guide, the folder of your
+  own files, and About (version, licence and notices).
+- **A log and incident reports** in `%APPDATA%\EngineLab\logs`: after a
+  crash, the next start says which file to attach to a report. They stay on
+  your computer, and your user folder's name is left out.
+- **Each type of gearbox has its own drawing** in the 3-D view, moving with the
+  engine: a manual's collars, forks and lever; the selector drum and dogs of a
+  sequential or motorcycle box; a dual clutch's two shafts and two clutches,
+  the next gear already locked; an automated manual's hydraulic cylinders; a
+  CVT's cone pulleys and steel belt; a scooter's rollers, rubber belt, spring
+  and centrifugal clutch. The belts run at the radii of the live ratio.
+- **A Gearbox view** beside *Exhaust* looks at it from behind the engine.
 
 ### Changed
 
@@ -63,6 +85,68 @@ file formats, always with an in-memory migration).
   under load while its ECU maps were edited. A throttle held by a key still
   shuts. The clutch and nitrous keys (`Shift`, `Y`, `=`) now act only while the
   main window is the active one: `Shift` in the ECU tuner no longer declutches.
+
+### Fixed
+
+- **Editing a part no longer throws the view away.** A change that restarts the
+  engine (a valve's diameter, for one) keeps the camera, the drawn engine and
+  the selected part.
+- **A big engine says it is being drawn**, with its name and the time so far,
+  instead of an empty view.
+- **The limits of the part editors are wide open**: bore and stroke to a metre,
+  inertia to 20,000 kg.m2, carburettor jets, runners, plenums, throttles, cams,
+  clutch, turbine and exhaust sizes far past any engine built.
+- **Each gearbox shows only its own settings.** A manual one no longer has an
+  ignition cut.
+- **A turbocharger needs a collector of its own.** Several could be fitted on
+  an exhaust with one place; the others had no turbine. The inspector and the
+  designer now say how many fit, and the designer gives a straight engine's
+  parallel turbos a collector each. A sequential pair still shares one. Engine
+  files that already have more load as before.
+- **The starter key does nothing to a running engine.** It opened the cold
+  start's air.
+- The starter motor's hum is gone.
+- Spark plugs grow with a bore past 117 mm, and the rings on some exhaust
+  pipes are gone (they marked a pipe drawn shorter than it is; its inspector
+  says so).
+- **The program starts from a folder with any name.** From a folder with an
+  accent it could miss its engines, and from one named in Greek, Cyrillic or
+  Polish it did not start at all on a French or English Windows. Engines,
+  parts, impulse responses, voicings and the accuracy sheet are now found
+  whatever the folder is called.
+- **Unsaved edits are no longer lost to a crash or a key press.** *Reload
+  engine* (Enter) asks before it drops edits that are not saved. While an
+  engine has some, EngineLab keeps a copy of them every 30 seconds and offers
+  to restore them at the next start if it did not quit normally.
+- **An error in the simulation no longer closes the program.** The engine
+  stops, the sound stops, and your edits can still be saved.
+- **A graphics card that cannot draw the 3-D view shows the 2-D cutaway**
+  with the reason, instead of a black view.
+- **Each cylinder shows its own exhaust temperature**, not the engine's
+  average, and the mean-work torque is right on two-strokes and rotaries.
+- **The exhaust designer splits an engine into as many paths as it has
+  cylinders**; it stopped at eight.
+- **Interpolate in the ECU maps follows the axis values**, not the cell
+  numbers, so unevenly spaced speeds fill in a straight line.
+- With the tyre grip limit on, a two-wheel-drive vehicle brakes on both axles.
+  Only the driven axle braked: a front-driven car needed 60 m to stop from
+  100 km/h where it now takes 41. *Vehicle… > Driven axle braking* sets the
+  split; left at 0 it follows the weight. Nothing changes with the limit off.
+- **Settings this version does not know survive a save.** An engine file from
+  a newer EngineLab lost them as soon as it was saved here. They are still
+  named at the load and change nothing in the engine, but go back where they
+  stood, in JSON and in YAML.
+- **The rev limiter cuts every cylinder alike.** Just under the limit it cut
+  sparks by a fixed clock, and an engine turning in step with it lost the same
+  cylinders over and over: the flat-6 cut one 598 times in 10 s and another 37.
+  The flat-6 and the Audi I5 sound different at the limiter, and turn 1.5 and
+  3.3 % faster there. An engine revved with no load can now bounce on it.
+- **A damaged impulse response no longer freezes the program.** A sound file
+  whose header claims thousands of channels was read for ever; it is refused.
+- **The rev limiter holds in a high gear.** Pulling a car, some engines still
+  gained speed on it, hit the hard cut, fell back and began again. The soft
+  cut now deepens when it does not hold; revved in neutral, the limiter is as
+  it was.
 
 ## [0.16.0] — 2026-12-21
 

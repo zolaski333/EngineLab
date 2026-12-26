@@ -11,6 +11,7 @@
 #include <enginelab/app/Widgets.hpp>
 #include <enginelab/app/Theme.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
+#include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/exhaust/ExhaustPathTopologyEditor.hpp>
 #include <enginelab/exhaust/LegacyExhaustNetwork.hpp>
 
@@ -731,6 +732,43 @@ int main() {
                            return !path.network || enginelab::ExhaustNetworkEditor::crossovers(*path.network).empty();
                        }),
                 "- H/X takes the H off: two paths again, no crossover left");
+    }
+
+    // Sixteen paths on a V16, one a cylinder, by "+ PATH" alone: the button
+    // stopped at eight (audit INT-14).
+    {
+        enginelab::EngineSpec spec;
+        spec.name = "V16 of sixteen stacks";
+        spec.layout = enginelab::EngineLayout::vLayout;
+        spec.cylinderCount = 16;
+        spec.boreMm = 90.0;
+        spec.strokeMm = 88.0;
+        const auto designed = enginelab::designCatalogueEngine(spec, ENGINELAB_CATALOG_ROOT);
+        require(designed.config.has_value(), "a V16 is designed: " + designed.error);
+        std::optional<enginelab::EngineConfig> applied;
+        enginelab::ExhaustDesignerWindow designer(*designed.config, [&applied](const enginelab::EngineConfig& edited) {
+            applied = edited;
+            return true;
+        });
+        juce::Button* newPath = nullptr;
+        juce::Button* applyDesign = nullptr;
+        juce::ComboBox* paths = nullptr;
+        for (auto* item : designer.getContentComponent()->getChildren()) {
+            if (item->getComponentID() == "exhaust-new-path") newPath = dynamic_cast<juce::Button*>(item);
+            else if (item->getComponentID() == "exhaust-apply") applyDesign = dynamic_cast<juce::Button*>(item);
+            else if (item->getComponentID() == "exhaust-path") paths = dynamic_cast<juce::ComboBox*>(item);
+        }
+        require(newPath && applyDesign && paths, "the exhaust designer has + PATH, its paths and Apply");
+        const auto authored = static_cast<int>(designed.config->exhaustPaths.size());
+        for (int row = 0; row < std::max(1, authored); ++row)
+            for (int guard = 0; guard < 16; ++guard) {
+                paths->setSelectedItemIndex(row, juce::sendNotificationSync);
+                if (!newPath->isEnabled()) break;
+                newPath->onClick();
+            }
+        applyDesign->onClick();
+        std::cout << "V16 paths by the button: " << (applied ? applied->exhaustPaths.size() : 0U) << '\n';
+        require(applied && applied->exhaustPaths.size() == 16U, "+ PATH gives a V16 sixteen paths");
     }
 
     // The Equipment window: every part in one place. Nitrous hidden behind

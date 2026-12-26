@@ -599,7 +599,6 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     // 682/559 (sigma 52.8) and the Audi I5 from 760/737 to 718/594. A real
     // start-mode retard is gated on the ECU's run/start state, not on speed.
     const auto softLimit = state.rpm > cutRpm - 220.0 * limiterBandScale;
-    const auto alternatingCut = softLimit && (static_cast<std::uint64_t>(state.simulationTimeSeconds * 120.0) & 1U) != 0U;
     // A quickshifter cuts the way the limiter does: spark, and fuel too
     // unless the limiter keeps it, so a wet cut sends the charge unburnt to
     // the exhaust.
@@ -607,6 +606,32 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     const auto fuelEnabled = controls.ignitionEnabled && !overboostActive
         && (!(limiterActive || shiftCut) || config.ignition.limiterKeepsFuel);
     const auto sparkEnabled = controls.ignitionEnabled && !limiterActive && !shiftCut;
+    // Under the limit, every other spark of each cylinder: the simulator
+    // counts them. A 120 Hz clock did, and an engine whose cycle beat with it
+    // kept losing the same cylinders (audit PHY-10). A diesel has no spark to
+    // cut: only its hard limiter acts.
+    const auto alternatingCut = softLimit && sparkEnabled && fuelEnabled && config.fuel != FuelType::diesel;
+    // Pulling a car in a high gear, half of the torque still gained speed: the
+    // engine climbed to the hard cut in 2-8 s, fell 180 rpm and began again
+    // (owner 2026-12-23). Once the half cut has run a quarter of a second
+    // without holding, it deepens over the band's upper half, to every firing
+    // at the limit, and the engine settles there. A free engine crosses the
+    // band in under a tenth of a second and bounces on the hard cut as before.
+    auto deeperCut = 0.0;
+    if (!alternatingCut) {
+        softLimiterSince_.store(-1.0, std::memory_order_relaxed);
+    } else {
+        constexpr double softLimiterPatienceSeconds = 0.25;
+        auto since = softLimiterSince_.load(std::memory_order_relaxed);
+        if (since < 0.0 || since > state.simulationTimeSeconds) {
+            since = state.simulationTimeSeconds;
+            softLimiterSince_.store(since, std::memory_order_relaxed);
+        }
+        if (!launchActive && state.simulationTimeSeconds - since >= softLimiterPatienceSeconds) {
+            const auto halfBand = 110.0 * limiterBandScale;
+            deeperCut = std::clamp((state.rpm - (cutRpm - halfBand)) / halfBand, 0.0, 1.0);
+        }
+    }
     auto decelerationFuelCut = decelerationFuelCutLatched_.load(
         std::memory_order_relaxed);
     const auto decelerationFuelCutWasActive = decelerationFuelCut;
@@ -879,16 +904,17 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
             * decelerationFuelResume;
     const auto commandedFuelEnabled = overrunAfterfireActive
         || (fuelEnabled && !decelerationFuelCut);
-    const auto commandedSparkEnabled = sparkEnabled && !alternatingCut;
+    const auto commandedSparkEnabled = sparkEnabled;
     const auto wetSparkCutActive =
         config.fuel == FuelType::gasoline
         && config.ignition.limiterKeepsFuel
         && !overrunAfterfireActive
-        && commandedFuelEnabled && !commandedSparkEnabled
+        && commandedFuelEnabled
         && !controls.starterEngaged
-        && (limiterActive || alternatingCut || shiftCut);
+        && (alternatingCut || (!commandedSparkEnabled && (limiterActive || shiftCut)));
     const auto lambdaLearningAllowed = commandedFuelEnabled
         && commandedSparkEnabled
+        && !alternatingCut
         && !decelerationFuelCut
         && decelerationFuelResume > 0.98
         && !(lambdaLearningHold > 0.0)
@@ -944,6 +970,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         .fuelCorrection = fuelCorrection,
         .boostTargetGaugeKpa = -1.0,
     };
+    command.softLimiterDeeperCut = deeperCut;
     // A dual clutch's upshift asks for less torque than the retard floor
     // leaves: the rest is met by suppressing injection on a share of the
     // firings. A cut cylinder's air is no lambda observation.

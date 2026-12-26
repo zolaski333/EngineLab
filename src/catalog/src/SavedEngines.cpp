@@ -1,10 +1,12 @@
 #include <enginelab/catalog/SavedEngines.hpp>
+#include <enginelab/foundation/PathText.hpp>
 
 #include <enginelab/calibration/CalibrationJson.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/serialization/JsonEngineSerializer.hpp>
 #include <enginelab/serialization/YamlEngineSerializer.hpp>
+#include <enginelab/serialization/YamlJson.hpp>
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
@@ -25,80 +27,6 @@ constexpr std::string_view calibrationSuffix = ".ecu.json";
 /** The engine file's member that holds its ECU calibration. */
 constexpr const char* calibrationKey = "ecu_calibration";
 
-/** The calibration's JSON tree in YAML: strings quoted, numbers as JSON
-    writes them (the shortest text that reads back to the same double), so
-    jsonOf() gives the same tree back. */
-void emitYaml(YAML::Emitter& out, const Json& value) {
-    if (value.is_object()) {
-        out << YAML::BeginMap;
-        for (const auto& [key, item] : value.items()) {
-            out << YAML::Key << key << YAML::Value;
-            emitYaml(out, item);
-        }
-        out << YAML::EndMap;
-    } else if (value.is_array()) {
-        // A row of numbers on one line keeps a table readable.
-        if (std::all_of(value.begin(), value.end(), [](const Json& item) { return item.is_primitive(); }))
-            out << YAML::Flow;
-        out << YAML::BeginSeq;
-        for (const auto& item : value) emitYaml(out, item);
-        out << YAML::EndSeq;
-    } else if (value.is_string()) {
-        out << YAML::DoubleQuoted << value.get<std::string>();
-    } else if (value.is_null()) {
-        out << YAML::Null;
-    } else {
-        out << value.dump();
-    }
-}
-
-/** How far jsonOf() goes into a YAML tree. An alias may point back at its
-    own sequence (`&loop [*loop]`): the tree never ends, and the recursion ran
-    the stack out and ended the process (audit PG-07). Aliases repeated level
-    after level grow as a power instead. The tables nest four deep and hold
-    a few thousand values. */
-struct JsonOfBudget final {
-    static constexpr std::size_t maximumDepth { 64 };
-    std::size_t nodesLeft { 1'000'000 };
-};
-
-[[nodiscard]] Json jsonOf(const YAML::Node& node, JsonOfBudget& budget, std::size_t depth) {
-    if (depth > JsonOfBudget::maximumDepth) throw std::runtime_error("the ECU tables nest too deep (an alias loop?)");
-    if (budget.nodesLeft == 0) throw std::runtime_error("the ECU tables hold too many values (repeated aliases?)");
-    --budget.nodesLeft;
-    switch (node.Type()) {
-    case YAML::NodeType::Map: {
-        auto object = Json::object();
-        for (const auto& item : node)
-            object[item.first.as<std::string>()] = jsonOf(item.second, budget, depth + 1);
-        return object;
-    }
-    case YAML::NodeType::Sequence: {
-        auto array = Json::array();
-        for (const auto& item : node) array.push_back(jsonOf(item, budget, depth + 1));
-        return array;
-    }
-    case YAML::NodeType::Scalar: {
-        const auto& text = node.Scalar();
-        // A quoted scalar is a string whatever it holds.
-        if (node.Tag() == "!") return text;
-        if (text == "true") return true;
-        if (text == "false") return false;
-        if (text == "~" || text == "null") return nullptr;
-        auto number = Json::parse(text, nullptr, false);
-        if (!number.is_discarded() && number.is_number()) return number;
-        return text;
-    }
-    default:
-        return nullptr;
-    }
-}
-
-[[nodiscard]] Json jsonOf(const YAML::Node& node) {
-    JsonOfBudget budget;
-    return jsonOf(node, budget, 0);
-}
-
 [[nodiscard]] std::string lowercase(std::string text) {
     for (auto& character : text) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
     return text;
@@ -108,14 +36,9 @@ struct JsonOfBudget final {
     return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
 }
 
-[[nodiscard]] std::filesystem::path pathFromUtf8(std::string_view text) {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
-}
-
 /** A file name for a message, whatever characters it holds. */
 [[nodiscard]] std::string nameOf(const std::filesystem::path& file) {
-    const auto name = file.filename().u8string();
-    return std::string(reinterpret_cast<const char*>(name.data()), name.size());
+    return pathText(file.filename());
 }
 
 [[nodiscard]] std::string trimmed(std::string_view text) {
@@ -123,26 +46,6 @@ struct JsonOfBudget final {
     if (first == std::string_view::npos) return {};
     const auto last = text.find_last_not_of(" \t");
     return std::string(text.substr(first, last - first + 1));
-}
-
-/** Writes `text` beside `file`, then renames it over `file`. */
-[[nodiscard]] std::optional<std::string> writeReplacing(const std::filesystem::path& file, std::string_view text) {
-    auto temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) return "cannot write " + nameOf(temporary);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        if (!out) return "cannot write " + nameOf(temporary);
-    }
-    std::error_code error;
-    std::filesystem::rename(temporary, file, error);
-    if (error) {
-        std::filesystem::remove(temporary, error);
-        return "cannot replace " + nameOf(file);
-    }
-    return std::nullopt;
 }
 
 [[nodiscard]] std::optional<std::string> readText(const std::filesystem::path& file, std::string& text) {
@@ -165,6 +68,25 @@ struct JsonOfBudget final {
     return text;
 }
 } // namespace
+
+std::optional<std::string> writeFileReplacing(const std::filesystem::path& file, std::string_view text) {
+    auto temporary = file;
+    temporary += ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) return "cannot write " + nameOf(temporary);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        if (!out) return "cannot write " + nameOf(temporary);
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, file, error);
+    if (error) {
+        std::filesystem::remove(temporary, error);
+        return "cannot replace " + nameOf(file);
+    }
+    return std::nullopt;
+}
 
 std::filesystem::path savedEngineFile(const std::filesystem::path& folder, std::string_view name) {
     std::string stem;
@@ -328,7 +250,7 @@ std::optional<std::string> saveEngine(const std::filesystem::path& engineFile, c
     if (text.size() > maximumFileBytes && format == EngineFileFormat::json) text = Json::parse(text).dump();
     if (text.size() > maximumFileBytes)
         return nameOf(engineFile) + " would exceed the 2 MiB limit of a saved engine";
-    if (auto failed = writeReplacing(engineFile, text)) return failed;
+    if (auto failed = writeFileReplacing(engineFile, text)) return failed;
     // An older save's tables beside it would outlive the ones now inside.
     std::filesystem::remove(savedCalibrationFile(engineFile), error);
     return std::nullopt;

@@ -1,5 +1,7 @@
 #include <enginelab/app/MainComponent.hpp>
+#include <enginelab/app/EngineScene.hpp>
 #include <enginelab/app/Theme.hpp>
+#include <enginelab/foundation/PathText.hpp>
 #include <enginelab/foundation/ThreadScheduling.hpp>
 #include <enginelab/gasdynamics/ExhaustNetworkLayout.hpp>
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
@@ -40,20 +42,6 @@ constexpr std::array<std::uint32_t, 8> curveColours {
     0xfff26b38, 0xff40c4ff, 0xff9ccc65, 0xffffca28, 0xffab76ff, 0xffff6e9d, 0xff26d7ae, 0xffef5350
 };
 [[nodiscard]] juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
-[[nodiscard]] std::filesystem::path resolveCatalogRoot() {
-    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-    const std::array<std::filesystem::path, 4> candidates {
-        std::filesystem::path(executable.getParentDirectory().getFullPathName().toStdString()),
-        std::filesystem::path(executable.getParentDirectory().getParentDirectory().getFullPathName().toStdString()),
-        std::filesystem::path(ENGINELAB_CATALOG_ROOT),
-        std::filesystem::current_path()
-    };
-    for (const auto& candidate : candidates)
-        if (std::filesystem::is_directory(candidate / "engines")
-            && std::filesystem::is_directory(candidate / "parts")) return candidate;
-    return std::filesystem::path(ENGINELAB_CATALOG_ROOT);
-}
-
 [[nodiscard]] juce::String utf8(const std::string& text) { return juce::String::fromUTF8(text.c_str()); }
 
 /** The view's fine exhaust mesh, never coarser than `config`'s production
@@ -83,9 +71,30 @@ constexpr std::array<std::uint32_t, 8> curveColours {
 #if defined(_WIN32)
     return juce::File(juce::String(path.wstring().c_str()));
 #else
-    return juce::File(juce::String::fromUTF8(path.string().c_str()));
+    return juce::File(juce::String::fromUTF8(pathText(path).c_str()));
 #endif
 }
+
+[[nodiscard]] std::filesystem::path resolveCatalogRoot() {
+    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    const std::array<std::filesystem::path, 4> candidates {
+        pathOf(executable.getParentDirectory()),
+        pathOf(executable.getParentDirectory().getParentDirectory()),
+        std::filesystem::path(ENGINELAB_CATALOG_ROOT),
+        std::filesystem::current_path()
+    };
+    for (const auto& candidate : candidates)
+        if (std::filesystem::is_directory(candidate / "engines")
+            && std::filesystem::is_directory(candidate / "parts")) return candidate;
+    return std::filesystem::path(ENGINELAB_CATALOG_ROOT);
+}
+
+/** The user's own files: saved engines, settings, recovery copies. */
+[[nodiscard]] juce::File userFolder() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("EngineLab");
+}
+
+[[nodiscard]] juce::File engineStartedMarker() { return userFolder().getChildFile("engine-started"); }
 
 /** Where "Save engine" writes. */
 [[nodiscard]] juce::File savedEnginesFolder() {
@@ -107,6 +116,8 @@ constexpr std::array<std::uint32_t, 8> curveColours {
 }
 
 MainComponent::MainComponent() {
+    startup_ = ui::parseStartupOptions(juce::JUCEApplicationBase::getCommandLineParameterArray());
+    openLog();
     catalogRoot_ = resolveCatalogRoot();
     const auto savedEngineErrors = loadPresets();
     config_ = presets_[std::min<std::size_t>(1, presets_.size() - 1)].config;
@@ -272,7 +283,11 @@ MainComponent::MainComponent() {
     status_.onLayout = [this](ui::MainLayout layout) { setMainLayout(layout); };
     refreshKeyCaps();
 
-    selectEngine(std::min(1, static_cast<int>(presets_.size()) - 1));
+    selectEngine(startup_ ? 0 : std::min(1, static_cast<int>(presets_.size()) - 1));
+    if (startup_) {
+        runStartupReport();
+        return;
+    }
     if (!savedEngineErrors.isEmpty())
         showError(utf8("Engine files"), savedEngineErrors.joinIntoString("\n"));
     {
@@ -288,12 +303,237 @@ MainComponent::MainComponent() {
         layout_.load();
         if (layout_.layout != ui::MainLayout::engine) setMainLayout(layout_.layout);
     }
+    // A scripted scene is not a session of the user's.
+    if (!bench_)
+        startSessionRecovery(userFolder().getChildFile("recovery"));
+    if (!bench_ && ui::StartHint::needed(engineStartedMarker())) viewport_.addAndMakeVisible(startHint_);
+    resized();
     startTimerHz(30);
-    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] { if (safe) safe->grabKeyboardFocus(); });
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
+        if (!safe) return;
+        safe->grabKeyboardFocus();
+        safe->offerSessionRecovery();
+    });
+}
+
+void MainComponent::openLog() {
+    const auto arguments = juce::JUCEApplicationBase::getCommandLineParameterArray();
+    const auto folder = startup_ ? startup_->logFolder
+        : arguments.contains("--ui-bench") ? std::optional<juce::File> {} : userFolder().getChildFile("logs");
+    if (!folder) return;
+    log_ = std::make_unique<AppLog>(*folder);
+    installIncidentReport(*folder, ProjectInfo::versionString);
+    log("EngineLab " + juce::String(ProjectInfo::versionString) + ", " + juce::SystemStats::getOperatingSystemName()
+        + ", " + juce::SystemStats::getCpuModel().trim() + ", " + juce::String(juce::SystemStats::getNumCpus())
+        + " threads, " + juce::String(juce::SystemStats::getMemorySizeInMegabytes()) + " MB");
+    log("Program: " + juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName());
+    if (log_->newIncident() != juce::File()) log("Last time ended on an error: " + log_->newIncident().getFileName());
+}
+
+juce::String MainComponent::incidentNotice() const {
+    if (!log_ || log_->newIncident() == juce::File()) return {};
+    return utf8("EngineLab stopped on an error last time. The report is in ") + log_->newIncident().getFullPathName()
+        + utf8("; it stays on this computer. Attach it to an issue on the project page to have the error looked at.");
+}
+
+void MainComponent::checkSimulation() {
+    if (!graphicsLogged_ && viewport_.graphicsCard().isNotEmpty()) {
+        graphicsLogged_ = true;
+        log("Graphics: " + viewport_.graphicsCard());
+    }
+    if (simulationFailureSaid_ || !runtime_) return;
+    const auto failure = runtime_->failure();
+    if (!failure) return;
+    simulationFailureSaid_ = true;
+    shutdownAudio(); // nothing feeds it any more
+    showError(utf8("The simulation stopped"),
+        utf8(config_.name) + utf8(": ") + utf8(*failure)
+            + utf8(".\n\nReload the engine (Enter) or choose another one to go on. Your edits are kept."));
+}
+
+void MainComponent::runStartupReport() {
+    const auto& options = *startup_;
+    recoveryPeriodSeconds_ = options.recoverySeconds;
+    if (options.recoveryFolder) startSessionRecovery(*options.recoveryFolder);
+    recoveredCount_ = recoveredEdits_.size();
+    if (recoveryPending_) answerSessionRecovery(options.recover);
+    if (options.probeEdit) {
+        auto edited = config_;
+        edited.idleRpm += 10.0;
+        (void)applyEngineEdit(edited);
+        (void)keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+    }
+    if (options.probeView.isNotEmpty()) {
+        using Refused = ui::EngineSceneRenderer::RefusedTargets;
+        viewport_.refuseTargetsForTest(options.probeView == "all" ? Refused::all
+            : options.probeView == "multisampled" ? Refused::multisampled : Refused::none);
+        startTimerHz(30);
+        juce::Timer::callAfterDelay(3'000, [safe = juce::Component::SafePointer<MainComponent>(this)] {
+            if (safe) safe->writeStartupReport();
+            juce::JUCEApplicationBase::quit();
+        });
+        return;
+    }
+    writeStartupReport();
+    if (options.probeEdit) startTimerHz(30); // until the test kills it
+    else if (options.probeCrash == "runtime") {
+        runtime_->failNextStepForTest();
+        startTimerHz(30); // timerCallback finds it and quits
+    } else juce::MessageManager::callAsync([kind = options.probeCrash] {
+        ui::crashForTest(kind);
+        juce::JUCEApplicationBase::quit();
+    });
+}
+
+void MainComponent::writeStartupReport() {
+    updateModified();
+    juce::String text;
+    text << "version=" << ProjectInfo::versionString << "\n"
+         << "catalogue=" << fileOf(catalogRoot_).getFullPathName() << "\n"
+         << "engine=" << utf8(config_.name) << "\n"
+         << "idle_rpm=" << juce::roundToInt(config_.idleRpm) << "\n"
+         << "modified=" << (configModified_ || calibrationModified_ ? 1 : 0) << "\n"
+         << "recovered=" << static_cast<int>(recoveredCount_) << "\n"
+         << "recovery_errors=" << recoveryErrors_.size() << "\n"
+         << "incident=" << (log_ && log_->newIncident() != juce::File() ? 1 : 0) << "\n"
+         << "view=" << viewport_.rendererStatus() << "\n"
+         << "impulse_response=" << impulseResponseStatus_ << "\n"
+         << "accuracy_rows="
+         << static_cast<int>(loadAccuracySheet(accuracySheetFile(fileOf(catalogRoot_))).engines.size()) << "\n";
+    if (!startup_->report.replaceWithText(text)) std::cerr << "--startup-report: cannot write the file\n";
+}
+
+void MainComponent::startSessionRecovery(const juce::File& folder) {
+    constexpr int maximumSessions = 16;
+    const auto lockPrefix = "EngineLab-recovery-" + juce::String::toHexString(folder.getFullPathName().hashCode64()) + "-";
+    std::filesystem::path own;
+    for (int session = 0; session < maximumSessions; ++session) {
+        auto lock = std::make_unique<juce::InterProcessLock>(lockPrefix + juce::String(session));
+        if (!lock->enter(0)) continue; // another EngineLab is running with it
+        const auto file = folder.getChildFile("session-" + juce::String(session) + ".json");
+        if (file.existsAsFile()) recoveredFiles_.push_back(pathOf(file));
+        if (!recoveryLock_) {
+            recoveryLock_ = std::move(lock);
+            own = pathOf(file);
+        } else {
+            lock->exit();
+        }
+    }
+    if (!recoveryLock_) return;
+    recovery_ = std::make_unique<SessionRecoveryWriter>(own);
+    for (const auto& file : recoveredFiles_) {
+        auto read = readSessionRecovery(file);
+        for (const auto& error : read.errors) recoveryErrors_.add(utf8(error));
+        if (!read.errors.empty()) {
+            // Kept for whoever wants to look at it, never read again.
+            const auto damaged = fileOf(file);
+            (void)damaged.copyFileTo(damaged.getSiblingFile(damaged.getFileName() + ".unreadable"));
+        }
+        std::move(read.edits.begin(), read.edits.end(), std::back_inserter(recoveredEdits_));
+    }
+    recoveryPending_ = !recoveredEdits_.empty();
+    if (!recoveryPending_) copySessionEdits(std::exchange(recoveredFiles_, {}));
+}
+
+void MainComponent::offerSessionRecovery() {
+    const auto unreadable = recoveryErrors_.isEmpty() ? juce::String()
+        : utf8("\n\nNot readable, and set aside: ") + recoveryErrors_.joinIntoString("; ");
+    if (!recoveryPending_) {
+        if (!recoveryErrors_.isEmpty())
+            showError(utf8("Unsaved edits not recovered"),
+                utf8("EngineLab did not quit normally last time, and its copy of the unsaved edits could not be read.")
+                    + unreadable);
+        else if (const auto incident = incidentNotice(); incident.isNotEmpty())
+            showError(utf8("EngineLab stopped last time"), incident);
+        return;
+    }
+    juce::StringArray names;
+    for (const auto& edit : recoveredEdits_) names.addIfNotAlreadyThere(utf8(edit.name));
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    ui::showOkCancel(this, juce::MessageBoxIconType::QuestionIcon, utf8("Restore unsaved edits?"),
+        utf8("EngineLab did not quit normally last time. Edits not saved: ") + names.joinIntoString(utf8(", "))
+            + utf8(".") + unreadable
+            + (incidentNotice().isEmpty() ? juce::String() : utf8("\n\n") + incidentNotice()),
+        utf8("Restore"), utf8("Discard"),
+        [safe](bool accepted) {
+            if (!safe) return;
+            safe->answerSessionRecovery(accepted);
+            safe->grabKeyboardFocus();
+        });
+}
+
+void MainComponent::answerSessionRecovery(bool restore) {
+    if (!recoveryPending_) return;
+    recoveryPending_ = false;
+    auto edits = std::exchange(recoveredEdits_, {});
+    auto files = std::exchange(recoveredFiles_, {});
+    if (!restore) {
+        copySessionEdits(std::move(files));
+        return;
+    }
+    juce::StringArray notRestored;
+    // The engines kept for later first: the running one is switched to last.
+    std::stable_partition(edits.begin(), edits.end(), [](const RecoveredEdit& edit) { return !edit.running; });
+    for (auto& edit : edits) {
+        (void)restoreAudioVoicing(edit.config, catalogRoot_);
+        auto store = storeFor(Preset { edit.config, edit.calibration, {} });
+        const auto index = presetIndexOf(edit.name);
+        if (index >= 0 && index != selectedPresetIndex_ && !edit.running) {
+            sessionEdits_.insert_or_assign(edit.name, SessionEdit { edit.config, std::move(store) });
+            continue;
+        }
+        if (!switchEngine(edit.config, std::move(store), std::nullopt)) {
+            notRestored.add(utf8(edit.name));
+            continue;
+        }
+        if (selectedPresetIndex_ < 0) {
+            // An engine of no file: nothing on disk is what it is now.
+            baseline_ = {};
+            configChanged_ = true;
+        }
+    }
+    refreshEngineChoices();
+    updateModified();
+    if (notRestored.isEmpty()) {
+        copySessionEdits(std::move(files));
+        return;
+    }
+    // Their copy is kept beside, whole.
+    for (const auto& file : files) {
+        const auto kept = fileOf(file);
+        (void)kept.copyFileTo(kept.getSiblingFile(kept.getFileName() + ".not-restored"));
+    }
+    copySessionEdits(std::move(files));
+    showError(utf8("Edits not restored"), notRestored.joinIntoString(", ")
+        + utf8(": the engine did not start. The copy stays in ") + fileOf(recovery_->file()).getParentDirectory().getFullPathName());
+}
+
+void MainComponent::copySessionEdits(std::vector<std::filesystem::path> replaced) {
+    if (!recovery_ || recoveryPending_) return;
+    nextRecoveryCopyMs_ = juce::Time::getMillisecondCounterHiRes() + recoveryPeriodSeconds_ * 1'000.0;
+    updateModified();
+    std::vector<SessionEditCopy> edits;
+    if (runtime_ && (configModified_ || calibrationModified_)) {
+        const auto name = selectedPresetIndex_ >= 0
+            ? presets_[static_cast<std::size_t>(selectedPresetIndex_)].config.name : config_.name;
+        edits.push_back({ name, config_, runtime_->calibrationStore()->snapshot(), true });
+    }
+    for (const auto& [name, edit] : sessionEdits_)
+        if (edits.empty() || edits.front().name != name)
+            edits.push_back({ name, edit.config, edit.calibration ? edit.calibration->snapshot() : nullptr, false });
+    recovery_->submit(std::move(edits), std::move(replaced));
 }
 
 MainComponent::~MainComponent() {
     stopTimer();
+    log("Quit normally");
+    // Quitting normally: the edits were saved, or given up when asked. An
+    // offer not answered yet is made again at the next start.
+    if (recovery_ && !recoveryPending_) {
+        recovery_->submit({});
+        recovery_->flush();
+    }
+    recovery_.reset();
     stopEngineScriptWatcher();
     audioWorkshopWindow_.reset();
     exhaustDesignerWindow_.reset();
@@ -304,6 +544,7 @@ MainComponent::~MainComponent() {
     dataLogViewerWindow_.reset();
     accuracySheetWindow_.reset();
     whySoundWindow_.reset();
+    helpWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
     ecuTuner_.reset();
@@ -342,7 +583,7 @@ juce::StringArray MainComponent::loadPresets() {
         else lines.add(utf8(error));
     for (const auto& warning : saved.warnings) lines.add(utf8("Corrected: ") + utf8(warning));
     // Loaded, but without settings this version does not read (a newer
-    // EngineLab's): said, and a save drops them.
+    // EngineLab's): said, and a save writes them back.
     for (const auto& line : saved.unreadKeys) lines.add(utf8("Not read: ") + utf8(line));
     for (auto& engine : saved.engines) {
         // The menu tells engines apart by name.
@@ -479,6 +720,7 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
         ? runtime_->calibrationStore() : std::move(calibration);
     try {
         normaliseEngineConfig(canonicalConfig);
+        setIncidentEngine(utf8(canonicalConfig.name));
         if (const auto error = validateEngineConfig(canonicalConfig))
             throw std::invalid_argument(*error);
         EngineSimulatorOptions options;
@@ -499,6 +741,8 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     collectFinishedRuns();
     audio_.reset(); runtime_.reset();
     config_ = std::move(canonicalConfig);
+    simulationFailureSaid_ = false;
+    log("Engine: " + utf8(config_.name));
     const auto diesel = config_.fuel == FuelType::diesel;
     controls_.afrTrim.slider.setRange(diesel ? 0.0 : -3.0, diesel ? 15.0 : 3.0, 0.1);
     if (!preserveCalibration)
@@ -554,7 +798,9 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     selectedPresetIndex_ = presetIndexOf(config_.name);
     topBar_.setEngine(config_, selectedPresetIndex_);
     const auto handed = juce::Time::getMillisecondCounterHiRes();
-    viewport_.setEngine(config_);
+    // An edit keeps the view it was made in.
+    if (preserveCalibration) viewport_.setEditedEngine(config_);
+    else viewport_.setEngine(config_);
     viewport_.refresh();
     lastLoadViewMs_ = juce::Time::getMillisecondCounterHiRes() - handed;
     configChanged_ = true;
@@ -704,6 +950,7 @@ bool MainComponent::applySettingsEdit(const EngineConfig& edited) {
     config_.exhaustAfterfire = running.exhaustAfterfire;
     config_.crankshafts = running.crankshafts;
     config_.rotatingInertiaKgM2 = running.rotatingInertiaKgM2;
+    config_.starterFreeSpeedRpm = running.starterFreeSpeedRpm;
     config_.ambientPressureKpa = running.ambientPressureKpa;
     config_.ambientTemperatureC = running.ambientTemperatureC;
     config_.transmission = running.transmission;
@@ -729,6 +976,7 @@ bool MainComponent::applyIntakeEdit(const EngineConfig& edited) {
     config_.plenumVolumeLitres = running.plenumVolumeLitres;
     config_.throttleDiameterMm = running.throttleDiameterMm;
     config_.throttleClosingTimeConstantS = running.throttleClosingTimeConstantS;
+    config_.throttleOpeningTimeConstantS = running.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size() && index < running.cylinders.size(); ++index) {
         config_.cylinders[index].intakeRunnerLengthMm = running.cylinders[index].intakeRunnerLengthMm;
         config_.cylinders[index].intakeRunnerDiameterMm = running.cylinders[index].intakeRunnerDiameterMm;
@@ -860,6 +1108,7 @@ void MainComponent::refreshRuntimeHealth() {
 void MainComponent::refreshKeyCaps() {
     controls_.setKeyCaps(actionMap_);
     side_.audio.setKeyCaps(actionMap_);
+    startHint_.setLines(ui::startHintLines(actionMap_));
 }
 
 void MainComponent::configureImpulseResponse() {
@@ -871,7 +1120,7 @@ void MainComponent::configureImpulseResponse() {
     std::size_t authoredCount = 0;
     std::size_t loadedCount = 0;
 
-    const auto catalogRootFile = juce::File(juce::String(catalogRoot_.string()));
+    const auto catalogRootFile = fileOf(catalogRoot_);
     const auto configuredPaths = config_.exhaustPaths.size();
     // The physical renderer already owns pipe propagation and radiation. An IR
     // is therefore a measured downstream environment/system response, never a
@@ -939,6 +1188,8 @@ void MainComponent::configureImpulseResponse() {
 }
 
 void MainComponent::showError(const juce::String& title, const juce::String& message) {
+    log("Message: " + title + ": " + message);
+    if (startup_) return; // a test has nobody to answer it
     ui::showMessage(this, juce::MessageBoxIconType::WarningIcon, title, message);
 }
 
@@ -1337,7 +1588,7 @@ void MainComponent::showAccuracySheet() {
     const auto running = utf8(config_.name);
     if (!accuracySheetWindow_)
         accuracySheetWindow_ = std::make_unique<AccuracySheetWindow>(
-            loadAccuracySheet(accuracySheetFile(juce::File(juce::String(catalogRoot_.string())))), running);
+            loadAccuracySheet(accuracySheetFile(fileOf(catalogRoot_))), running);
     accuracySheetWindow_->setRunningEngine(running);
     accuracySheetWindow_->setVisible(true);
     accuracySheetWindow_->toFront(true);
@@ -1535,10 +1786,58 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     }
     else if (id == "settings.keyBindings") showKeyBindingsEditor();
     else if (id == "window.offByDefault") showOffByDefaultWindow();
+    else if (id == "help.guide") showUserGuide();
+    else if (id == "help.folder") openUserFolder();
+    else if (id == "help.about") showAbout();
     else if (id == "view.fullScreen") {
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
             window->setFullScreen(!window->isFullScreen());
     } else jassertfalse; // an entry TopMenus lists and nothing runs
+}
+
+void MainComponent::showUserGuide() {
+    const auto file = fileOf(catalogRoot_).getChildFile("docs").getChildFile("user-guide.md");
+    if (!file.existsAsFile()) {
+        showError(utf8("User guide not found"),
+            utf8("It is expected in ") + file.getFullPathName() + utf8(", as the release archive has it."));
+        return;
+    }
+    if (!helpWindow_) helpWindow_ = std::make_unique<HelpWindow>();
+    helpWindow_->show("User guide", ui::readableMarkdown(file.loadFileAsString()));
+}
+
+void MainComponent::showAbout() {
+    const auto version = "EngineLab " + juce::String(ProjectInfo::versionString);
+    auto page = ui::readableMarkdown("# " + version
+        + "\n\nAn engine simulator whose sound comes from the simulated gas dynamics.\n\n"
+          "Project page, source code and issues: https://github.com/zolaski333/EngineLab\n\n"
+          "Everything runs on this computer: nothing is sent.\n");
+    for (const auto* name : { "LICENSE.md", "THIRD_PARTY_NOTICES.md" }) {
+        const auto file = fileOf(catalogRoot_).getChildFile(name);
+        const auto part = ui::readableMarkdown(file.existsAsFile() ? file.loadFileAsString()
+            : juce::String(name) + " is missing beside the program.");
+        page.insert(page.end(), part.begin(), part.end());
+    }
+    if (!helpWindow_) helpWindow_ = std::make_unique<HelpWindow>();
+    helpWindow_->show("About EngineLab", page,
+        version + ", " + juce::SystemStats::getOperatingSystemName());
+}
+
+void MainComponent::openUserFolder() {
+    const auto folder = userFolder();
+    (void)folder.createDirectory();
+    folder.revealToUser();
+}
+
+void MainComponent::updateStartHint() {
+    if (startHint_.getParentComponent() == nullptr) return;
+    const auto& state = model_.state;
+    const auto cranking = starterKeyDown_ || controls_.starter.getState() == juce::Button::buttonDown;
+    const auto runs = !cranking && state.rpm > 0.7 * config_.idleRpm;
+    ticksRunning_ = runs ? ticksRunning_ + 1 : 0;
+    if (ticksRunning_ < 30) return; // one second on its own
+    viewport_.removeChildComponent(&startHint_);
+    ui::StartHint::done(engineStartedMarker());
 }
 
 bool MainComponent::loadListeningRoomFile(const juce::File& file) {
@@ -1679,7 +1978,7 @@ void MainComponent::pollEngineScript() {
     for (std::size_t index = 0; index < count; ++index) {
         const auto& diagnostic = reload->diagnostics[index];
         if (message.isNotEmpty()) message << "\n";
-        message << juce::String(diagnostic.location.source.string()) << ':'
+        message << utf8(pathText(diagnostic.location.source)) << ':'
                 << juce::String(static_cast<int>(diagnostic.location.line)) << ':'
                 << juce::String(static_cast<int>(diagnostic.location.column)) << "  "
                 << juce::String(diagnostic.code) << "  " << juce::String(diagnostic.message);
@@ -1832,7 +2131,7 @@ void MainComponent::openCalibrationFile(const juce::File& file) {
     calibration::addMissingDefaultSettings(draft, config_);
     const auto lost = baseline_.calibrationDiffers(*runtime_->calibrationStore()->snapshot())
         ? utf8("the ECU tables of ") + utf8(config_.name) : juce::String {};
-    const auto source = pathOf(file).string();
+    const auto source = pathText(pathOf(file));
     confirmReplacing(lost, [this, draft = std::move(draft), source] {
         if (!runtime_ || runtime_->dynoRunning()) return;
         const auto published = runtime_->calibrationStore()->publish(draft, { {}, source });
@@ -1944,6 +2243,29 @@ void MainComponent::reloadEngine() {
         showError(utf8("Change rejected"), utf8("Stop the dyno before replacing the engine configuration."));
         return;
     }
+    // Return is a key anyone may press: it does not drop edits by itself
+    // (audit INT-02).
+    if (selectedPresetIndex_ < 0 || !runningEngineModified()) {
+        reloadEngineNow();
+        return;
+    }
+    if (replaceDialogOpen_) return;
+    replaceDialogOpen_ = true;
+    auto safe = juce::Component::SafePointer<MainComponent>(this);
+    ui::showOkCancel(this, juce::MessageBoxIconType::WarningIcon, utf8("Reload without saving?"),
+        utf8("Edits not saved: ") + utf8(config_.name)
+            + utf8(". They are lost if the engine is reloaded; Save engine (Ctrl+S) keeps them."),
+        utf8("Reload"), utf8("Cancel"),
+        [safe](bool accepted) {
+            if (!safe) return;
+            safe->replaceDialogOpen_ = false;
+            if (accepted) safe->reloadEngineNow();
+            safe->grabKeyboardFocus();
+        });
+}
+
+void MainComponent::reloadEngineNow() {
+    if (runtime_ && runtime_->dynoRunning()) return; // started while the question was open
     if (selectedPresetIndex_ >= 0) {
         // The engine as it is on disk: its unsaved edits are dropped.
         const auto name = presets_[static_cast<std::size_t>(selectedPresetIndex_)].config.name;
@@ -2122,6 +2444,7 @@ void MainComponent::writeSavedEngine(std::string name, std::filesystem::path fil
     topBar_.setEngine(config_, selectedPresetIndex_);
     setBaseline(config_, tables);
     refreshEngineChoices();
+    copySessionEdits();
 }
 
 void MainComponent::deleteSavedEngine() {
@@ -2581,6 +2904,10 @@ void MainComponent::timerCallback() {
     side_.refresh();
     if (vehicleWindow_ && vehicleWindow_->isVisible()) vehiclePanel_.refresh();
     status_.refresh();
+    if (recovery_ && juce::Time::getMillisecondCounterHiRes() >= nextRecoveryCopyMs_) copySessionEdits();
+    updateStartHint();
+    checkSimulation();
+    if (startup_ && simulationFailureSaid_) juce::JUCEApplicationBase::quit();
     if (bench_) stepUiBench();
 }
 
@@ -2611,6 +2938,15 @@ void MainComponent::stepUiBench() {
                     selectEngine(static_cast<int>(index));
                     break;
                 }
+            }
+        }
+        if (settings.gearbox.isNotEmpty()) {
+            auto edited = config_;
+            const auto scooter = settings.gearbox == "scooter";
+            if (const auto style = parseShiftStyle(scooter ? "cvt" : settings.gearbox.toStdString())) {
+                edited.transmission.shiftStyle = *style;
+                edited.transmission.centrifugalClutch = scooter;
+                (void)applyConfig(edited, false, true);
             }
         }
         if (auto* window = findParentComponentOfClass<juce::ResizableWindow>()) {
@@ -2669,6 +3005,14 @@ void MainComponent::stepUiBench() {
             else if (settings.open == "vehicle") showVehicleWindow();
             else if (settings.open == "audio") showAudioWorkshop();
             else if (settings.open == "designer") showEngineDesigner();
+            static const std::array<std::pair<const char*, render::PartRole>, 5> benchParts { {
+                { "crankshaft", render::PartRole::crankshaft }, { "gearbox", render::PartRole::gearbox },
+                { "turbo", render::PartRole::turbo }, { "plug", render::PartRole::sparkPlug },
+                { "throttle", render::PartRole::throttlePlate } } };
+            for (const auto& [name, role] : benchParts)
+                if (settings.part == name) (void)viewport_.showPart(role);
+            static const juce::StringArray views { "front", "side", "3/4", "exhaust", "gearbox" };
+            if (views.contains(settings.view)) viewport_.showView(views.indexOf(settings.view));
             if (auto* window = toolWindow()) {
                 window->setAlwaysOnTop(true);
                 if (auto* main = findParentComponentOfClass<juce::TopLevelWindow>()) {
@@ -2796,5 +3140,8 @@ void MainComponent::resized() {
     if (!areas.viewport.isEmpty()) viewport_.setBounds(areas.viewport);
     layoutDivider_.setBounds(areas.divider);
     if (ecuTuner_ && ecuTuner_->docked() && !areas.ecu.isEmpty()) ecuTuner_->setBounds(areas.ecu);
+    // Above the view's information line.
+    startHint_.setBounds(viewport_.getLocalBounds().withTrimmedBottom(44)
+        .removeFromBottom(ui::StartHint::height).withSizeKeepingCentre(ui::StartHint::width, ui::StartHint::height));
 }
 } // namespace enginelab

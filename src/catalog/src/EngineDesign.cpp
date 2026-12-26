@@ -1599,7 +1599,16 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
                     : "0.45 x bore (catalogue 0.42-0.52)");
         const auto paths = twoStroke ? count
             : (spec.layout == EngineLayout::vLayout || spec.layout == EngineLayout::flat) && count >= 4 ? 2U
-            : spec.layout == EngineLayout::custom ? bankCount : 1U;
+            : spec.layout == EngineLayout::custom ? bankCount
+            // Turbos in parallel on one row: each takes its own run of
+            // neighbouring cylinders into its own collector (a twin-turbo
+            // six's front and rear three). On one collector the second had
+            // no turbine. A sequential pair shares one manifold.
+            : bankCount == 1 && !rotary && spec.induction == Induction::turbocharged
+                && !spec.sequentialTurbochargers && spec.exhaustSystem == ExhaustSystem::automatic
+                && !(spec.overrides.contains("exhaust_tailpipe_length_mm"))
+                && spec.turbochargerCount > 1U && count >= 2U * spec.turbochargerCount
+            ? spec.turbochargerCount : 1U;
         // A rotary's primaries are its rotors'.
         // A V5's longer bank merges three: the collector is sized for it.
         const auto merged = std::max(1U, ((rotary ? rotors : count) + paths - 1U) / paths);
@@ -1749,7 +1758,8 @@ DesignedEngine designEngine(const EngineSpec& spec, const PartsLibrary& parts) {
             pathConfig.geometry = exhaust;
             std::vector<std::vector<std::uint32_t>> pathBanks;
             for (std::uint32_t index = 0; index < count; ++index) {
-                const auto owner = twoStroke ? index : pathCount == 1 ? 0U : bankPath[places[index].bankIndex];
+                const auto owner = twoStroke ? index : pathCount == 1 ? 0U
+                    : bankCount == 1 && !radial ? index * pathCount / count : bankPath[places[index].bankIndex];
                 if (owner == path) pathConfig.cylinderIds.push_back(index + 1);
             }
             for (std::uint32_t bank = 0; bank < bankCount && designedNetwork; ++bank) {

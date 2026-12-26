@@ -300,7 +300,9 @@ stay semi-empirical until a component measurement replaces them. Its noise
 sources are independent, its telemetry steps are reconstructed at audio rate
 and the total flow is conserved when it splits between turbine and wastegate.
 The broadband filter now keeps the RMS pressure derived from its configured
-power. See also §21–24 of the architecture document.
+power. See also §21–24 of the architecture document. Its pressure ratio stops at
+3.5, a single stage's range: the catalogue asks 2.5 at most, and a designed
+engine's turbocharger above that (a file may ask 6) sounds as at 3.5.
 
 Every jet of a turbocharger (inducer, turbine, wastegate, blow-off valve)
 forms, by default, in one gas: the intake runners' mean density and speed of
@@ -351,16 +353,16 @@ out/build/windows-vs2022/tools/Release/EngineLabAudioRenderHarness.exe `
   --output out/validation/audio-stems-k20
 ```
 
-Release proof of 29 July 2026:
+Release proof of 23 December 2026 (0.16.0):
 
 | K20 stem | RMS | Peak |
 |---|---:|---:|
 | direct combustion | 0.000000 | 0.000000 |
-| dry exhaust | 0.030013 | 0.316187 |
-| exhaust IR | 0.003014 | 0.015993 |
-| intake | 0.030953 | 0.522270 |
+| dry exhaust | 0.032208 | 0.172307 |
+| exhaust IR | 0.004069 | 0.020179 |
+| intake | 0.003516 | 0.021671 |
 | forced induction | 0.000000 | 0.000000 |
-| mechanical/structure | 0.027226 | 0.114039 |
+| mechanical/structure | 0.025840 | 0.083215 |
 
 Both zeros are expected: the K20 is naturally aspirated and, as soon as the
 physical boundary takes over, cylinder pressure drives the exhaust and the

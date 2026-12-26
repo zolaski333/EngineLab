@@ -1125,6 +1125,16 @@ struct TransmissionConfig final {
      * 1.7 x idle) and is shut at 1.35 x that. */
     bool centrifugalClutch { false };
     double centrifugalClutchEngageRpm { 0.0 };
+    /** The engine speeds a car's CVT holds foot-light and flat out; 0: placed
+     * from the idle and the rev limit (VariatorControl). */
+    double variatorCruiseRpm { 0.0 };
+    double variatorFullThrottleRpm { 0.0 };
+    /** A scooter's variator: each of its six rollers' mass (0: the mass that
+     * holds 0.85 x the rev limit flat out), and its rear spring's force
+     * against the one fitted. The speed it holds goes as the root of the
+     * spring over the rollers. */
+    double variatorRollerMassGrams { 0.0 };
+    double variatorSpringForceRatio { 1.0 };
 };
 
 struct VehicleConfig final {
@@ -1141,6 +1151,10 @@ struct VehicleConfig final {
     double wheelbaseM { 2.65 };
     double centerOfGravityHeightM { 0.52 };
     double maximumBrakeForceN { 14'000.0 };
+    /** The driven axle's share of the brake force, with the grip limit on;
+     * the other axle brakes the vehicle itself. 0: each axle in proportion to
+     * its load at the hardest stop the tyres allow. All-wheel drive: unused. */
+    double drivenAxleBrakeFraction { 0.0 };
     /** Whether the driven tyre may break traction and spin.
      *
      * Off by default, and deliberately so: the grip limit is a VEHICLE feature
@@ -1712,6 +1726,23 @@ struct EngineBrakeConfig final {
 [[nodiscard]] double engineBrakeLiftMm(const EngineBrakeConfig&, double phaseDegrees,
                                        std::uint32_t exhaustValveCount) noexcept;
 
+/** A setting an engine file held and this version does not read: where it
+ * stood, and its value as JSON text. Kept so that a save writes it back. */
+struct UnreadEngineSetting final {
+    struct Step final {
+        /** The key of an object; empty: an element of an array. */
+        std::string key;
+        std::size_t index {};
+        /** How many elements the array had: an array edited since keeps
+         * nothing, or the value would land on another element. */
+        std::size_t arraySize {};
+        bool operator==(const Step&) const = default;
+    };
+    std::vector<Step> path;
+    std::string json;
+    bool operator==(const UnreadEngineSetting&) const = default;
+};
+
 struct EngineConfig final {
     std::uint32_t schemaVersion { currentEngineSchemaVersion };
     std::string name { "Untitled engine" };
@@ -1738,10 +1769,17 @@ struct EngineConfig final {
      *  Unset (the default), the plate follows the command both ways with
      *  the 0.1 s lag of the first commit, which no source sets: a 0.1 s lag
      *  takes 0.39 s to fall under 2 %, where the overrun fuel cut waits.
-     *  Opening is never changed. Saved as `intake.throttle_closing_time_constant_s`
+     *  Saved as `intake.throttle_closing_time_constant_s`
      *  only when set; engine-wide, so it lives here and not in `intake`,
      *  which one explicit intake path overwrites. */
     std::optional<double> throttleClosingTimeConstantS;
+    /** The same for an opening command (`intake.throttle_opening_time_constant_s`);
+     *  unset, the 0.1 s lag. */
+    std::optional<double> throttleOpeningTimeConstantS;
+    /** The crank speed at which the starter motor has no torque left: it
+     *  cranks to 0.82 of it. 0: 760 rpm. Its stall torque stays the engine's
+     *  (sized on its displacement). */
+    double starterFreeSpeedRpm { 0.0 };
     double bankAngleDegrees { 0.0 };
     /** Structural limit of the peak firing pressure, bar absolute: above it
      * the head gasket, ring lands and bearings are overloaded and the engine
@@ -1780,6 +1818,9 @@ struct EngineConfig final {
     TwoStrokeConfig twoStroke;
     /** Read only when `cycle` is EngineCycle::rotary. */
     RotaryConfig rotary;
+    /** The file's settings this version does not read. Nothing computes with
+     * them: they only follow the engine back into its file. */
+    std::vector<UnreadEngineSetting> unreadSettings;
 };
 
 struct EngineControls final {
@@ -2736,6 +2777,9 @@ struct EcuCommand final {
     /** Share of firings, 0-1, whose spark is cut with the fuel kept; the
      *  simulator spreads it over the cylinders in firing order. */
     double sparkCutFraction { 0.0 };
+    /** The soft limiter's cut on top of one firing in two, once it has not
+     *  held the engine: the share of the firings left that it cuts too. */
+    double softLimiterDeeperCut { 0.0 };
     /** Anti-lag's `AntiLagBlocker` bits, the share of its air it opens
      *  (0-1, its feedback's output) and the torque it holds the engine to,
      *  N.m (negative: braking). */
@@ -2932,6 +2976,15 @@ inline constexpr double minimumPistonMassGrams { 50.0 };
 /** A model engine's bore to a ship's: sizes are not refused for being large. */
 inline constexpr double minimumBoreStrokeMm { 5.0 };
 inline constexpr double maximumBoreStrokeMm { 1'000.0 };
+inline constexpr double maximumConnectingRodMm { 5'000.0 };
+/** An early side-valve engine's 4 to past a small diesel's 23. */
+inline constexpr double minimumCompressionRatio { 2.0 };
+inline constexpr double maximumCompressionRatio { 30.0 };
+/** The final drive an engine may be given: a ship's slow engine drives its
+ *  shaft at less than 1, a crawler through more than 50. The designer keeps
+ *  to 1 to `maximumFinalDriveRatio`. */
+inline constexpr double smallestFinalDriveRatio { 0.05 };
+inline constexpr double largestFinalDriveRatio { 200.0 };
 /** Everything outside the gearbox, a motorcycle's primary drive included: a
  *  125 cc bike runs about 10 (primary ~3 x chain ~3.3), a scooter 9.4. */
 inline constexpr double maximumFinalDriveRatio { 15.0 };

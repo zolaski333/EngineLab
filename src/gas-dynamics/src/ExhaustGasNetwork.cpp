@@ -1470,7 +1470,24 @@ void ExhaustGasNetwork::markUpstreamOfTurbine(std::vector<std::uint8_t> ducts,
     junctionUpstreamOfTurbine_ = std::move(junctions);
 }
 
+double ExhaustGasNetwork::boxEnergyJ() const noexcept {
+    const auto held = inventory();
+    return held.totalEnergyJ + held.wallThermalEnergyJ;
+}
+
 ExhaustFuelReactionResult ExhaustGasNetwork::reactUnburnedFuel(
+    double durationSeconds,
+    const ExhaustFuelReactionConfig& reaction) noexcept {
+    if (!config_.keepEnergyLedger) return reactFuel(durationSeconds, reaction);
+    const auto before = boxEnergyJ();
+    const auto result = reactFuel(durationSeconds, reaction);
+    const auto gained = boxEnergyJ() - before;
+    energyLedger_.add({ .reactionJ = result.releasedEnergyJoules, .storedChangeJ = gained,
+        .unexplainedJ = gained - result.releasedEnergyJoules });
+    return result;
+}
+
+ExhaustFuelReactionResult ExhaustGasNetwork::reactFuel(
     double durationSeconds,
     const ExhaustFuelReactionConfig& reaction) noexcept {
     ExhaustFuelReactionResult result;
@@ -3009,6 +3026,27 @@ bool ExhaustGasNetwork::prepareNonDuctStageStates(bool candidateStage) noexcept 
 }
 
 ExhaustNetworkAdvanceResult ExhaustGasNetwork::advance(
+    double durationSeconds,
+    std::span<const CylinderValveBoundary> cylinderBoundaries,
+    const ExhaustAmbientBoundary& ambient) noexcept {
+    if (!config_.keepEnergyLedger) return advanceSteps(durationSeconds, cylinderBoundaries, ambient);
+    const auto before = boxEnergyJ();
+    const auto result = advanceSteps(durationSeconds, cylinderBoundaries, ambient);
+    // A refused advance keeps the steps it had accepted, and its transfers
+    // with them: the books hold either way.
+    NetworkEnergyLedger part;
+    for (const auto& exchange : cylinderExchanges_) part.fromCylindersJ += exchange.totalEnergyJ;
+    for (const auto& outlet : outletSamples_) part.toOutletsJ += outlet.transferredEnergyJ;
+    for (const auto& transfer : interfaceTransfers_) part.turbineWorkJ += transfer.workJ;
+    part.wallToAmbientJ = result.wallHeatRejectedJ;
+    part.storedChangeJ = boxEnergyJ() - before;
+    part.unexplainedJ = part.storedChangeJ - (part.fromCylindersJ - part.toOutletsJ
+        - part.turbineWorkJ - part.wallToAmbientJ);
+    energyLedger_.add(part);
+    return result;
+}
+
+ExhaustNetworkAdvanceResult ExhaustGasNetwork::advanceSteps(
     double durationSeconds,
     std::span<const CylinderValveBoundary> cylinderBoundaries,
     const ExhaustAmbientBoundary& ambient) noexcept {

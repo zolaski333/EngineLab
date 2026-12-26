@@ -86,6 +86,8 @@ or refused with *Change rejected: Stop the dyno before…*.
 1. Press `A`: the ignition (and injection) toggles on, the IGN lamp lights.
    Press `A` again to switch it off. (It is a toggle, not a key to hold.)
 2. Hold `S` (or the *Starter* button) until the RUN lamp lights, then let go.
+   Until an engine has once run on this computer, the engine view shows these
+   steps with your own keys.
 3. Throttle: hold `Q` (1 %), `W` (10 %), `E` (20 %) or `R` (100 %) for a
    momentary opening; the throttle shuts when you release the key. The preset
    buttons in the left column set the throttle and leave it there; the slider
@@ -176,7 +178,8 @@ changes with it; double-click goes back to the chosen view. The view settings
 listener.
 
 **The view's controls.** Layers *All / Combustion / Mechanical / Gas flow*
-(`M` and `,` step through them), views *Front / Side / 3/4 / Exhaust*,
+(`M` and `,` step through them), views *Front / Side / 3/4 / Exhaust /
+Gearbox*,
 *X-ray / Solid*, simulation speed *0.25x / 0.5x / 1x* (the sound slows too),
 and *Live / Strobe 1:50 / Strobe 1:250 / Freeze* (the picture only: the
 engine and its sound do not change).
@@ -217,7 +220,15 @@ the crank and flywheel, injectors, throttles, intake runners and plenum,
 the airbox and inlet duct, the turbo, the gearbox, the air (altitude and
 temperature). Changes that the running engine can take are applied live;
 others restart it (speed and temperatures start over). The inspector's
-*Reset* button goes back to the values the part had when you selected it.
+*Reset* button goes back to the values the part had when you selected it. The
+camera stays where you left it, even when the engine restarts.
+
+The gearbox shows only what its type has: a clutch time and a torque lift on a
+manual, the ignition cut on a quickshifter, the hand-over and its torque cut
+on a dual clutch. A CVT has its two end ratios and the engine speeds it holds
+foot-light and flat out. A scooter's CVT has its rollers' mass (lighter ones
+let the engine rev higher), its rear spring and the speed its clutch bites at.
+The crankshaft has the starter's speed.
 
 **Design > Edit engine JSON…** shows the whole engine file and applies it the
 same way. Every change shows the amber lamp on the engine plate until you save
@@ -338,7 +349,7 @@ these parts runs and sounds as before.
 | Nitrous | *Fit a kit...* (100 hp wet shot, 10 lb bottle, disarmed) | arm it with *Nitrous* in Drive; with *Push button* on, it sprays only while `=` is held |
 | Active exhaust valve | *Fit a bypass valve* | *Automatic / Shut / Open* here, in Drive, or `-` |
 | Engine brake | *Fit an engine brake* (four-stroke) | `0` steps through its stages, then off |
-| Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how the plate closes: *Closes as it opens* (0.1 s, the default), *Own closing lag* (seconds), *Instant* | taken live |
+| Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how fast the plate moves: *Default, 0.1 s*, *Own lags* (opening and closing, in seconds), *Instant* | taken live |
 | VTEC | *Fit VTEC cams* (not on a two-stroke) | *VTEC on / off*, engagement speed, hysteresis, minimum throttle |
 | Anti-lag | turbocharged petrol only | *Rally* or *Launch*; on/off here or in Drive |
 | Launch control | set a launch speed (0 = off) | holds that speed standing in gear under throttle |
@@ -403,9 +414,11 @@ These tables are for the simulation only: never flash them into a real car.
   dropped `.ecu.json` loads ECU tables only. Files over 2 MiB are refused.
   An imported engine named like one in the menu runs as *… (imported)*.
 - **Unsaved edits**: the plate shows an amber lamp. Switching engines keeps
-  each engine's edits for the session; **Reload engine** (`Enter`) drops
-  them and reads the file again; importing over them, or quitting (`Escape`
-  or the window's close), asks first.
+  each engine's edits for the session. **Reload engine** (`Enter`, which reads
+  the file again), importing over them, or quitting (`Escape` or the window's
+  close) asks before it drops them. They are also copied every 30 seconds to
+  `%APPDATA%\EngineLab\recovery`: after a crash, the next start offers to
+  restore them.
 - **Versions.** Every file carries its schema (`schema_version`, 10 in this
   release) and the version that wrote it (`enginelab_version`). This version
   reads schemas 1 to 10. A file from a newer EngineLab with a newer schema is
@@ -413,8 +426,9 @@ These tables are for the simulation only: never flash them into a real car.
 - **Settings this version does not read** (a newer version's, or a typo) do
   not stop a load. After an import the engine runs and *<file>: loaded, not as
   written* lists them, one per line, with any value that was clamped into
-  range (*Corrected: …*). They are not in the engine, and **saving it drops
-  them**: keep the original file if you will open it in a newer version. The
+  range (*Corrected: …*). They change nothing in the engine, and **saving it writes them
+  back** where they stood, so a newer version finds them again; those of a
+  list (the cylinders) only while it keeps its length. The
   same notice appears as *Keys not read* after **Edit engine JSON…**, as
   *Not read:* lines in the startup report for saved engines, and as warning
   ES310 for a `.els` script's base file.
@@ -459,6 +473,9 @@ of the engine and keep working during a dyno run.
 - **⋯ > Units**: a preset (*Metric*, *Metric (bar, PS)*, *US*, *UK*) or one
   unit per quantity, pressures gauge or absolute.
 - **⋯ > Full screen** (`F`).
+- **⋯ > User guide…** is this page (the archive holds it in `docs/`); **Open
+  your EngineLab folder** shows the folder below; **About EngineLab…** gives
+  the version, the licence and the third-party notices.
 - **View settings** (the gear button on the 3-D view): renderer (*3-D (GPU)*
   or *2-D cutaway*), frame-rate cap (30, 60 (default), 120, 144, 240 fps,
   Unlimited), VSync, motion blur, anti-aliasing, *Exhaust waves* (*Standard*:
@@ -539,6 +556,8 @@ it does not refuse.
 | No pops on overrun | Afterfire is off on every engine until switched on in the Audio workshop; a cold exhaust cannot light it (Diagnostics, *Afterfire*). |
 | The dyno stops with *brake could not hold* | The brake could not hold the engine at that point; try the other mode (`6`) or a hold (`H`) to see where. |
 | The 3-D view is black or missing | The GPU has no OpenGL 3.2: the view falls back on the 2-D cutaway (view settings, *Renderer*). |
+| *The simulation stopped* | The engine is stopped and silent; save your edits, then restart EngineLab. |
+| EngineLab closed by itself | The next start names the incident file, in `%APPDATA%\EngineLab\logs` (paste it in the Explorer's address bar). Attach it and `enginelab.log` to your report; both stay on your computer until you send them. |
 | SmartScreen blocks the program | The executable is not code-signed: *More info > Run anyway*. |
 
 ## What this guide does not cover

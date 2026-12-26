@@ -5,6 +5,7 @@
 //                        [--catalog-root <directory>] [--saved <folder>] [--designed all]
 //                        [--two-stroke-intake <crankcase_reed|cylinder_port>]
 //                        [--exhaust-valve fit] [--carburettor <fit|slide|fixed>]
+//                        [--gearbox <style>] [--gear <n>] [--variator-ratio <r>]
 //
 // One <index>.json per engine: every part (material, layers, posed transform,
 // positions in mm, triangle indices), every duct (kind, ids, centreline), the
@@ -22,6 +23,8 @@
 // Equipment window's fit) and `--carburettor fit|slide|fixed` the app's carburettor
 // (as its fuel system choice fits one; slide or fixed forces the type), so
 // their drawing can be looked at on engines that come without them.
+// `--gearbox` fits that gearbox (scooter: a CVT with its centrifugal clutch),
+// drawn in `--gear` (0 for first) or at `--variator-ratio`.
 // `--time-pose <n>` also prints each engine's build time and the least of n
 // calls to pose(), the view's CPU cost per drawn sub-frame (wall clock: compare
 // runs interleaved on an idle machine only). `--checksum on` prints each
@@ -183,14 +186,16 @@ std::uint64_t sceneChecksum(const EngineModel3D& model, const std::vector<SceneI
 }
 
 /** `written` is false when the file could not be written (audit RT-06). */
-RouteReport writeEngine(const EngineConfig& config, double crankDegrees, const std::filesystem::path& file,
+RouteReport writeEngine(const EngineConfig& config, double crankDegrees, int gear, double variatorRatio, const std::filesystem::path& file,
                         PlausibilityReport& plausibility, bool& written, std::uint64_t& checksum) {
     const EngineModel3D model(config);
     const auto report = checkRoutes(model);
     plausibility = checkPlausibility(model);
     std::vector<SceneInstance> instances;
     ScenePoseInput input;
-    input.crankAngleDegrees = crankDegrees;
+    input.crankAngleDegrees = input.gearboxInputDegrees = crankDegrees;
+    input.engagedGear = input.previousGear = gear;
+    input.variatorRatio = variatorRatio;
     model.pose(input, instances);
     checksum = sceneChecksum(model, instances);
 
@@ -362,12 +367,17 @@ int main(int argc, char** argv) {
     int timePose = 0;
     bool printChecksum = false;
     bool fitExhaustValve = false;
-    std::string carburettor;
+    std::string carburettor, gearbox;
+    int gear = 0;
+    double variatorRatio = 0.0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string_view key = argv[i];
         if (key == "--out") outDirectory = argv[i + 1];
         else if (key == "--filter") filter = argv[i + 1];
         else if (key == "--crank") crank = std::stod(argv[i + 1]);
+        else if (key == "--gearbox") gearbox = argv[i + 1];
+        else if (key == "--gear") gear = std::stoi(argv[i + 1]);
+        else if (key == "--variator-ratio") variatorRatio = std::stod(argv[i + 1]);
         else if (key == "--catalog-root") catalogRoot = argv[i + 1];
         else if (key == "--saved") savedFolder = argv[i + 1];
         else if (key == "--time-pose") timePose = std::max(1, std::stoi(argv[i + 1]));
@@ -387,7 +397,9 @@ int main(int argc, char** argv) {
         std::cerr << "usage: EngineLabSceneExport --out <directory> [--filter <substring>] [--crank <degrees>]"
                      " [--catalog-root <directory>] [--saved <folder>] [--designed all]"
                      " [--two-stroke-intake <crankcase_reed|cylinder_port>] [--exhaust-valve fit]"
-                     " [--carburettor <fit|slide|fixed>] [--time-pose <n>] [--checksum on]\n";
+                     " [--carburettor <fit|slide|fixed>] [--time-pose <n>] [--checksum on]"
+                     " [--gearbox <manual|sequential|dual_clutch|cvt|scooter|automated_manual>] [--gear <n>]"
+                     " [--variator-ratio <r>]\n";
         return 2;
     }
     const auto catalogue = loadEngineCatalog(catalogRoot);
@@ -418,6 +430,15 @@ int main(int argc, char** argv) {
     for (std::size_t e = 0; e < configs.size(); ++e) {
         auto config = configs[e];
         if (twoStrokeIntake && config.cycle == EngineCycle::twoStroke) config.twoStroke.intake = *twoStrokeIntake;
+        if (!gearbox.empty()) {
+            const auto style = parseShiftStyle(gearbox == "scooter" ? "cvt" : gearbox);
+            if (!style) {
+                std::cerr << "unknown gearbox " << gearbox << '\n';
+                return 2;
+            }
+            config.transmission.shiftStyle = *style;
+            config.transmission.centrifugalClutch = gearbox == "scooter";
+        }
         if (fitExhaustValve) (void)ExhaustNetworkEditor::fitSilencerBypass(config);
         if (!carburettor.empty() && config.fuel != FuelType::diesel) {
             // As the app's fuel system choice fits one, then of the asked type.
@@ -438,7 +459,7 @@ int main(int argc, char** argv) {
         auto sceneWritten = false;
         PlausibilityReport plausibility;
         std::uint64_t checksum = 0;
-        const auto report = writeEngine(config, crank, outDirectory / file, plausibility, sceneWritten, checksum);
+        const auto report = writeEngine(config, crank, gear, variatorRatio, outDirectory / file, plausibility, sceneWritten, checksum);
         if (!sceneWritten) {
             std::cerr << "cannot write " << (outDirectory / file).string() << '\n';
             return 1;

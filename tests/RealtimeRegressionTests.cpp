@@ -2225,15 +2225,13 @@ double renderStarterRms(float mechanicalGain) {
     return std::sqrt(sum / sampleCount);
 }
 
-// The mechanical layer is off by default (owner's listening, 2026-10-12); the
-// starter must not go silent with it.
-void starterIndependentOfMechanicalRegression() {
+// The starter motor's synthetic hum was refused (owner 2026-12-23): cranking
+// is heard through the engine's own gas only, whatever the mechanical fader.
+void starterMotorIsSilentRegression() {
     const auto silentLayer = renderStarterRms(0.0F);
     const auto loudLayer = renderStarterRms(2.0F);
     std::cout << "  starter RMS, mechanical gain 0: " << silentLayer << ", gain 2: " << loudLayer << '\n';
-    require(silentLayer > 1.0e-4, "the starter is audible with the mechanical layer off");
-    require(std::abs(silentLayer - loudLayer) <= 0.01 * loudLayer,
-            "the starter does not follow the mechanical fader");
+    require(silentLayer < 1.0e-6 && loudLayer < 1.0e-6, "the starter motor itself makes no sound");
 }
 
 /** Paused, the runtime publishes a zero time scale over a still-spinning
@@ -3949,7 +3947,7 @@ int main(int argc, char** argv) {
         pipeRadiationRegression();
         acousticMonitorCalibrationRegression();
         outputQualityRegression();
-        starterIndependentOfMechanicalRegression();
+        starterMotorIsSilentRegression();
         std::cout << "Realtime audio/runtime regression tests passed\n";
         return 0;
     } catch (const std::exception& error) {

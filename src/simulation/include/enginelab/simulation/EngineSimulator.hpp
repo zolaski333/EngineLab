@@ -131,6 +131,9 @@ struct EngineSimulatorOptions final {
      * exhaustLedgerErrorKg): two inventory sums per coupling advance.
      * Absent: off. A diagnostic; it reads the network and changes nothing. */
     std::optional<bool> exhaustMassLedger;
+    /** Keep every gas network's energy ledger (EngineSimulator::energyAudit).
+     * Absent: off. A diagnostic; it reads the networks and changes nothing. */
+    std::optional<bool> networkEnergyLedger;
     /** Diagnostic exhaust Courant number. Absent keeps the production 0.8. */
     std::optional<double> exhaustMaximumCourantNumber;
     /** Diagnostic exhaust time integration: true takes one forward-Euler
@@ -280,6 +283,10 @@ public:
      * expansion chamber needs the finer mesh for its suction and plugging
      * waves (RD350 at 8,000 rpm: 9.8 N.m at 360 mm, 12.3 at 100). */
     [[nodiscard]] static double productionExhaustCellLengthM(const EngineConfig& config) noexcept;
+    /** How many turbochargers `config`'s exhaust can drive: its collectors
+     * (a path without one: where its one pipe starts; a path whose banks meet
+     * after them: one a bank). At least 1. */
+    [[nodiscard]] static std::size_t turbinePlaceCount(const EngineConfig& config);
     /** The finest exhaust cell the simulator cuts, metres: a request below
      * it is held there (and reads so in exhaustLayout()). */
     static constexpr double finestExhaustCellLengthM = 0.010;
@@ -428,6 +435,18 @@ public:
         return physicalExhaustNetwork_ ? physicalExhaustNetwork_->unburnedPocketCounters()
                                        : gasdynamics::UnburnedPocketCounters {};
     }
+    /** The gas networks' energy ledgers since they were built, and the energy
+     *  the cylinders' gas holds now. Read on the simulation thread. */
+    struct EnergyAudit final {
+        gasdynamics::NetworkEnergyLedger exhaust;
+        /** The runners and manifolds: `fromCylindersJ` is negative when they
+         *  feed the cylinders. */
+        gasdynamics::NetworkEnergyLedger intake;
+        /** A two-stroke's tract up to the crankcase. */
+        gasdynamics::NetworkEnergyLedger inletTract;
+        double cylinderGasJ { 0.0 };
+    };
+    [[nodiscard]] EnergyAudit energyAudit() const noexcept;
     [[nodiscard]] std::size_t exhaustActiveUnburnedPocketCount() const noexcept {
         return physicalExhaustNetwork_ ? physicalExhaustNetwork_->activeUnburnedPocketCount() : 0;
     }
@@ -595,6 +614,8 @@ private:
     std::array<double, 32> exhaustRunnerPressureKpa_ {};
     std::array<double, 32> exhaustRunnerVelocityMps_ {};
     std::array<double, 32> exhaustRunnerTemperatureK_ {};
+    /** The same, over the seconds a gauge takes: shown per cylinder. */
+    std::array<double, 32> cylinderExhaustTemperatureC_ {};
     /** Network-side exhaust boundary at the two most recent network solutions.
      *
      * The exhaust network is integrated on a multirate stride, so its state is
@@ -870,6 +891,16 @@ private:
      *  firings as the dual clutch's injection cut is. */
     std::array<bool, 32> sparkCutThisCycle_ {};
     std::array<std::uint64_t, 32> injectionStartCount_ {};
+    /** The rev limiter's cuts of each cylinder, soft and hard, and their sum
+     *  over the engine, taken before each cylinder pass: a cylinder may only
+     *  write its own while the pass runs in parallel. */
+    std::array<std::int64_t, 32> limiterCutCount_ {};
+    std::int64_t limiterCutTotal_ {};
+    /** The cut the soft limiter planned for this cycle, whether the cycle
+     *  was lit after all, and whether it began inside the limiter's band. */
+    std::array<bool, 32> limiterCutPlanned_ {};
+    std::array<bool, 32> limiterCycleLit_ {};
+    std::array<bool, 32> limiterCycleWatched_ {};
     std::array<double, 32> portPulseInventoryCreditMoles_ {};
     std::array<double, 32> portPulsePrimeDeficitMoles_ {};
     std::array<double, 32> portPulseAvailableFraction_ {};

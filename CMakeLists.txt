@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.24)
 # that -- MSBuild picks the language from the file extension -- which is why the
 # windows-vs2022 cache has CMAKE_C_FLAGS but no CMAKE_C_COMPILER at all. Ninja
 # resolves the compile rule at generate time and fails outright.
-project(EngineLab VERSION 0.16.0 LANGUAGES CXX C)
+project(EngineLab VERSION 0.17.0 LANGUAGES CXX C)
 
 option(ENGINELAB_BUILD_TESTS "Build EngineLab unit tests" ON)
 option(ENGINELAB_BUILD_COMPARISON_HARNESS "Build deterministic comparison and regression harness" ON)
@@ -111,6 +111,12 @@ FetchContent_Declare(nlohmann_json GIT_REPOSITORY https://github.com/nlohmann/js
 FetchContent_Declare(yaml_cpp GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git GIT_TAG 0.8.0 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE nlohmann_json yaml_cpp)
 
+include(cmake/DependencyCommits.cmake)
+find_package(Git QUIET)
+enginelab_require_dependency_commit(JUCE 7c9d3783b127263d72bb65fe0a7e2dc8a02a7ac2)
+enginelab_require_dependency_commit(nlohmann_json 55f93686c01528224f448c19128836e7df245f72)
+enginelab_require_dependency_commit(yaml_cpp f7320141120f720aecc4c32be25586e7da9eb978)
+
 # None of the three dependencies' headers build clean under the warning set
 # `cmake/CompilerWarnings.cmake` puts on our own targets, and that file explains
 # why no source property can reach a header.
@@ -194,6 +200,8 @@ if(TARGET EngineLabOfflineAudioExporter AND TARGET EngineLabAbClipRenderer)
 endif()
 install(DIRECTORY engines parts assets examples voicing DESTINATION . COMPONENT EngineLab)
 install(FILES packaging/README.txt LICENSE.md THIRD_PARTY_NOTICES.md DESTINATION . COMPONENT EngineLab)
+# Read by the ... menu's "User guide".
+install(FILES docs/user-guide.md DESTINATION docs COMPONENT EngineLab)
 install(FILES src/app/resources/fonts/OFL-BarlowSemiCondensed.txt src/app/resources/fonts/OFL-IBMPlexMono.txt
     src/app/resources/fonts/OFL-Inter.txt src/app/resources/fonts/OFL-JetBrainsMono.txt
     DESTINATION licenses COMPONENT EngineLab)

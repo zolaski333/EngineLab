@@ -20,11 +20,13 @@
 #include <enginelab/runtime/PassByRun.hpp>
 #include <enginelab/runtime/RealtimeLoadGovernor.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -346,6 +348,12 @@ public:
     [[nodiscard]] std::vector<DynoRun> dynoHistory() const;
     void deleteDynoRun(std::uint64_t id);
     [[nodiscard]] EngineState snapshot() const;
+    /** Why the simulation stopped by itself, or none while it runs. The
+     * engine is then at rest and a dyno run is ended; only another runtime
+     * starts it again. Any thread. */
+    [[nodiscard]] std::optional<std::string> failure() const;
+    /** The next step throws, as a defect of the simulation would (tests). */
+    void failNextStepForTest() noexcept { failNextStep_.store(true, std::memory_order_relaxed); }
     /** Ask for the gas field at a crank angle over the cycle, or, with a
      * negative angle, the latest one. Any thread; the latest request wins, and
      * the simulator stops capturing a quarter of a second after the last one. */
@@ -551,7 +559,10 @@ public:
             std::memory_order_relaxed);
     }
 private:
-    void run(std::stop_token stopToken);
+    /** The physics thread: `simulate`, and what is left when it throws. */
+    void run(std::stop_token stopToken) noexcept;
+    void simulate(std::stop_token stopToken);
+    void stopAfterFailure(const char* reason) noexcept;
     void beginDynoSession();
     /** A held speed takes the ECU's edits; a sweep keeps its tables. */
     void takeTunedCalibration();
@@ -669,6 +680,7 @@ private:
     std::uint64_t passByStartsConsumed_ { 0 };
     std::uint64_t passByStopsConsumed_ { 0 };
     bool passByStarter_ { false };
+    StarterCutout starterCutout_;
     std::optional<bool> passByRestoreAutomatic_;
     std::uint64_t cruiseTogglesConsumed_ { 0 };
     std::uint64_t tripResetsConsumed_ { 0 };
@@ -793,6 +805,10 @@ private:
     bool shiftInProgress_ { false };
     std::atomic<bool> dynoSweeping_ { false };
     std::atomic<bool> dynoCompleted_ { false };
+    std::atomic<bool> failNextStep_ { false };
+    /** Written once by the physics thread before `failed_`. */
+    std::array<char, 256> failureText_ {};
+    std::atomic<bool> failed_ { false };
     std::jthread thread_;
 };
 } // namespace enginelab

@@ -63,6 +63,7 @@ public:
         decelerationFuelResume_.store(1.0, std::memory_order_relaxed);
         lambdaLearningHoldSeconds_.store(0.0, std::memory_order_relaxed);
         limiterReleaseTime_.store(0.0, std::memory_order_relaxed);
+        softLimiterSince_.store(-1.0, std::memory_order_relaxed);
         previousThrottle_.store(0.0, std::memory_order_relaxed);
         accelerationFuelEnrichment_.store(0.0, std::memory_order_relaxed);
         idleIntegral_.store(0.0, std::memory_order_relaxed);
@@ -143,6 +144,8 @@ private:
     mutable std::atomic<double> knockRetardShare_ { 0.0 };
     mutable std::atomic<double> lambdaLearningHoldSeconds_ { 0.0 };
     mutable std::atomic<double> limiterReleaseTime_ { 0.0 };
+    /** When the soft limiter's cut last began; negative while it is off. */
+    mutable std::atomic<double> softLimiterSince_ { -1.0 };
     mutable std::atomic<double> previousThrottle_ { 0.0 };
     mutable std::atomic<double> accelerationFuelEnrichment_ { 0.0 };
     mutable std::atomic<double> idleIntegral_ { 0.0 };

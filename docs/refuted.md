@@ -17,6 +17,10 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   radiated deficit; an outlet scaling its reflected pressure by
   (1-M)/(1+M), the no-Kutta limit (measured pipes follow Munt with a Kutta
   condition, |R| -> 1; journal 2026-11-16).
+- **Soft rev limiter**: a cut on each cylinder's own cycle parity alone, with
+  anti-lag's golden-ratio stagger or in the firing order: the hard limiter's
+  cuts fall where they fall and nothing makes up for them. The cut must be
+  owed to the cylinder behind the mean (journal 2026-12-23, A13).
 - **Performance**: fork-join per cylinder with woken threads (the resident pool
   runs the pass since 2026-10-20); AVX/AVX2 (dependent-division latency); a
   telemetry cache for listening; state-variable valve-flow reconstruction

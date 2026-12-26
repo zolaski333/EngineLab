@@ -16,12 +16,12 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-26**: 0.16.0 released. The ECU tuner rework's four steps are
-done on `claude/ecu-refonte`, unmerged: the owner tries them (the list:
-`docs/ecu-tuning.md`, last section). Held out: the two-stage intake runner (S28,
-`claude/hungry-burnell-06ae8e`: its switched curve still reads under both
-fixed paths, journal). A release is the owner's call. Old experiments are
-`archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
+**State 2026-12-26**: 0.17.0 released: the ECU tuner rework, the remade
+backfires, the gearbox drawings, the rev limiter, the crash safety. The owner had
+not tried the tuner and the gearboxes when it went out. Held out: the two-stage
+intake runner (S28, `claude/hungry-burnell-06ae8e`: its switched curve still
+reads under both fixed paths, journal). A release is the owner's call. Old
+experiments: `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
 
 **Next, in order (owner 2026-11-27)**: (1) petrol efficiency, one step at a
 time: the RC8's lean BSFC is closed (its spark map and turbine, not the
@@ -112,7 +112,8 @@ cmake --build out/build/windows-vs2022 --config Release --target package   # rel
   at `-j 4` is rerun alone before it is believed; an outgrown limit is
   resized from measured times.
 - **Release**: bump `project(EngineLab VERSION ...)`, date `[Unreleased]` in
-  `CHANGELOG.md`, push the tag `v<version>` (`release.yml` checks they match).
+  `CHANGELOG.md`, run `EngineLabEngineFileVersionTests --write-sample
+  tests/engine-files`, push the tag `v<version>` (`release.yml` checks they match).
 
 ## Instruments
 

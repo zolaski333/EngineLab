@@ -24,7 +24,19 @@ struct Grid final {
     std::vector<double>* values { nullptr };
     std::size_t columns { 1 };
     std::size_t rows { 1 };
+    /** The axes' values, for what depends on their spacing; empty: even. */
+    const std::vector<double>* xAxis { nullptr };
+    const std::vector<double>* yAxis { nullptr };
 };
+
+/** How far `at` is from `first` to `last`, by the axis's values. */
+[[nodiscard]] double fractionAlong(const std::vector<double>* axis, std::size_t first, std::size_t last,
+                                   std::size_t at) noexcept {
+    if (last <= first) return 0.0;
+    if (axis != nullptr && last < axis->size() && (*axis)[last] > (*axis)[first])
+        return ((*axis)[at] - (*axis)[first]) / ((*axis)[last] - (*axis)[first]);
+    return static_cast<double>(at - first) / static_cast<double>(last - first);
+}
 
 [[nodiscard]] double operated(double value, CellOperation operation, double amount) noexcept {
     switch (operation) {
@@ -78,8 +90,8 @@ bool applyToGrid(const CalibrationMetadata& metadata, const Grid& grid,
         for (const auto index : cells) {
             const auto x = index % grid.columns;
             const auto y = index / grid.columns;
-            const auto u = right > left ? static_cast<double>(x - left) / static_cast<double>(right - left) : 0.0;
-            const auto v = bottom > top ? static_cast<double>(y - top) / static_cast<double>(bottom - top) : 0.0;
+            const auto u = fractionAlong(grid.xAxis, left, right, x);
+            const auto v = fractionAlong(grid.yAxis, top, bottom, y);
             values[index] = std::lerp(std::lerp(topLeft, topRight, u), std::lerp(bottomLeft, bottomRight, u), v);
         }
     } else {
@@ -163,12 +175,14 @@ bool applyCellOperation(CalibrationEntry& entry, const std::vector<std::size_t>&
             return changed;
         } else if constexpr (std::is_same_v<T, CalibrationCurve1D>) {
             return applyToGrid(calibrationEntry.metadata,
-                Grid { &calibrationEntry.values, std::max<std::size_t>(1, calibrationEntry.values.size()), 1 },
+                Grid { &calibrationEntry.values, std::max<std::size_t>(1, calibrationEntry.values.size()), 1,
+                       &calibrationEntry.axis.breakpoints },
                 selected, operation, amount);
         } else {
             const auto columns = std::max<std::size_t>(1, calibrationEntry.xAxis.breakpoints.size());
             return applyToGrid(calibrationEntry.metadata,
-                Grid { &calibrationEntry.values, columns, calibrationEntry.values.size() / columns },
+                Grid { &calibrationEntry.values, columns, calibrationEntry.values.size() / columns,
+                       &calibrationEntry.xAxis.breakpoints, &calibrationEntry.yAxis.breakpoints },
                 selected, operation, amount);
         }
     }, entry);

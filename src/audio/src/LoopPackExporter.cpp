@@ -1,4 +1,5 @@
 #include <enginelab/audio/LoopPackExporter.hpp>
+#include <enginelab/foundation/PathText.hpp>
 
 #include "ExportFiles.hpp"
 #include "OfflineRenderChain.hpp"
@@ -142,7 +143,7 @@ void removeFiles(const std::vector<std::filesystem::path>& files) noexcept {
             reinterpret_cast<const char*>(encoded.data()),
             static_cast<int>(encoded.size()))));
     if (!stream->openedOk()) {
-        error = "Could not create " + file.string();
+        error = "Could not create " + pathText(file);
         return false;
     }
     std::unique_ptr<juce::OutputStream> output = std::move(stream);
@@ -174,7 +175,7 @@ void removeFiles(const std::vector<std::filesystem::path>& files) noexcept {
             options.withBitsPerSample(24).withMetadataValues(metadata));
     }
     if (writer == nullptr) {
-        error = "Could not encode " + file.string();
+        error = "Could not encode " + pathText(file);
         return false;
     }
     const float* channels[] { samples.data() };
@@ -182,7 +183,7 @@ void removeFiles(const std::vector<std::filesystem::path>& files) noexcept {
         channels, 1, static_cast<int>(samples.size()));
     writer.reset();
     if (!written) {
-        error = "Could not write " + file.string();
+        error = "Could not write " + pathText(file);
         return false;
     }
     return true;
@@ -689,12 +690,12 @@ LoopPackResult exportLoopPack(
                 { "firing_frequency_hz", summary.meanRpm / 120.0
                     * static_cast<double>(result.equivalentFourStrokeCylinders) },
                 { "engine", {
-                    { "file", summary.engineFile.filename().string() },
+                    { "file", pathText(summary.engineFile.filename()) },
                     { "peak_dbfs", decibels(summary.enginePeak) },
                     { "rms_dbfs", decibels(summary.engineRms) },
                 } },
                 { "exhaust", {
-                    { "file", summary.exhaustFile.filename().string() },
+                    { "file", pathText(summary.exhaustFile.filename()) },
                     { "peak_dbfs", decibels(summary.exhaustPeak) },
                     { "rms_dbfs", decibels(summary.exhaustRms) },
                 } },

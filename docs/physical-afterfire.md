@@ -43,6 +43,10 @@ onset); the recordings are three CC0 ones of real backfires.
 The wet limiter burns by the same law: held on it, the LS3 and the K20A went
 from a flame that never stopped (over 1 kW 99.7-100 % of the time, the output
 at full scale) to separate pops (23-24 %, peaks 0.53 and 0.42 of full scale).
+Its soft cut counts firings and lasts as long as the engine is held, so its
+charges may pop only in one slot of 1/120 s in three, scattered by a hash; in
+the others the exhaust oxidises them unheard, as under load. Without the slots
+they run into one flame again (98-99 % of the time; journal 2026-12-26).
 
 A pop is as bright as its silencer lets it be: the flat-six without one and
 the CP3 with an unpacked can held -6 and -14 dB at 4-8 kHz until 2026-12-25.

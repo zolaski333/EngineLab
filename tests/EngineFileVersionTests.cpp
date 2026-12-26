@@ -6,6 +6,7 @@
 // at eda4347, 0.15.1 plus its unreleased work): they must read back exactly
 // as written, only their header changing.
 
+#include <enginelab/calibration/CalibrationStore.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
 #include <enginelab/serialization/EngineFileVersion.hpp>
@@ -49,6 +50,13 @@ void require(bool condition, std::string_view message) {
     std::string text;
     for (const auto& key : keys) text += (text.empty() ? "" : ", ") + key;
     return text.empty() ? "(none)" : text;
+}
+
+/** A saved engine as the application saves it, its ECU tables with it. */
+[[nodiscard]] std::string encodeWithTables(const SavedEngine& engine, EngineFileFormat format) {
+    calibration::CalibrationStore store;
+    if (!store.publish(*engine.calibration, { 0, "saved" }).published) return {};
+    return encodeEngineFile(engine.config, store.snapshot().get(), format);
 }
 
 /** A file's text with any CR removed: a checkout may have added them. */
@@ -219,7 +227,35 @@ void checkUnknownKeys(const EngineConfig& source, const std::filesystem::path& s
     require(fromJson && fromJson.unknownKeys == expectedKeys,
             "JSON names the keys it does not read: " + (fromJson ? joined(fromJson.unknownKeys) : fromJson.error));
     require(fromJson && fromJson.writtenBy == "0.99.0", "JSON says which version wrote the file");
-    require(fromJson && json.encode(*fromJson.config) == plainText, "JSON loads the rest of the engine unchanged");
+    // The keys go back where they stood; taken off, the engine is the plain one.
+    const auto withoutUnread = [](const EngineDecodeResult& decoded) {
+        auto config = *decoded.config;
+        config.unreadSettings.clear();
+        return JsonEngineSerializer {}.encode(config);
+    };
+    const auto keeps = [&tree](const std::string& text) {
+        const auto saved = Json::parse(text);
+        for (const auto& cylinder : saved["engine"]["cylinders"])
+            if (cylinder.value("squish_area_mm2", 0.0) != 3.5) return false;
+        return saved.contains("future_block") && saved["future_block"] == tree["future_block"]
+            && saved["engine"].value("swirl_ratio", 0.0) == 1.2
+            && saved["engine"]["transmission"].value("launch_control", false);
+    };
+    require(fromJson && withoutUnread(fromJson) == plainText, "JSON loads the rest of the engine unchanged");
+    require(fromJson && keeps(json.encode(*fromJson.config)), "JSON writes back the keys it does not read");
+    if (fromJson) {
+        const auto again = json.decode(json.encode(*fromJson.config));
+        require(again && again.unknownKeys == expectedKeys, "a second load still names them");
+        // Edited since: a cylinder more, and the values of the old ones could
+        // land on another; the rest stays.
+        auto edited = *fromJson.config;
+        edited.crankshafts.clear();
+        edited.cylinders.pop_back();
+        const auto shorter = Json::parse(json.encode(edited));
+        require(!shorter["engine"]["cylinders"][0].contains("squish_area_mm2")
+                    && shorter["engine"].value("swirl_ratio", 0.0) == 1.2,
+                "an array whose length changed keeps none of its unread keys");
+    }
 
     const YamlEngineSerializer yaml;
     auto node = YAML::Load(yaml.encode(source));
@@ -232,7 +268,14 @@ void checkUnknownKeys(const EngineConfig& source, const std::filesystem::path& s
     require(fromYaml && fromYaml.unknownKeys == expectedKeys,
             "YAML names the keys it does not read: " + (fromYaml ? joined(fromYaml.unknownKeys) : fromYaml.error));
     require(fromYaml && fromYaml.writtenBy == "0.99.0", "YAML says which version wrote the file");
-    require(fromYaml && json.encode(*fromYaml.config) == plainText, "YAML loads the rest of the engine unchanged");
+    require(fromYaml && withoutUnread(fromYaml) == plainText, "YAML loads the rest of the engine unchanged");
+    require(fromYaml && keeps(json.encode(*fromYaml.config)), "an engine read from YAML keeps them in JSON");
+    if (fromYaml) {
+        const auto again = YamlEngineSerializer {}.decode(YamlEngineSerializer {}.encode(*fromYaml.config));
+        require(again && again.unknownKeys == expectedKeys && withoutUnread(again) == plainText
+                    && keeps(json.encode(*again.config)),
+                "YAML writes back the keys it does not read, and the same engine");
+    }
 
     const auto notice = unknownEngineKeysNotice("0.99.0", expectedKeys);
     require(contains(notice, "EngineLab 0.99.0") && contains(notice, "(" + version + ")")
@@ -264,6 +307,15 @@ void checkUnknownKeys(const EngineConfig& source, const std::filesystem::path& s
     require(unreadKeysLine(file, read)
                 == "shared.json: saved by EngineLab 0.99.0, not read by this version: engine.swirl_ratio",
             "its report line: " + unreadKeysLine(file, read));
+    if (read.engine) {
+        for (const auto format : { EngineFileFormat::json, EngineFileFormat::yaml }) {
+            const auto text = encodeWithTables(*read.engine, format);
+            const auto resaved = decodeEngineFile(text, format, file);
+            require(resaved.engine && resaved.engine->calibration
+                        && resaved.unknownKeys == std::vector<std::string> { "engine.swirl_ratio" },
+                    "saved again with its tables, once, and its unread key: " + resaved.error);
+        }
+    }
     const auto loaded = loadSavedEngines(folder.path, ENGINELAB_CATALOG_ROOT);
     require(loaded.engines.size() == 1 && loaded.unreadKeys.size() == 1 && loaded.errors.empty(),
             "the engine menu loads it and reports it once");
@@ -314,14 +366,75 @@ void checkNewerSchemaRefused(const EngineConfig& source) {
             "a saved engine names its file and both versions: " + read.error);
 }
 
+/** A catalogue engine as an older EngineLab shipped it, with today's shared
+    parts: it loads, and saves as this version's file. */
+void checkOlderSchema(const std::filesystem::path& file, std::uint32_t schema) {
+    const auto name = file.filename().string();
+    const auto document = YAML::Load(textOf(file));
+    require(document["schema_version"].as<std::uint32_t>() == schema, name + " is of schema " + std::to_string(schema));
+    const auto listed = document["engine"]["cylinders"];
+    const auto cylinders = listed ? listed.size() : document["engine"]["cylinder_count"].as<std::size_t>();
+    Folder root;
+    std::filesystem::create_directories(root.path / "engines");
+    std::filesystem::copy_file(file, root.path / "engines" / file.filename());
+    std::filesystem::copy(std::filesystem::path(ENGINELAB_CATALOG_ROOT) / "parts", root.path / "parts",
+                          std::filesystem::copy_options::recursive);
+    const auto loaded = loadEngineCatalog(root.path);
+    require(loaded.entries.size() == 1 && loaded.errors.empty() && loaded.warnings.empty(),
+            name + " loads, nothing corrected (" + joined(loaded.errors) + joined(loaded.warnings) + ")");
+    if (loaded.entries.size() != 1) return;
+    const auto& config = loaded.entries.front().config;
+    require(config.schemaVersion == currentEngineSchemaVersion
+                && config.name == document["engine"]["name"].as<std::string>()
+                && config.cylinders.size() == cylinders,
+            name + ": the same engine, in this version's schema");
+    const auto saved = JsonEngineSerializer {}.encode(config);
+    const auto again = decodeEngineFile(saved, EngineFileFormat::json, "again.json");
+    require(again.engine && again.unknownKeys.empty(), name + ": saved, it reads back whole (" + again.error + ")");
+}
+
+/** Every released version leaves a file it wrote: this one's too, or the
+    release is not ready. It reads back, whatever version runs. */
+void checkReleaseSamples(const std::filesystem::path& folder) {
+    require(std::filesystem::exists(folder / ("k20a-" + version + ".json")),
+            "tests/engine-files holds k20a-" + version
+                + ".json (written by: EngineLabEngineFileVersionTests --write-sample tests/engine-files)");
+    auto samples = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        const auto name = entry.path().filename().string();
+        if (!name.starts_with("k20a-") || name.starts_with("k20a-schema") || !name.ends_with(".json")) continue;
+        ++samples;
+        const auto writer = name.substr(5, name.size() - 10);
+        const auto read = decodeEngineFile(textOf(entry.path()), EngineFileFormat::json, entry.path());
+        require(read.engine && read.engine->calibration && read.writtenBy == writer && read.unknownKeys.empty()
+                    && read.warnings.empty(),
+                name + ": loads whole, with its ECU tables (" + read.error + joined(read.unknownKeys) + ")");
+    }
+    require(samples > 0, "a release's sample was read");
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const auto catalogue = loadEngineCatalog(ENGINELAB_CATALOG_ROOT);
     require(catalogue.errors.empty() && catalogue.entries.size() >= 10, "the catalogue loads");
     checkCatalogue(catalogue);
 
     const std::filesystem::path files(ENGINELAB_ENGINE_FILES_DIR);
+    if (argc == 3 && std::string_view(argv[1]) == "--write-sample") {
+        // The K20A of the schema-9 sample, tables included, as this version saves it.
+        const auto source = decodeEngineFile(textOf(files / "k20a-schema9.json"), EngineFileFormat::json, "k20a");
+        if (!source.engine || !source.engine->calibration) return EXIT_FAILURE;
+        const auto file = std::filesystem::path(argv[2]) / ("k20a-" + version + ".json");
+        std::ofstream out(file, std::ios::binary);
+        out << encodeWithTables(*source.engine, EngineFileFormat::json) << '\n';
+        std::cout << "wrote " << file.string() << '\n';
+        return out ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    // 2, 3 and 7 never left a file in the repository.
+    for (const auto schema : { 1U, 4U, 5U, 6U, 8U, 9U })
+        checkOlderSchema(files / ("catalogue-schema" + std::to_string(schema) + ".yaml"), schema);
+    checkReleaseSamples(files);
     checkSchemaNineJson(files / "k20a-schema9.json");
     checkSchemaNineJson(files / "rd350-schema9.json");
     checkSchemaNineYaml(files / "k20a-schema9.yaml", files / "k20a-schema9.json");

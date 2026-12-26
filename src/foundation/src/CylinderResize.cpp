@@ -20,10 +20,10 @@ std::string resizeCylinders(EngineConfig& config, double boreMm, double strokeMm
     if (config.cycle == EngineCycle::rotary)
         return "A rotary's faces take their size from the rotor: design it again to resize it.";
     if (!cylinderSize(config)) return "The cylinders do not share one bore and stroke.";
-    if (!std::isfinite(boreMm) || boreMm < 20.0 || boreMm > 200.0)
-        return "The bore must be between 20 and 200 mm.";
-    if (!std::isfinite(strokeMm) || strokeMm < 20.0 || strokeMm > 200.0)
-        return "The stroke must be between 20 and 200 mm.";
+    if (!std::isfinite(boreMm) || boreMm < minimumBoreStrokeMm || boreMm > maximumBoreStrokeMm)
+        return "The bore must be between 5 and 1,000 mm.";
+    if (!std::isfinite(strokeMm) || strokeMm < minimumBoreStrokeMm || strokeMm > maximumBoreStrokeMm)
+        return "The stroke must be between 5 and 1,000 mm.";
     for (const auto& cylinder : config.cylinders)
         if (cylinder.connectingRodMm <= strokeMm * 0.5 + 0.01)
             return "The connecting rod is too short for this stroke.";
@@ -50,8 +50,8 @@ std::string resizeCylinders(EngineConfig& config, double boreMm, double strokeMm
 }
 
 std::string setCompressionRatio(EngineConfig& config, double ratio) {
-    if (!std::isfinite(ratio) || ratio < 5.0 || ratio > 20.0)
-        return "The compression ratio must be between 5 and 20.";
+    if (!std::isfinite(ratio) || ratio < minimumCompressionRatio || ratio > maximumCompressionRatio)
+        return "The compression ratio must be between 2 and 30.";
     auto edited = config;
     for (auto& cylinder : edited.cylinders) {
         cylinder.compressionRatio = ratio;
@@ -85,7 +85,8 @@ std::string resizeConnectingRods(EngineConfig& config, double rodMm) {
     if (config.cycle == EngineCycle::rotary) return "A rotary has no connecting rods.";
     if (!connectingRodLength(config))
         return "The cylinders do not share one conventional connecting rod.";
-    if (!std::isfinite(rodMm) || rodMm > 500.0) return "The connecting rod must be at most 500 mm.";
+    if (!std::isfinite(rodMm) || rodMm > maximumConnectingRodMm)
+        return "The connecting rod must be at most 5,000 mm.";
     for (const auto& cylinder : config.cylinders)
         if (rodMm < 1.2 * cylinder.strokeMm)
             return "The connecting rod must be at least 1.2 times the stroke.";

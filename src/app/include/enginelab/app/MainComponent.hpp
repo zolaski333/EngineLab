@@ -1,6 +1,7 @@
 #pragma once
 #include <enginelab/audio/RealtimeEngineAudio.hpp>
 #include <enginelab/app/ActionMap.hpp>
+#include <enginelab/app/AppLog.hpp>
 #include <enginelab/app/AudioWorkshopWindow.hpp>
 #include <enginelab/app/ControlPanel.hpp>
 #include <enginelab/app/DashboardModel.hpp>
@@ -9,6 +10,7 @@
 #include <enginelab/app/MainLayout.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
+#include <enginelab/app/HelpWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/PassByWindow.hpp>
@@ -22,9 +24,11 @@
 #include <enginelab/app/SidePanel.hpp>
 #include <enginelab/app/StatusBar.hpp>
 #include <enginelab/app/TopBar.hpp>
+#include <enginelab/app/StartupOptions.hpp>
 #include <enginelab/app/UiBench.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/SavedEngines.hpp>
+#include <enginelab/catalog/SessionRecovery.hpp>
 #include <enginelab/diagnostics/EngineDiagnostics.hpp>
 #include <enginelab/foundation/EngineTypes.hpp>
 #include <enginelab/render/RenderSnapshot.hpp>
@@ -206,6 +210,12 @@ private:
     void showPassByWindow();
     /** Each catalogue engine against its maker (assets/accuracy-sheet.csv). */
     void showAccuracySheet();
+    /** The user guide shipped beside the program, or the version, the licence
+        and the third-party notices. */
+    void showUserGuide();
+    void showAbout();
+    void openUserFolder();
+    void updateStartHint();
     void startPassByRun(const PassByRunSettings& settings, bool record);
     void stopPassByRun();
     /** Closes the run's WAV file once the run is over and its sound has
@@ -262,7 +272,19 @@ private:
     void exportEngine();
     void exportDynoCsv();
     void showError(const juce::String& title, const juce::String& message);
+    /** `--startup-report` (StartupOptions.hpp): the scripted start. */
+    void runStartupReport();
+    /** The engine as it is on disk again, after asking when it has edits. */
     void reloadEngine();
+    void reloadEngineNow();
+    /** Unsaved edits are copied to a file every `recoveryPeriodSeconds_`
+        while the program runs, and offered back after a session that did
+        not quit (SessionRecovery.hpp). Each running EngineLab has its own
+        file in the folder. */
+    void startSessionRecovery(const juce::File& folder);
+    void copySessionEdits(std::vector<std::filesystem::path> replaced = {});
+    void offerSessionRecovery();
+    void answerSessionRecovery(bool restore);
     void collectFinishedRuns();
     void selectRun(int runIndex);
     void ensureDynoPresentation(const DynoRun&, std::size_t paletteIndex);
@@ -294,6 +316,28 @@ private:
     std::vector<Preset> presets_;
     /** By preset name. */
     std::map<std::string, SessionEdit> sessionEdits_;
+    std::optional<ui::StartupOptions> startup_;
+    void openLog();
+    void log(const juce::String& line) { if (log_) log_->write(line); }
+    /** The simulation stopped by itself: said once, the program goes on. */
+    void checkSimulation();
+    [[nodiscard]] juce::String incidentNotice() const;
+    void writeStartupReport();
+    std::unique_ptr<AppLog> log_;
+    bool simulationFailureSaid_ { false };
+    bool graphicsLogged_ { false };
+    std::size_t recoveredCount_ { 0 };
+    /** Held while this program runs: its file is not an ended session's. */
+    std::unique_ptr<juce::InterProcessLock> recoveryLock_;
+    std::unique_ptr<SessionRecoveryWriter> recovery_;
+    double recoveryPeriodSeconds_ { 30.0 };
+    double nextRecoveryCopyMs_ { 0.0 };
+    /** What ended sessions left, until the user answers; no copy is written
+        meanwhile, so an unanswered offer is made again. */
+    std::vector<RecoveredEdit> recoveredEdits_;
+    std::vector<std::filesystem::path> recoveredFiles_;
+    juce::StringArray recoveryErrors_;
+    bool recoveryPending_ { false };
     /** One A/B version of the running engine: its configuration and its
         ECU tables. */
     struct AbVersion final {
@@ -402,6 +446,10 @@ private:
     std::unique_ptr<ui::DataLogViewerWindow> dataLogViewerWindow_;
     std::unique_ptr<AccuracySheetWindow> accuracySheetWindow_;
     std::unique_ptr<WhySoundWindow> whySoundWindow_;
+    std::unique_ptr<HelpWindow> helpWindow_;
+    /** On the engine view until an engine has once run on this computer. */
+    ui::StartHint startHint_;
+    int ticksRunning_ { 0 };
     PassByMicrophoneChoice passByMicrophone_ {};
     /** What the speakers play during a run, to a WAV file (getNextAudioBlock). */
     WavRecorder passByRecorder_;

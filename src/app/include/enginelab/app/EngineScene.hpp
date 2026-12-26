@@ -29,6 +29,11 @@ struct SceneFrame final {
     double turboShaftSweepDegrees {};
     /** The same for the gearbox input shaft, ending at pose.gearboxInputDegrees. */
     double gearboxInputSweepDegrees {};
+    /** The same for a belt variator: its driven pulley, what stands after its
+        clutch, and its belt's run. */
+    double drivenPulleySweepDegrees {};
+    double gearboxOutputSweepDegrees {};
+    double beltSweepMm {};
     render::ScenePoseInput pose;
     /** The solver's gas along the exhaust, or null. Waves are drawn in the
         All and Gas flow layers when showWaves; hot walls glow in every layer. */
@@ -70,8 +75,13 @@ public:
     [[nodiscard]] const render::EngineModel3D* model() const noexcept { return model_.get(); }
 
     /** Draws into the viewport currently set by JUCE, `width` x `height`
-        physical pixels. */
-    void render(const SceneFrame&, int width, int height);
+        physical pixels. False when the graphics card refuses the render
+        targets, even without anti-aliasing: nothing is drawn. */
+    [[nodiscard]] bool render(const SceneFrame&, int width, int height);
+    /** Which render targets count as refused (tests): the anti-aliased ones,
+        or all. */
+    enum class RefusedTargets { none, multisampled, all };
+    void refuseTargetsForTest(RefusedTargets) noexcept;
 
 private:
     struct Impl;

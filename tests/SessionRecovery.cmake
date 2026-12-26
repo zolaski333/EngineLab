@@ -1,0 +1,88 @@
+# The program killed with edits not saved, then started again: it offers them
+# back; a damaged copy is set aside and never keeps the program from starting;
+# Return does not drop edits by itself.
+# -DAPP=<EngineLab.exe> -DWORK=<scratch dir>
+cmake_minimum_required(VERSION 3.25)
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}/recovery")
+set(copy "${WORK}/recovery/session-0.json")
+set(failed "")
+
+# start(<step> <timeout> <options...>): runs, leaves `code` and `text`.
+function(start step timeout)
+    file(REMOVE "${WORK}/report.txt")
+    execute_process(COMMAND "${APP}" --startup-report "${WORK}/report.txt" --recovery-folder "${WORK}/recovery" ${ARGN}
+        WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE result TIMEOUT ${timeout})
+    set(read "")
+    if(EXISTS "${WORK}/report.txt")
+        file(READ "${WORK}/report.txt" read)
+    endif()
+    message(STATUS "${step}: ${result}\n${read}")
+    set(code "${result}" PARENT_SCOPE)
+    set(text "${read}" PARENT_SCOPE)
+endfunction()
+macro(expect_text pattern what)
+    string(REGEX MATCH "${pattern}" matched "${text}")
+    if(matched STREQUAL "")
+        list(APPEND failed "${what}")
+    endif()
+endmacro()
+macro(expect_file file wanted what)
+    if((EXISTS "${file}" AND NOT ${wanted}) OR (NOT EXISTS "${file}" AND ${wanted}))
+        list(APPEND failed "${what}")
+    endif()
+endmacro()
+
+# An edit, Return pressed on it, a copy every second, killed after some seconds.
+# Killed by PowerShell: execute_process(TIMEOUT) returns and leaves a window
+# program running, with its recovery slot still taken.
+execute_process(COMMAND powershell -NoProfile -Command
+    "$p = Start-Process -PassThru -FilePath '${APP}' -ArgumentList '--startup-report \"${WORK}/report.txt\" --recovery-folder \"${WORK}/recovery\" --probe-edit'; Start-Sleep 7; if ($p.HasExited) { exit 3 }; Stop-Process -Id $p.Id -Force; $p.WaitForExit(); exit 0"
+    WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE code)
+set(text "")
+if(EXISTS "${WORK}/report.txt")
+    file(READ "${WORK}/report.txt" text)
+endif()
+message(STATUS "edited, then killed: ${code}\n${text}")
+if(NOT code EQUAL 0)
+    list(APPEND failed "the program was not running when the test killed it (${code})")
+endif()
+expect_text("modified=1" "Return dropped the edit")
+expect_file("${copy}" TRUE "no copy of the edit when the program was killed")
+if(EXISTS "${copy}")
+    file(COPY_FILE "${copy}" "${WORK}/kept.json")
+    string(REGEX MATCH "idle_rpm=([0-9]+)" matched "${text}")
+    set(edited "${CMAKE_MATCH_1}")
+
+    start("restored" 30 --recover yes)
+    expect_text("recovered=1" "the copy was not offered")
+    expect_text("idle_rpm=${edited}[\r\n]" "the edit did not come back")
+    expect_text("modified=1" "the edit came back as saved")
+    expect_file("${copy}" FALSE "the copy outlived a normal quit")
+
+    file(COPY_FILE "${WORK}/kept.json" "${copy}")
+    start("refused" 30 --recover no)
+    expect_text("recovered=1" "the copy was not offered again")
+    expect_text("modified=0" "a refused copy was restored")
+    expect_file("${copy}" FALSE "a refused copy stayed")
+
+    file(READ "${WORK}/kept.json" whole)
+    string(LENGTH "${whole}" length)
+    math(EXPR half "${length} / 2")
+    string(SUBSTRING "${whole}" 0 ${half} truncated)
+    file(WRITE "${copy}" "${truncated}")
+    start("truncated copy" 30 --recover yes)
+    if(NOT code EQUAL 0)
+        list(APPEND failed "a truncated copy stopped the start (${code})")
+    endif()
+    expect_text("recovered=0" "a truncated copy was offered")
+    expect_text("recovery_errors=1" "a truncated copy was ignored in silence")
+    expect_text("modified=0" "a truncated copy was restored")
+    expect_file("${copy}" FALSE "a truncated copy would be read again at every start")
+    expect_file("${copy}.unreadable" TRUE "a truncated copy was not kept aside")
+endif()
+file(REMOVE_RECURSE "${WORK}")
+if(failed)
+    string(REPLACE ";" "\n  " failed "${failed}")
+    message(FATAL_ERROR "session recovery:\n  ${failed}")
+endif()

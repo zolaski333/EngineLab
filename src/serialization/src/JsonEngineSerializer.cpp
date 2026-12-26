@@ -413,6 +413,32 @@ void readCarburettor(const Json& intake, CarburettorConfig& carburettor) {
 }
 }
 
+namespace {
+/** Writes back a setting the file held and this version does not read, where
+    it stood. Not when the engine now writes that key itself, nor when its
+    block is gone or its array changed length. */
+void restoreUnreadSetting(Json& document, const UnreadEngineSetting& setting) {
+    auto* node = &document;
+    for (std::size_t depth = 0; depth < setting.path.size(); ++depth) {
+        const auto& step = setting.path[depth];
+        if (step.key.empty()) {
+            if (!node->is_array() || node->size() != step.arraySize || step.index >= node->size()) return;
+            node = &(*node)[step.index];
+            continue;
+        }
+        if (!node->is_object()) return;
+        const auto known = node->contains(step.key);
+        if (depth + 1U < setting.path.size()) {
+            if (!known) return;
+            node = &(*node)[step.key];
+        } else if (!known) {
+            auto value = Json::parse(setting.json, nullptr, false);
+            if (!value.is_discarded()) (*node)[step.key] = std::move(value);
+        }
+    }
+}
+} // namespace
+
 std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     Json cylinders = Json::array();
     for (const auto& cylinder : config.cylinders) cylinders.push_back({
@@ -892,6 +918,20 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
     // Written only when set, so an engine without it saves as it always did.
     if (config.throttleClosingTimeConstantS)
         document["engine"]["intake"]["throttle_closing_time_constant_s"] = *config.throttleClosingTimeConstantS;
+    if (config.throttleOpeningTimeConstantS)
+        document["engine"]["intake"]["throttle_opening_time_constant_s"] = *config.throttleOpeningTimeConstantS;
+    if (config.starterFreeSpeedRpm > 0.0)
+        document["engine"]["starter_free_speed_rpm"] = config.starterFreeSpeedRpm;
+    if (config.transmission.variatorCruiseRpm > 0.0)
+        document["engine"]["transmission"]["variator_cruise_rpm"] = config.transmission.variatorCruiseRpm;
+    if (config.transmission.variatorFullThrottleRpm > 0.0)
+        document["engine"]["transmission"]["variator_full_throttle_rpm"] = config.transmission.variatorFullThrottleRpm;
+    if (config.transmission.variatorRollerMassGrams > 0.0)
+        document["engine"]["transmission"]["variator_roller_mass_g"] = config.transmission.variatorRollerMassGrams;
+    if (config.transmission.variatorSpringForceRatio != 1.0)
+        document["engine"]["transmission"]["variator_spring_force_ratio"] = config.transmission.variatorSpringForceRatio;
+    if (config.vehicle.drivenAxleBrakeFraction > 0.0)
+        document["engine"]["vehicle"]["driven_axle_brake_fraction"] = config.vehicle.drivenAxleBrakeFraction;
     if (config.solver.exhaustOutletRefinementMm > 0.0)
         document["engine"]["solver"]["exhaust_outlet_refinement_mm"] = config.solver.exhaustOutletRefinementMm;
     // Only a measured limit: an uncalibrated file is unchanged.
@@ -902,6 +942,7 @@ std::string JsonEngineSerializer::encode(const EngineConfig& config) const {
                                         {"map_kpa", sample.manifoldPressureKpa} });
         document["engine"]["ignition"]["knock_limit_curve"] = knockLimitCurve;
     }
+    for (const auto& setting : config.unreadSettings) restoreUnreadSetting(document, setting);
     return document.dump(2);
 }
 
@@ -909,16 +950,25 @@ namespace {
 /** The keys under `node` the decoder never asked for, as paths (an array's
     elements share theirs: `name[]`). Below a key it did ask for, the same
     question again: a known block can hold an unknown key. */
-void collectUnreadKeys(const Json& node, const std::string& path, std::set<std::string>& unread) {
+void collectUnreadKeys(const Json& node, const std::string& path, std::set<std::string>& unread,
+                       std::vector<UnreadEngineSetting::Step>& steps, std::vector<UnreadEngineSetting>& kept) {
     if (node.is_object()) {
         const auto& object = node.get_ref<const Json::object_t&>();
         for (const auto& [key, child] : object) {
             auto childPath = detail::keyPath(path, key);
-            if (!object.requested(key)) unread.insert(std::move(childPath));
-            else collectUnreadKeys(child, childPath, unread);
+            steps.push_back({ key, 0U, 0U });
+            if (!object.requested(key)) {
+                unread.insert(std::move(childPath));
+                if (steps.size() > 1U || key != detail::calibrationTablesKey) kept.push_back({ steps, child.dump() });
+            } else collectUnreadKeys(child, childPath, unread, steps, kept);
+            steps.pop_back();
         }
     } else if (node.is_array()) {
-        for (const auto& item : node) collectUnreadKeys(item, path + "[]", unread);
+        for (std::size_t index = 0; index < node.size(); ++index) {
+            steps.push_back({ {}, index, node.size() });
+            collectUnreadKeys(node[index], path + "[]", unread, steps, kept);
+            steps.pop_back();
+        }
     }
 }
 
@@ -999,6 +1049,7 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
         config.firingOrder = engine.at("firing_order").get<std::vector<std::uint32_t>>();
         config.idleRpm = engine.at("idle_rpm"); config.redlineRpm = engine.at("redline_rpm");
         config.rotatingInertiaKgM2 = engine.at("rotating_inertia_kg_m2");
+        config.starterFreeSpeedRpm = engine.value("starter_free_speed_rpm", config.starterFreeSpeedRpm);
         config.frictionCoefficient = engine.at("friction_coefficient"); config.octaneRating = engine.at("octane_rating");
         config.ambientPressureKpa = engine.value("ambient_pressure_kpa", 101.325);
         config.ambientTemperatureC = engine.value("ambient_temperature_c", 22.0);
@@ -1280,6 +1331,8 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
             config.intake.throttleGamma = intake.value("throttle_gamma", config.intake.throttleGamma);
             if (intake.contains("throttle_closing_time_constant_s"))
                 config.throttleClosingTimeConstantS = intake.at("throttle_closing_time_constant_s").get<double>();
+            if (intake.contains("throttle_opening_time_constant_s"))
+                config.throttleOpeningTimeConstantS = intake.at("throttle_opening_time_constant_s").get<double>();
         }
         if (engine.contains("crankshafts")) {
             for (const auto& item : engine.at("crankshafts")) {
@@ -1353,6 +1406,14 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 "centrifugal_clutch", config.transmission.centrifugalClutch);
             config.transmission.centrifugalClutchEngageRpm = transmission.value(
                 "centrifugal_clutch_engage_rpm", config.transmission.centrifugalClutchEngageRpm);
+            config.transmission.variatorCruiseRpm = transmission.value(
+                "variator_cruise_rpm", config.transmission.variatorCruiseRpm);
+            config.transmission.variatorFullThrottleRpm = transmission.value(
+                "variator_full_throttle_rpm", config.transmission.variatorFullThrottleRpm);
+            config.transmission.variatorRollerMassGrams = transmission.value(
+                "variator_roller_mass_g", config.transmission.variatorRollerMassGrams);
+            config.transmission.variatorSpringForceRatio = transmission.value(
+                "variator_spring_force_ratio", config.transmission.variatorSpringForceRatio);
         }
         if (engine.contains("vehicle")) {
             const auto& vehicle = engine.at("vehicle");
@@ -1368,6 +1429,7 @@ EngineDecodeResult decodeEngineDocument(const Json& document, std::vector<std::s
                 vehicle.value("driven_axle_layout",
                     std::string { drivenAxleLayoutName(
                         config.vehicle.drivenAxleLayout) }));
+            config.vehicle.drivenAxleBrakeFraction = vehicle.value("driven_axle_brake_fraction", config.vehicle.drivenAxleBrakeFraction);
             config.vehicle.drivenAxleWeightFraction = vehicle.value("driven_axle_weight_fraction", config.vehicle.drivenAxleWeightFraction);
             config.vehicle.wheelbaseM =
                 vehicle.value("wheelbase_m", config.vehicle.wheelbaseM);
@@ -1676,7 +1738,8 @@ EngineDecodeResult JsonEngineSerializer::decode(std::string_view text,
         auto decoded = decodeEngineDocument(document, repairs);
         if (decoded) {
             std::set<std::string> unread;
-            collectUnreadKeys(document, {}, unread);
+            std::vector<UnreadEngineSetting::Step> steps;
+            collectUnreadKeys(document, {}, unread, steps, decoded.config->unreadSettings);
             decoded.unknownKeys.assign(unread.begin(), unread.end());
         }
         return decoded;

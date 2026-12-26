@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-26 — 0.17.0: the new rev limiter and the remade pops, first run together
+
+- `AfterfireHarness --backfires --workshop-profile --limiter`, 3 s at full throttle on the limiter. Before the merge (577a4b5c): K20A alight 36.2 % of the time, LS3 33.0 %, 2JZ 26.5 %, CP3 4.7 %. Merged as it was: K20A 99.5 %, LS3 98.2 %, a steady flame.
+- Cause: the old soft limiter cut by a 120 Hz clock, and the cut charges could pop only while its flag was up; the rest burnt in the cells, unheard. The new one counts firings, so its flag stays up and every cut charge popped.
+- Now they may pop in one slot of 1/120 s in three, scattered by a hash; the cuts per cylinder are untouched. K20A 36.3 %, LS3 35.7 %, CP3 9.8 %, 2JZ 4.7 % and EJ25 3.7 % (3 and 2 bursts). Every other slot gave 75 %. `EngineLab.AfterfirePops` fails without it (99.8 %).
+- Peaks of full scale, before / now: K20A 0.67 / 0.90, LS3 0.49 / 0.77, CP3 0.999 both. The two turbo engines pop less than the 2JZ did: not explained. Not listened to.
+
 ## 2026-12-26 — ECU tuner rework, step 4: what an edit does to the held torque
 
 - K20A and 2JZ at 4,000 rpm, LS3 at 3,000, Hayabusa at 8,000, held at full throttle, spark map republished every 7 s simulated: three times unchanged, then +0.5, -3, +3 degrees. One run each, `HoldTorqueComparison`'s gain read 5 s after the edit.
@@ -58,6 +65,126 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 ## 2026-12-24 — The compiler's 15 GB on three audio tools was one pair of braces
 
 - `SpscQueue`'s `storage_ {}`: MSVC 14.44 expanded it element by element at each `make_unique` of a queue. `AudioAbHarness.cpp` alone passed 7.4 GB in 11 s (stopped there), main's headers the same; without the braces 351 MB, 6 s. `AudioRenderHarness` 362 MB, `AbClipRenderer` 479 MB. Whole project at `/m:4`: 4 min 36 s with 10 GB free, where it had exhausted the 16 GB. Payloads initialise themselves; no slot is read before it is written.
+## 2026-12-23 — A drawing for each gearbox type
+
+- Owner: every gearbox had the same design. Six kinds now (synchromesh, robotised, drum, dual clutch, belt variator, scooter variator); a motorcycle's manual is a drum box, as real ones are, so there it differs from its sequential only by the load cell and the blipper's motor.
+- `EngineModel3DTests gearbox` (a few seconds): the K20A and the CP3 in the six styles with 2, 3, 6, 7 and 12 gears. Teeth mesh, collars and forks go to the engaged gear, the belt keeps its length and does not slip. Four behaviours broken on purpose: each one fails it.
+- With their own gearboxes, the 18 catalogue engines keep the same ducts and solids as before (`SceneExport`), so the same exhaust layout and microphone distances.
+- Forced on the 18: no pipe through any gearbox. On 69 of the owner's engines: 3 contacts for the geared kinds (all on one engine), 14 for the CVT before its case was rounded for the pipes and 7 after, 16 for the scooter's. Not solved.
+- Pose cost, K20A: 8.3 us with the CVT, 12.1 us with the scooter's (154 parts). Looked at in the application: all six on the K20A and the CP3 in neutral, not while driving through the gears.
+
+## 2026-12-23 — The owner's thirteen remarks: what was measured
+
+- Starter key held on an idling CP2 (runtime, 2 s): 1,425 to 2,514 rpm before, no flare now (`EngineLab.DynoHold`). It put the ECU back into cranking, its start-up air open.
+- Five fixes switched off one by one in one build: `LimiterCut`, `ThrottleClosing`, `Cvt`, `EngineDesign` and `DynoHold` fail; back on, they pass.
+- Defaults: with the limiter moved to 19,500 rpm, the dyno CSVs of five of the owner's engines and of the TDI are byte-identical to 0.16.0's binary. With the limiter in place the petrol sweeps move (RD350 0.3 % at 6,000 rpm): the start flares into the limiter A13 changed. K20A and RD350 sound renders: every sample identical from 1.5 s, the starter's hum gone before.
+- In the application (`--ui-bench`, new `--part`): HUGE BOAT I6 shows 1.8 s after it is chosen, the view held 0.2 s; the V84 has no ring; the manual box has no ignition cut. Not tried by hand: the camera kept after a valve edit, the variators' and dual clutch's panels, the "Drawing" panel itself.
+- A big engine's plug is drawn at 0.12 x bore; a real one stays at 18 mm at most. Asked for, so kept.
+
+## 2026-12-23 — The rev limiter in a high gear; what the fuel system changes
+
+- Owner: in fifth on the limiter the engine keeps gaining speed. Drives at full throttle (`DriveScenarioHarness`), 25 s on the limiter. The LS3 in third and the Hayabusa in fourth and fifth do it: half of the sparks still pull the car, so they climb to the hard cut, fall 180 rpm and begin again (LS3 6,545-6,700 rpm, 8 s a turn). The K20A in fourth holds at 8,482.
+- Now the soft cut deepens over the upper half of its band once it has run 0.25 s without holding: LS3 6,599-6,621 rpm in third, 6,480 in fourth, Hayabusa 10,974-10,998 in fifth. `EngineLab.LimiterCut` holds an LS3 carrying a car.
+- Fuel systems (`DynoSweepHarness --fuel-system`, full throttle, g/kWh carburettor / port / direct): RD350 at 8,000 rpm 488 / 494 / 281 for 26.2 / 26.7 / 25.7 kW, at 2,000 rpm 1,005 / 1,430 / 315; K20A at 5,000 rpm 278 / 248 / 244 for 102 / 105 / 110 kW.
+- So a two-stroke's direct injection saves 40-75 % of the fuel at the same power: the loss through the exhaust port is fuel, not air kept. No defect found. 242-260 g/kWh on two designed two-strokes is lower than I would expect of a real one; not compared with a source.
+
+## 2026-12-23 — A34: damaged files (TST-02); a WAV header that read for ever
+
+- `EngineLab.DamagedFiles` changes files of the repository from a fixed seed. No crash and nothing over 32 ms in 1,000,000 inputs each for JSON engines, scripts, ECU tables and datalogs, 120,000 YAML engines, 20,000 sounds. A million was asked for all six: the YAML and the sounds are short of it.
+- Found: a WAV of 12,801 channels never ended. JUCE's WAV and AIFF readers fill a 5,760-byte buffer by whole frames; a larger frame fits none. `loadImpulseResponseFile` now refuses over 64 channels or 64 bits; the test holds that header.
+- Under MSVC's memory checker (`-DENGINELAB_ENABLE_SANITIZERS=ON`): 30,000 JSON, 60,000 scripts, 100,000 tables, 200,000 datalogs, 6,000 YAML and 1,500 sounds, nothing reported.
+- The test reports the input of a crash or of 60 s without progress (checked with an abort and a bad write put in on purpose). Not covered: the settings file, the crash recovery file, FLAC, Ogg and MP3 headers, engines played after a damaged load.
+
+## 2026-12-23 — A32: engine files that last (FIC-02, FIC-04)
+
+- A key this version does not read is kept with its place and value (`EngineConfig::unreadSettings`) and written back by a save; the notice stays. Checked in JSON and YAML, at the top, in the engine, in a known block and in every cylinder; a list whose length changed keeps none, or a value could land on another element. Without the write-back 7 checks fail.
+- `tests/engine-files` gains catalogue engines of schemas 1, 4, 5, 6, 8 and 9 from the history: all load with nothing corrected. Schemas 2, 3 and 7 never left a file. Every release from 0.2.0 to 0.15.1 saved in schema 9.
+- `k20a-0.16.0.json` was written by the code of this date, not by the released program. From now on the test fails at a version bump until the release's sample is written.
+- Not done: a sample by each older release (their programs save only from the window). Not checked in the application.
+
+## 2026-12-23 — Where the five tightest engines spend their step (A09)
+
+- `SamplingProfiler` on the `/Zi` tree, 12 s an engine, free run at 95 % of the redline, audio and gas view on, one run each. Shares of the CPU sampled inside `EngineSimulator::step` on the simulation thread.
+- Outside the worker pool: Hayabusa 80 %, CP4 77 %, K20A 87 %, flat-6 73 %, 13B 85 %; the Merlin 46 %.
+- The first line on all five is the cylinder pass's sequential loop: 38, 35, 40, 47 and 41 % of the step. The Merlin's cylinder pass is not in its serial list. The exhaust network's own call follows (4-13 %), then the publishing of the cylinders' state (6-9 %).
+- `pow` is the first function of that serial part on the five (11-13 %).
+- Nothing was changed: a lead, not a gain. Fork-join per cylinder with woken threads is refuted; what the resident pool would cost on 4 to 6 cylinders was not measured here.
+
+## 2026-12-23 — A10: the energy balance reaches the gas networks
+
+- `DynoSweepHarness --energy-balance` now books each network: energy through the valves and the openings, turbine work, wall heat to the air, fuel burnt in the pipes, energy stored in gas and walls. 18 engines, 48 full-load points (step 2,500 rpm, 1 s settling, 1 s window).
+- Networks: no gap at the fourth decimal of the fuel's energy on any point. Cylinders (heat released less work, wall heat and valve flows, against what their gas holds): 0.5 % or less on 47 points; the TDI at 4,500 rpm 0.66 %. Ring blow-by and the injected fuel's own enthalpy are not named, so they are in that gap; which of them makes the TDI's was not measured.
+- After 1 s of settling the exhaust still stores 1-21 % of the fuel's energy (the pipes warming): a balance at the outlet needs a longer hold.
+- The main CSV is byte-identical with the instrument on, off, and on 0.16.0's binary. `EngineLab.EnergyBalance` now checks both gaps and that a 2 % leak of the outflow is seen (-0.53 % of the fuel on the K20A).
+- Not done: PHY-04 (no dissociation in the two-stroke, rotary and diesel). `tools/fuel_air_cycle.py` needs Cantera, not installed, and the harness's petrol table takes the full, not the trapped, compression ratio and stops at 14:1.
+
+## 2026-12-23 — A13: the soft rev limiter's cuts per cylinder (PHY-10), confirmed and fixed
+
+- Cuts per cylinder over 10 s, 17 petrol engines, free at the limiter, by the work of each cycle. Spread = (most - least) / mean. With the 120 Hz clock the flat-6 reads 129 % (one cylinder cut 37 times, another 598) at 7,200.06 rpm, locked to it, and the Audi I5 51 %; the others 0.5-5.3 %.
+- Now every other firing is cut in the firing order, a cylinder a whole cut behind the engine's mean is cut and one a cut ahead is spared, the hard limiter's cuts counted: 0.2-3.5 % on the 17, the flat-6 1.8 %, the I5 1.5 %. The fuel of a cut cycle stays, as before: taking it away widened the spread (2JZ 9 % under the limit for 0.6 %).
+- Mean speed at the limiter: within 0.9 % on 15; the flat-6 +1.5 % and the I5 +3.3 % (1 % asked), freed from the clock that held them low.
+- Held 110 rpm under the limit the spread is 0-3 % on 16 and 15 % on the radial (12 % before); a K20A limited at 7,310 goes from 158 to 8 %. Not explained further.
+- **It is more than the flat-6 and the I5**: an inline-four at 45 % throttle and almost no load, which the old cut held at 7,029 rpm without the hard limiter (cuts already even there), now reaches it 26 % of the time, 6,924-7,205 rpm, 65 cycles of 236 wholly cut. A cut that alternates strictly leaves more torque; why was not measured. `EngineLab.Core` read its last cycle there, so it now reads one that was lit.
+- Byte-identical to 0.16.0: the TDI's sweep, the K20A's and the LS3's `cruise`. (Read before the fuel was left in; neither reaches the limiter.) The petrol sweeps move by 0.05 % of torque at most, probably the start's flare into the limiter. Not listened to.
+- Two earlier tries without the count (golden-ratio stagger, firing-order parity alone) left up to 12 % at the limiter by the firing events. Those events are published after the spark and miscount near the hard limit: the test reads the work instead.
+
+## 2026-12-23 — A14: both axles brake with the tyre grip limit on (PHY-03)
+
+- With the limit on, a two-wheel drive braked through its driven wheels only. 100-0 km/h, clutch in, friction 0.95, brakes able to give 1 g (`EngineLab.VehicleDynamics`): front drive 0.65 g and 60 m before (first version of the test, the driven wheel spinning at the start), 0.96 g and 41 m after; rear drive 0.94 g, all-wheel 0.96 g, motorcycle 0.88 g (its front tyre at its limit, the driven wheel's inertia the catalogue's).
+- The other axle has no wheel of its own in the model: it brakes the vehicle, within its tyres' grip. It cannot lock, and its wheel's inertia is not counted.
+- The split: `vehicle.driven_axle_brake_fraction`, 0 = the load's share at the hardest stop; written in a file only when set.
+- Limit off (the default): K20A, LS3 and 2JZ, the harness's `cruise` and `pull` runs, six CSVs byte-identical to 0.16.0's binary.
+- Not measured: a real vehicle's stopping distance, the brakes' heat, the field in *Vehicle…* by eye.
+
+## 2026-12-23 — A09: real-time margin of the 18 catalogue engines, on a quiet machine
+
+- `RealtimeBudgetHarness --free-run --with-audio --gas-view`, 3 s then 4 s, six rounds with the order of the two speeds alternating, the first dropped; the machine was otherwise idle (nothing over 0.3 % of the CPU before rounds 1-5). Factor: worst of five rounds at 95 % / 80 % of redline (1 = break-even).
+- Tightest: Hayabusa 1.10 / 1.18, CP4 1.10 / 1.26, K20A 1.15 / 1.30, flat-6 1.18 / 1.28, 13B 1.18 / 1.30, 2JZ 1.19 / 1.36. Then Audi I5 1.28 / 1.37, LS3 1.30 / 1.46, CP3 1.41 / 1.55, EJ25 1.44 / 1.50, RD350 1.45 / 1.65; the other seven about 1.8 or more.
+- None is under 1, and the rounds of one point agree within 5 %. Six of 18 are under 1.2 at 95 %, so a margin of 1.3 (proposed, not adopted) would be missed by seven at that speed and by four at 80 %.
+- Sound thread: 18-41 % of its block on average, 31-65 % at the 99th percentile; the V12 57-59 % and 65-88 %. In four of five kept rounds the V12's free run at 95 % lost pressure samples and is not a valid point; at the normal pace, twice for 10 s, it lost none.
+- Not measured: where the five tightest engines spend their time (needs a build with symbols), the 3-D view's motion blur, another PC. The audit's figures came from a loaded machine and do not compare.
+
+## 2026-12-23 — A04: five small errors of the audit (LOG-02, LOG-03, INT-14, INT-15, SON-04)
+
+- LOG-02: the mean-work torque shown divided a cycle's work by 4 pi whatever the engine: half on a two-stroke, 1.5 times on a rotary. LOG-03: every cylinder showed the engine's average exhaust temperature; now its own port's, over the same time, so their mean is the engine's. A K20A with cylinder 1 advanced 22 deg: 592 C against 600 (all within 0.01 C before).
+- INT-14: "+ PATH" stopped at eight paths; a V16 now gets sixteen. INT-15: *Interpolate* went by cell number, not by the axis: on 0-800-1,500-2,500 rpm its middle cells were off by up to 1.7 of 25.
+- SON-04: the turbo's sound holds its pressure ratio under 3.5; the catalogue asks 2.5 at most, so the bound is written down, not moved.
+- `EngineLab.CylinderTelemetry` (new) and the added checks in `EngineLab.CalibrationEditing` and `EngineLab.AudioWorkshop` failed before each fix. Dyno sweeps of K20A, RD350, 13B, TDI and the K20A's six stems and mix: byte-identical to 0.16.0's binaries.
+- Not measured: the designer's sixteen-path drawing by eye, real time.
+
+## 2026-12-23 — A05: stale figures in the documents, and the dependencies' commits
+
+- Remeasured on 0.16.0's own binaries, K20A and 13B: the 13B reads 210 N.m at 5,500 and 155 kW at 8,500 (the document said 233 and 169), BSFC 272-304 g/kWh for 245-278, 6 % (8,000 rpm) to 25 % (2,000) above the K20A's. The K20 stem table is redone: the intake stem is 19 dB under July's figure (RMS), the other stems within 3 dB.
+- Corrected from this journal: the turbulence term has no load in it, knock's delay under boost, the V8's and V12's real-time factors, the sequential turbos.
+- `CMakeLists.txt`: the three dependencies are checked against the commit their tag named (JUCE 8.0.13, json 3.12.0, yaml-cpp 0.8.0); a wrong commit stops the configure (a warning for a builder's own copy; both shown on yaml-cpp with a false hash). The tag stays: a shallow clone cannot ask for a hash.
+- Not done: a configure from an empty folder, the hashes compared with GitHub (no download this session), the 13B's idle.
+
+## 2026-12-23 — A03: a failure is caught, reported and survived (LOG-04, LOG-05, INT-13)
+
+- An exception on the physics thread ended the whole program. It now stops the engine (0 rpm, a running dyno run ended), the sound is shut down and the view says so; the edits can still be saved. `EngineLab.RuntimeFailure` (new) throws on that thread.
+- `%APPDATA%/EngineLab/logs`: a rotating log (3 files of 256 KB) and, on a crash, an incident file with the version, the error, the engine and the call stack as module + offset; the next start says where it is. The user's folder is written `~`; nothing is sent.
+- A graphics card that refuses the 3-D view's buffers got a black view: it retries without anti-aliasing, then shows the 2-D cutaway with the reason.
+- `EngineLab.IncidentReport` (new, Windows) crashes the program by an access violation, an exception and an `abort`, and refuses the buffers.
+- Not covered: a stack-cookie failure or `__fastfail` ends the process before any handler; Linux writes the log, no incident. Not measured: real time (one relaxed atomic load a 240 Hz frame), a real driver that refuses.
+
+## 2026-12-23 — A22: the first start and the help (INT-03)
+
+- Until an engine has once run on the computer (`%APPDATA%/EngineLab/engine-started`), the engine view shows the three steps that start one, with the user's own keys; no mouse taken. The More menu gains User guide (the shipped `docs/user-guide.md`, now in the archive), Open your EngineLab folder and About (version, licence, notices, a Copy button).
+- `EngineLab.AppLayout`: the steps follow a changed key and fit their panel, the menu entries exist, no Markdown mark is left in the whole guide; both panels read on the test's own pictures. `EngineLab.StartFolders` also checks the version the program reports.
+- Not measured: the panel over the live 3-D view, the menu by hand, the release archive's contents.
+
+## 2026-12-23 — A02: unsaved edits survive a crash and the Return key (FIC-01, INT-02)
+
+- Return (Design > Reload engine) asks before it drops edits; unedited, it reloads at once as before. Every 30 s the edits not saved are copied to `%APPDATA%/EngineLab/recovery/session-N.json` on a thread of their own (one file per running EngineLab); a normal quit removes it, so one found at start-up is offered back. A copy that does not read is set aside as `.unreadable` and never stops a start.
+- `EngineLab.SessionRecovery` (new) edits the K20A's idle (950 -> 960 rpm), presses Return, kills the process, restarts: restored edited and unsaved; refused, gone; cut in half, one error and a normal start. With the old Return: `modified=0`. With no copy written the test fails too. Codec and writer: `EngineLab.SavedEngine`.
+- CMake's `execute_process(TIMEOUT)` returns while a window program keeps running: the test kills it by its process id.
+- Not measured: the two dialogs by hand, real time (the message thread only takes a snapshot of the config every 30 s), a real power cut.
+
+## 2026-12-23 — A01: the program starts from any folder (LOG-01)
+
+- Cause: paths went through Windows' active code page (`toStdString()` into a `path`, `path::string()`, `YAML::LoadFile(name)`). `foundation/PathText.hpp` (`pathText`, `pathFromUtf8`) replaces every such conversion in `src/`; YAML files are opened by their path.
+- `EngineLab.StartFolders` (new) starts the program from `plain`, `Zoé` and `OmegaΩ`, each from its own folder and from another, on a catalogue of one renamed engine with an impulse response. Old conversions: `Zoé` and `OmegaΩ` ran the build tree's catalogue (4 of 4 starts); now 6 of 6 load the folder's engine, impulse response and accuracy sheet. `EngineLab.PathConversions` (new) found the old lines, none now.
+- Not changed: `tools/` still prints paths through the code page (a tool's own arguments already are in it). Not seen here: the 0xC0000409 crash the audit saw with the build tree hidden; the throwing conversion is gone.
 
 ## 2026-12-21 — A throttle closing time per engine; the lift overshoot measured
 

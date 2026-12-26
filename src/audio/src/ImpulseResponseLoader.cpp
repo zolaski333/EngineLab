@@ -23,7 +23,10 @@ ImpulseResponseLoadResult loadImpulseResponseFile(
         return result;
     }
     if (!(reader->sampleRate > 0.0) || !std::isfinite(reader->sampleRate)
-        || reader->numChannels == 0) {
+        || reader->numChannels == 0
+        // JUCE's WAV and AIFF readers fill a 5,760-byte buffer by whole
+        // frames: a damaged header with a larger frame reads for ever.
+        || reader->numChannels > 64 || reader->bitsPerSample > 64) {
         result.error = ImpulseResponseLoadError::invalidMetadata;
         return result;
     }

@@ -103,6 +103,9 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
         auto& full = add("view.fullScreen", utf8("Full screen"));
         full.shortcut = state.fullScreenKey;
         full.ticked = state.fullScreen;
+        add("help.guide", utf8("User guide…")).separatorBefore = true;
+        add("help.folder", utf8("Open your EngineLab folder"));
+        add("help.about", utf8("About EngineLab…"));
         break;
     }
     }

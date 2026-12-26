@@ -28,7 +28,33 @@ namespace enginelab::gasdynamics {
  *  single line "is usually small" in error (15.10.2, p. 547). */
 [[nodiscard]] double turbineNozzleRotorFlowRatio(double pressureRatio, double gamma) noexcept;
 
+/** Where a network's energy went, cumulative (joules). The box is the gas and
+ * the pipe walls. An instrument: it reads the accepted transfers and changes
+ * no state. */
+struct NetworkEnergyLedger final {
+    double fromCylindersJ { 0.0 };
+    double toOutletsJ { 0.0 };
+    double turbineWorkJ { 0.0 };
+    double wallToAmbientJ { 0.0 };
+    double reactionJ { 0.0 };
+    double storedChangeJ { 0.0 };
+    /** What the box gained that none of the above explains. */
+    double unexplainedJ { 0.0 };
+
+    void add(const NetworkEnergyLedger& other, double sign = 1.0) noexcept {
+        fromCylindersJ += sign * other.fromCylindersJ;
+        toOutletsJ += sign * other.toOutletsJ;
+        turbineWorkJ += sign * other.turbineWorkJ;
+        wallToAmbientJ += sign * other.wallToAmbientJ;
+        reactionJ += sign * other.reactionJ;
+        storedChangeJ += sign * other.storedChangeJ;
+        unexplainedJ += sign * other.unexplainedJ;
+    }
+};
+
 struct ExhaustGasNetworkConfig final {
+    /** Keep `energyLedger()`: two inventory sums an advance. A diagnostic. */
+    bool keepEnergyLedger { false };
     double initialPressurePa { 101'325.0 };
     double initialTemperatureK { 300.0 };
     GasComposition initialComposition { GasComposition::dryAir() };
@@ -589,6 +615,7 @@ public:
         return interfaceIndex < interfaceTransfers_.size()
             ? interfaceTransfers_[interfaceIndex].workJ : 0.0;
     }
+    [[nodiscard]] const NetworkEnergyLedger& energyLedger() const noexcept { return energyLedger_; }
     [[nodiscard]] double restrictionMassKg(std::size_t interfaceIndex) const noexcept {
         return interfaceIndex < interfaceTransfers_.size()
             ? interfaceTransfers_[interfaceIndex].massKg : 0.0;
@@ -680,6 +707,14 @@ private:
     template <typename Body>
     [[nodiscard]] bool forEachDuct(const Body& body) noexcept;
     void updateOutletSamples(double durationSeconds) noexcept;
+    [[nodiscard]] double boxEnergyJ() const noexcept;
+    [[nodiscard]] ExhaustNetworkAdvanceResult advanceSteps(
+        double durationSeconds,
+        std::span<const CylinderValveBoundary> cylinderBoundaries,
+        const ExhaustAmbientBoundary& ambient) noexcept;
+    [[nodiscard]] ExhaustFuelReactionResult reactFuel(
+        double durationSeconds, const ExhaustFuelReactionConfig& reaction) noexcept;
+    NetworkEnergyLedger energyLedger_ {};
 
     /** A port's or outlet's face flux. Computed alongside its duct's interior
      *  residual (in parallel when an executor is set), then applied serially

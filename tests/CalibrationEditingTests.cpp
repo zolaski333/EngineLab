@@ -80,6 +80,27 @@ int main() {
     const auto& line = std::get<CalibrationCurve1D>(curveEntry).values;
     require(near(line[1], 20.0) && near(line[2], 30.0), "a curve interpolates between its two ends");
 
+    // Uneven axes, as the default speed axis (audit INT-15): what is linear in
+    // speed and load at the corners is linear in between, at every point.
+    entry = table();
+    auto& uneven = std::get<CalibrationTable2D>(entry);
+    uneven.metadata.hardLimits = { 0.0, 100.0 };
+    uneven.xAxis.breakpoints = { 0.0, 800.0, 2'000.0 };
+    uneven.yAxis.breakpoints = { 0.0, 0.1, 1.0 };
+    uneven.values = { 0, 9, 20, 9, 9, 9, 10, 9, 30 };
+    require(applyCellOperation(entry, cellRectangle(0, 8, 3), CellOperation::interpolate), "the block is filled");
+    require(near(values(entry)[1], 8.0) && near(values(entry)[3], 1.0) && near(values(entry)[4], 9.0)
+                && near(values(entry)[7], 18.0),
+            "an interpolation follows the axes' own spacing");
+    auto unevenCurve = curve;
+    unevenCurve.metadata.hardLimits = { 0.0, 100.0 };
+    unevenCurve.axis.breakpoints = { 0.0, 800.0, 1'500.0, 2'500.0 };
+    unevenCurve.values = { 0.0, 0.0, 0.0, 25.0 };
+    CalibrationEntry unevenEntry = unevenCurve;
+    applyCellOperation(unevenEntry, { 0, 1, 2, 3 }, CellOperation::interpolate);
+    const auto& speeds = std::get<CalibrationCurve1D>(unevenEntry).values;
+    require(near(speeds[1], 8.0) && near(speeds[2], 15.0), "a curve too");
+
     ScalarCalibration scalar;
     scalar.metadata.hardLimits = { 600.0, 25'000.0 };
     scalar.metadata.displayPrecision = 0;

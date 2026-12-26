@@ -53,7 +53,8 @@ Then:
 4. press `D` for an automatic dyno run, `Tab` to cycle the side panel
    (dyno, telemetry, audio, diagnostics).
 
-Large engines (V8, V12) can fall below real time on a modest CPU; the realtime
+Large engines (V8, V12) cost the physics thread the most. They run in real time
+on the reference PC (Core i5-10600) and may not on a slower one; the realtime
 factor is shown in the diagnostics.
 
 New to EngineLab? The [user guide](docs/user-guide.md) walks through every
@@ -186,9 +187,10 @@ are off by default; an engine without them sounds and runs as before.
   real engines, each shown with its rule; *Advanced* sets any of them by hand.
   The design is run for a few seconds first, to check that this computer keeps
   it in real time.
-- **ECU tuner**: AFR, spark and boost tables, edited cell by cell or in blocks
-  with undo, plus the rev limit, launch control, knock retard, VTEC,
-  anti-lag and an overboost cut, applied live
+- **ECU tuner**: AFR, spark and boost tables with their 3-D relief, in the main
+  window under the engine or in a window of its own, edited cell by cell or in
+  blocks with undo, also while the dyno holds a speed; plus the rev limit,
+  launch control, knock retard, VTEC, anti-lag and an overboost cut, applied live
   through a transactional snapshot — the engine keeps running and keeps its
   thermal state.
 - **`.els` DSL**, declarative and unit-typed, hot-reloaded on save; an invalid
@@ -413,8 +415,9 @@ holds the working rules, build notes and verified traps of this repository.
   its GUI has not been checked on screen, and an unprivileged Linux run cannot raise the physics thread, so its
   real-time factor can read lower for the same engine
   (see [docs/platforms.md](docs/platforms.md)); macOS is not built at all;
-- large engines (V8, V12) are expensive for the physics thread; the application
-  shows its realtime factor so that cost is visible.
+- large engines (V8, V12) are expensive for the physics thread: the largest of
+  the catalogue have a margin on the reference PC, a slower one may not follow.
+  The application shows its realtime factor so that cost is visible.
 
 ---
 

@@ -70,6 +70,10 @@ using TrackedJson = nlohmann::basic_json<KeyRequestMap>;
     (`[]` for every element of an array). */
 using KeyVocabulary = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
 
+/** The ECU tables of a saved engine, at the document's root: SavedEngines
+    reads and writes them, so they are never kept as an unread setting. */
+inline constexpr std::string_view calibrationTablesKey = "ecu_calibration";
+
 /** `parent.key`, or `key` at the document's root. */
 [[nodiscard]] inline std::string keyPath(std::string_view parent, std::string_view key) {
     if (parent.empty()) return std::string(key);

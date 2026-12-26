@@ -24,7 +24,8 @@ Getting started
    (Dyno, Telemetry, Audio, Diagnostics), P to pause.
 
 All key bindings can be changed from the top bar: the ... menu, Key bindings.
-The user guide (docs/user-guide.md on the project page) covers every window.
+The user guide covers every window: the ... menu, User guide (it is also
+docs/user-guide.md in this folder).
 
 
 What is in this folder
@@ -35,6 +36,7 @@ engines/           the engine catalogue (editable YAML)
 parts/             camshafts, exhausts, fuels, gearboxes, vehicles
 voicing/           the audio mix, per engine (hot-reloaded YAML)
 examples/          example engine files and scripts (.els)
+docs/              the user guide
 assets/            exhaust impulse responses
 tools/             command-line offline audio renderers
 *.dll              Microsoft Visual C++ runtime (Windows archive only)

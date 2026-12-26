@@ -10,6 +10,7 @@
 #include <enginelab/app/DashboardModel.hpp>
 #include <enginelab/app/DynoPanel.hpp>
 #include <enginelab/app/DataLogViewerWindow.hpp>
+#include <enginelab/app/HelpWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ListeningRoomSettings.hpp>
 #include <enginelab/app/ReadoutStrip.hpp>
@@ -888,6 +889,60 @@ void checkWhySound(const enginelab::EngineCatalogLoadResult& catalog) {
 
 } // namespace
 
+// The first start says which keys start an engine, with the user's own; the
+// More menu holds the guide, the user's folder and About; the guide shipped
+// reads without its Markdown marks.
+void checkHelp() {
+    using enginelab::ActionMap;
+    using enginelab::ui::HelpText;
+    ActionMap keys { ActionMap::DefaultsOnly {} };
+    const auto lines = enginelab::ui::startHintLines(keys);
+    require(lines.size() == 3 && lines[0].startsWith("Press A:") && lines[1].startsWith("Hold S "),
+            "the first-start steps name the ignition and the starter");
+    juce::String error;
+    require(keys.fromJson(R"({ "ignition": "." })", error), "the full stop is free: " + error.toStdString());
+    require(enginelab::ui::startHintLines(keys)[0].startsWith("Press .:"), "the steps follow a changed key");
+    enginelab::ui::StartHint hint;
+    hint.setLines(lines);
+    hint.setSize(enginelab::ui::StartHint::width, enginelab::ui::StartHint::height);
+    for (const auto& line : lines) {
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText(enginelab::ui::uiFont(14.0F), line, 0.0F, 0.0F);
+        require(glyphs.getBoundingBox(0, -1, true).getWidth() < enginelab::ui::StartHint::width - 52,
+                "a first-start step fits its panel: " + line.toStdString());
+    }
+    snapshot(hint, "start-hint.png");
+    const auto marker = juce::File::createTempFile("started");
+    require(enginelab::ui::StartHint::needed(marker), "the steps show before a first start");
+    enginelab::ui::StartHint::done(marker);
+    require(!enginelab::ui::StartHint::needed(marker), "the steps show no more after one");
+    (void)marker.deleteFile();
+
+    const auto more = enginelab::ui::menuEntries(enginelab::ui::TopMenu::more, {});
+    for (const auto* id : { "help.guide", "help.folder", "help.about" })
+        require(std::any_of(more.begin(), more.end(), [id](const auto& entry) { return entry.id == id; }),
+                std::string("the More menu has ") + id);
+
+    const auto small = enginelab::ui::readableMarkdown(
+        "# Title\n\nOne **bold\nword** and [a link](x.md).\n![picture](p.png)\n\n- first\n  goes on\n- `second` *slanted* 2 * 3\n");
+    require(small.size() == 2 && small[0].style == HelpText::Style::title && small[0].text == "Title\n"
+                && small[1].text.startsWith("One bold word and a link.")
+                && small[1].text.contains("- first goes on\n- second slanted 2 * 3") && !small[1].text.contains("picture"),
+            "a Markdown page reads as plain text");
+    const auto root = juce::File(ENGINELAB_CATALOG_ROOT);
+    const auto page = enginelab::ui::readableMarkdown(root.getChildFile("docs/user-guide.md").loadFileAsString());
+    require(page.size() > 20, "the user guide has its sections");
+    for (const auto& part : page)
+        require(!part.text.contains("**") && !part.text.contains("](") && !part.text.contains("![" ),
+                "the user guide shows no Markdown mark: " + part.text.substring(0, 80).toStdString());
+    enginelab::HelpWindow window;
+    window.setVisible(false);
+    window.fill("User guide", page);
+    require(window.text().contains("Start an engine") && window.text().length() > 10'000,
+            "the guide's window holds the whole guide");
+    snapshot(*window.getContentComponent(), "user-guide.png");
+}
+
 int main() {
     juce::ScopedJuceInitialiser_GUI initialiseGui;
     enginelab::ui::LookAndFeel lookAndFeel;
@@ -901,6 +956,7 @@ int main() {
     checkKeymapUnchanged();
     checkMenusCoverCommands();
     checkMainLayouts();
+    checkHelp();
     checkListeningRoomSettings();
     checkTopBar();
     checkTelemetry(catalog);

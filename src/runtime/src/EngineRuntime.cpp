@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -632,6 +634,7 @@ bool EngineRuntime::applyLiveSettings(const EngineConfig& edited) {
     change->config.exhaustAfterfire = edited.exhaustAfterfire;
     change->config.crankshafts = edited.crankshafts;
     change->config.rotatingInertiaKgM2 = edited.rotatingInertiaKgM2;
+    change->config.starterFreeSpeedRpm = edited.starterFreeSpeedRpm;
     change->config.ambientPressureKpa = edited.ambientPressureKpa;
     change->config.ambientTemperatureC = edited.ambientTemperatureC;
     change->config.transmission = edited.transmission;
@@ -657,6 +660,7 @@ bool EngineRuntime::applyLiveSettings(const EngineConfig& edited) {
     for (std::size_t index = 0; index < config_.crankshafts.size(); ++index)
         config_.crankshafts[index] = change->config.crankshafts[index];
     config_.rotatingInertiaKgM2 = change->config.rotatingInertiaKgM2;
+    config_.starterFreeSpeedRpm = change->config.starterFreeSpeedRpm;
     config_.ambientPressureKpa = change->config.ambientPressureKpa;
     config_.ambientTemperatureC = change->config.ambientTemperatureC;
     // Same gear count: the ratios are copied into the existing storage.
@@ -729,6 +733,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     change->config.plenumVolumeLitres = edited.plenumVolumeLitres;
     change->config.throttleDiameterMm = edited.throttleDiameterMm;
     change->config.throttleClosingTimeConstantS = edited.throttleClosingTimeConstantS;
+    change->config.throttleOpeningTimeConstantS = edited.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         auto& cylinder = change->config.cylinders[index];
         cylinder.intakeRunnerLengthMm = edited.cylinders[index].intakeRunnerLengthMm;
@@ -749,6 +754,7 @@ bool EngineRuntime::applyLiveIntake(const EngineConfig& edited) {
     config_.plenumVolumeLitres = change->config.plenumVolumeLitres;
     config_.throttleDiameterMm = change->config.throttleDiameterMm;
     config_.throttleClosingTimeConstantS = change->config.throttleClosingTimeConstantS;
+    config_.throttleOpeningTimeConstantS = change->config.throttleOpeningTimeConstantS;
     for (std::size_t index = 0; index < config_.cylinders.size(); ++index) {
         const auto& source = change->config.cylinders[index];
         config_.cylinders[index].intakeRunnerLengthMm = source.intakeRunnerLengthMm;
@@ -1194,7 +1200,46 @@ void EngineRuntime::deleteDynoRun(std::uint64_t id) {
     (void)dynoArchive_->erase(id);
 }
 
-void EngineRuntime::run(std::stop_token stopToken) {
+std::optional<std::string> EngineRuntime::failure() const {
+    if (!failed_.load(std::memory_order_acquire)) return std::nullopt;
+    return std::string(failureText_.data());
+}
+
+void EngineRuntime::run(std::stop_token stopToken) noexcept {
+    // An exception leaving a thread ends the program, edits and all (audit
+    // LOG-05): it ends the simulation only.
+    try {
+        simulate(std::move(stopToken));
+    } catch (const std::exception& error) {
+        stopAfterFailure(error.what());
+    } catch (...) {
+        stopAfterFailure("an unknown error");
+    }
+}
+
+void EngineRuntime::stopAfterFailure(const char* reason) noexcept {
+    for (std::size_t index = 0; index + 1U < failureText_.size() && reason[index] != 0; ++index)
+        failureText_[index] = reason[index];
+    try {
+        // A run left open would refuse every other engine.
+        finishDynoSession(DynoRunStatus::cancelled, DynoStopReason::runtimeStopped);
+    } catch (...) {
+        dynoActive_ = false;
+        dynoRequestedRunning_.store(false, std::memory_order_release);
+        dynoSessionActive_.store(false, std::memory_order_release);
+    }
+    try {
+        // The engine is at rest: its last speed would stay on the dials.
+        const std::scoped_lock lock(snapshotMutex_);
+        snapshot_.rpm = 0.0;
+        snapshot_.torqueNm = 0.0;
+        snapshot_.powerKw = 0.0;
+    } catch (...) {
+    }
+    failed_.store(true, std::memory_order_release);
+}
+
+void EngineRuntime::simulate(std::stop_token stopToken) {
     using Clock = std::chrono::steady_clock;
     constexpr auto baseStep = std::chrono::duration<double>(1.0 / 240.0);
     // The physics thread is the one that must not miss its deadline: the
@@ -1255,6 +1300,7 @@ void EngineRuntime::run(std::stop_token stopToken) {
     // so its samples still arrive ahead of the audio cursor.
     constexpr double maximumPublicationAgeSeconds = 0.010;
     while (!stopToken.stop_requested()) {
+        if (failNextStep_.load(std::memory_order_relaxed)) throw std::runtime_error("a failure asked for by a test");
         const auto iterationStart = Clock::now();
         const auto realtimeSeconds = std::chrono::duration<double>(iterationStart - clockEpoch).count();
         audioState_.producerTimeNanoseconds.store(static_cast<std::uint64_t>(std::max(0.0, realtimeSeconds) * 1.0e9),
@@ -1656,7 +1702,8 @@ void EngineRuntime::run(std::stop_token stopToken) {
         // the driveline's own devices are arbitrated in one place.
         EngineControls controls;
         controls.ignitionEnabled = ignition_.load();
-        controls.starterEngaged = starter_.load() || passByStarter_;
+        controls.starterEngaged = starterCutout_.engaged(starter_.load() || passByStarter_, controls.ignitionEnabled,
+                                                         simulator_.state().rpm, simulator_.config());
         controls.exhaustValveMode = exhaustValveMode_.load(std::memory_order_relaxed);
         controls.nitrousArmed = nitrousArmed_.load(std::memory_order_relaxed);
         controls.nitrousButton = nitrousButton_.load(std::memory_order_relaxed);

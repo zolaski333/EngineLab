@@ -53,7 +53,8 @@ voicing:
 The mechanical layer (valvetrain and structure) is off in every shipped
 profile: by ear it added only an unpleasant low hum, and measured it sat 20-47
 dB over the exhaust above 1 kHz (journal, 2026-10-12). Its fader still works.
-The starter is mixed apart from it, at a fixed level.
+The starter motor makes no sound of its own (owner, 2026-12-23): cranking is
+heard through the engine's gas.
 
 Saturation has unity small-signal gain and its `0.0` bypass is exact. Stereo
 width uses mid/side processing only when it differs from `1.0`. The jet gain

@@ -1,5 +1,6 @@
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/catalog/EngineDesign.hpp>
+#include <enginelab/foundation/PathText.hpp>
 #include <enginelab/foundation/TwoStrokePorts.hpp>
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
@@ -310,13 +311,21 @@ void assignVoicingNumber(const YAML::Node& node, const char* key,
     destination = value;
 }
 
+/** `YAML::LoadFile` takes a narrow name, which cannot spell every folder on
+ *  Windows: the file is opened by its path instead. */
+[[nodiscard]] YAML::Node loadYamlFile(const std::filesystem::path& file) {
+    std::ifstream input(file);
+    if (!input) throw YAML::BadFile(pathText(file));
+    return YAML::Load(input);
+}
+
 void applyVoicingFile(const std::filesystem::path& file,
                       AudioVoicingConfig& voicing) {
-    const auto document = YAML::LoadFile(file.string());
+    const auto document = loadYamlFile(file);
     requireKnownKeys(document, { "schema_version", "voicing" },
-        file.filename().string());
+        pathText(file.filename()));
     if (document["schema_version"].as<int>(1) != 1)
-        throw std::runtime_error(file.filename().string()
+        throw std::runtime_error(pathText(file.filename())
             + ": unsupported schema_version");
     const auto node = document["voicing"];
     if (!node) return;
@@ -327,7 +336,7 @@ void applyVoicingFile(const std::filesystem::path& file,
         "intake_gain", "mechanical_gain", "stereo_width",
         "outlet_jet_gain", "saturation_drive", "saturation_placement",
         "monitor_mode"
-    }, file.filename().string() + ".voicing");
+    }, pathText(file.filename()) + ".voicing");
     assignVoicingNumber(node, "volume", 0.0, 2.0, voicing.volume);
     assignVoicingNumber(node, "convolution", 0.0, 1.0, voicing.convolution);
     assignVoicingNumber(node, "high_frequency_gain", 0.2, 2.5,
@@ -378,7 +387,7 @@ template <typename T>
                                                    T (*decode)(const YAML::Node&)) {
     std::map<std::string, T> parts;
     if (!std::filesystem::exists(file)) return parts;
-    const auto document = YAML::LoadFile(file.string());
+    const auto document = loadYamlFile(file);
     for (const auto& item : document) parts.emplace(item.first.as<std::string>(), decode(item.second));
     return parts;
 }
@@ -557,6 +566,10 @@ template <typename T>
     assignIfPresent(node, "dual_clutch_upshift_cylinder_cut", value.dualClutchUpshiftCylinderCutFraction);
     assignIfPresent(node, "centrifugal_clutch", value.centrifugalClutch);
     assignIfPresent(node, "centrifugal_clutch_engage_rpm", value.centrifugalClutchEngageRpm);
+    assignIfPresent(node, "variator_cruise_rpm", value.variatorCruiseRpm);
+    assignIfPresent(node, "variator_full_throttle_rpm", value.variatorFullThrottleRpm);
+    assignIfPresent(node, "variator_roller_mass_g", value.variatorRollerMassGrams);
+    assignIfPresent(node, "variator_spring_force_ratio", value.variatorSpringForceRatio);
     return value;
 }
 
@@ -585,6 +598,7 @@ template <typename T>
         node, "center_of_gravity_height_m",
         value.centerOfGravityHeightM);
     assignIfPresent(node, "maximum_brake_force_n", value.maximumBrakeForceN);
+    assignIfPresent(node, "driven_axle_brake_fraction", value.drivenAxleBrakeFraction);
     return value;
 }
 
@@ -961,7 +975,7 @@ void applyCrankOffsets(EngineConfig& config) {
 
 [[nodiscard]] EngineConfig decodeEngineFile(const std::filesystem::path& path, const PartsLibrary& parts,
                                             std::vector<std::string>* repairs = nullptr) {
-    const auto document = YAML::LoadFile(path.string());
+    const auto document = loadYamlFile(path);
     if (const auto design = document["design"]) {
         auto designed = designEngine(decodeEngineSpec(design), parts);
         if (!designed.config) throw std::runtime_error(designed.error);
@@ -990,6 +1004,7 @@ void applyCrankOffsets(EngineConfig& config) {
     assignIfPresent(engine, "idle_rpm", config.idleRpm);
     assignIfPresent(engine, "redline_rpm", config.redlineRpm);
     assignIfPresent(engine, "rotating_inertia_kg_m2", config.rotatingInertiaKgM2);
+    assignIfPresent(engine, "starter_free_speed_rpm", config.starterFreeSpeedRpm);
     assignIfPresent(engine, "friction_coefficient", config.frictionCoefficient);
     assignIfPresent(engine, "octane_rating", config.octaneRating);
     assignIfPresent(engine, "ambient_pressure_kpa", config.ambientPressureKpa);
@@ -1022,6 +1037,8 @@ void applyCrankOffsets(EngineConfig& config) {
         assignIfPresent(intake, "throttle_gamma", config.intake.throttleGamma);
         if (intake["throttle_closing_time_constant_s"])
             config.throttleClosingTimeConstantS = intake["throttle_closing_time_constant_s"].as<double>();
+        if (intake["throttle_opening_time_constant_s"])
+            config.throttleOpeningTimeConstantS = intake["throttle_opening_time_constant_s"].as<double>();
         config.plenumVolumeLitres = config.intake.plenumVolumeLitres;
         config.throttleDiameterMm = config.intake.throttleDiameterMm;
     }
@@ -1395,7 +1412,7 @@ std::vector<FuelPreset> loadFuelPresets(const std::filesystem::path& rootDirecto
     const auto file = rootDirectory / "parts" / "fuels.yaml";
     if (!std::filesystem::exists(file)) return presets;
     // yaml-cpp keeps a map's keys in file order.
-    for (const auto& item : YAML::LoadFile(file.string())) {
+    for (const auto& item : loadYamlFile(file)) {
         FuelPreset preset;
         preset.key = item.first.as<std::string>();
         preset.properties = decodeFuel(item.second);
@@ -1418,8 +1435,8 @@ AudioVoicingLoadResult loadAudioVoicing(
     const auto voicingRoot = rootDirectory / "voicing";
     const std::array candidates {
         voicingRoot / "default.yaml",
-        voicingRoot / "families" / (voicingFileKey(family) + ".yaml"),
-        voicingRoot / "engines" / (voicingFileKey(engineKey) + ".yaml")
+        voicingRoot / "families" / pathFromUtf8(voicingFileKey(family) + ".yaml"),
+        voicingRoot / "engines" / pathFromUtf8(voicingFileKey(engineKey) + ".yaml")
     };
     try {
         for (const auto& file : candidates) {
@@ -1458,7 +1475,7 @@ EngineCatalogLoadResult loadEngineCatalog(const std::filesystem::path& rootDirec
     EngineCatalogLoadResult result;
     const auto enginesRoot = rootDirectory / "engines";
     if (!std::filesystem::exists(enginesRoot)) {
-        result.errors.push_back("Engine catalog not found: " + enginesRoot.string());
+        result.errors.push_back("Engine catalog not found: " + pathText(enginesRoot));
         return result;
     }
 
@@ -1481,22 +1498,22 @@ EngineCatalogLoadResult loadEngineCatalog(const std::filesystem::path& rootDirec
             std::vector<std::string> repairs;
             entry.config = decodeEngineFile(file, parts, &repairs);
             for (const auto& repair : repairs)
-                result.warnings.push_back(file.filename().string() + ": " + repair);
+                result.warnings.push_back(pathText(file.filename()) + ": " + repair);
             entry.sourcePath = file;
-            if (const auto document = YAML::LoadFile(file.string()); document["family"])
+            if (const auto document = loadYamlFile(file); document["family"])
                 entry.family = document["family"].as<std::string>();
             entry.config.audioVoicingFamily = entry.family;
-            entry.config.audioVoicingKey = file.stem().string();
+            entry.config.audioVoicingKey = pathText(file.stem());
             const auto voicing = loadAudioVoicing(rootDirectory, entry.family,
                 entry.config.audioVoicingKey);
             if (voicing)
                 entry.config.audioVoicing = voicing.voicing;
             else
-                result.errors.push_back(file.filename().string()
+                result.errors.push_back(pathText(file.filename())
                     + " voicing: " + voicing.error);
             result.entries.push_back(std::move(entry));
         } catch (const std::exception& error) {
-            result.errors.push_back(file.filename().string() + ": " + error.what());
+            result.errors.push_back(pathText(file.filename()) + ": " + error.what());
         }
     }
     return result;
@@ -1531,7 +1548,7 @@ EngineCatalogSelectionResult selectSingleEngineCatalogEntry(
 
     for (const auto& entry : entries) {
         const auto key = lowercase(entry.config.audioVoicingKey);
-        const auto stem = lowercase(entry.sourcePath.stem().string());
+        const auto stem = lowercase(pathText(entry.sourcePath.stem()));
         const auto name = lowercase(entry.config.name);
         if (requested == key || requested == stem || requested == name)
             addIfMissing(result.matches, entry);
@@ -1542,7 +1559,7 @@ EngineCatalogSelectionResult selectSingleEngineCatalogEntry(
     } else {
         for (const auto& entry : entries) {
             const auto key = lowercase(entry.config.audioVoicingKey);
-            const auto stem = lowercase(entry.sourcePath.stem().string());
+            const auto stem = lowercase(pathText(entry.sourcePath.stem()));
             const auto name = lowercase(entry.config.name);
             if (key.find(requested) != std::string::npos
                     || stem.find(requested) != std::string::npos

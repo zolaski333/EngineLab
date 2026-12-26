@@ -1,4 +1,5 @@
 #include "OfflineRenderChain.hpp"
+#include <enginelab/foundation/PathText.hpp>
 
 #include <enginelab/audio/ImpulseResponseLoader.hpp>
 #include <enginelab/calibration/EcuCalibration.hpp>
@@ -90,22 +91,22 @@ void RenderChain::loadAuthoredImpulseResponses(
             config.exhaustPaths[pathIndex].impulseResponsePath;
         if (configured.empty()) continue;
         ++authored;
-        auto fullPath = std::filesystem::path(configured);
+        auto fullPath = pathFromUtf8(configured);
         if (fullPath.is_relative())
             fullPath = assetRoot / fullPath;
         auto decoded = loadImpulseResponseFile(
-            juce::File(fullPath.string()), 262'144);
+            juce::File(juce::String::fromUTF8(pathText(fullPath).c_str())), 262'144);
         if (!decoded.ok()) {
             warnings.push_back(
                 "Impulse response not loaded ("
                 + impulseResponseErrorName(decoded.error)
-                + "): " + fullPath.string());
+                + "): " + pathText(fullPath));
             continue;
         }
         if (decoded.truncated) {
             warnings.push_back(
                 "Impulse response truncated to 262144 samples: "
-                + fullPath.string());
+                + pathText(fullPath));
         }
         renderer_->setImpulseResponse(
             std::move(decoded.samples), decoded.sampleRateHz, pathIndex);

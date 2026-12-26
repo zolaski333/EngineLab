@@ -282,6 +282,32 @@ target_compile_definitions(EngineLabDriverCommandTests PRIVATE
 enginelab_set_warnings(EngineLabDriverCommandTests)
 add_test(NAME EngineLab.DriverCommand COMMAND EngineLabDriverCommandTests)
 
+add_executable(EngineLabCylinderTelemetryTests CylinderTelemetryTests.cpp)
+target_link_libraries(EngineLabCylinderTelemetryTests PRIVATE
+    EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
+    EngineLab::Exhaust EngineLab::Simulation EngineLab::Catalog)
+target_compile_definitions(EngineLabCylinderTelemetryTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+if(MSVC)
+    target_link_options(EngineLabCylinderTelemetryTests PRIVATE /STACK:8388608)
+endif()
+enginelab_set_warnings(EngineLabCylinderTelemetryTests)
+add_test(NAME EngineLab.CylinderTelemetry COMMAND EngineLabCylinderTelemetryTests)
+set_tests_properties(EngineLab.CylinderTelemetry PROPERTIES TIMEOUT 240)
+
+add_executable(EngineLabLimiterCutTests LimiterCutTests.cpp)
+target_link_libraries(EngineLabLimiterCutTests PRIVATE
+    EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
+    EngineLab::Exhaust EngineLab::Simulation EngineLab::Catalog)
+target_compile_definitions(EngineLabLimiterCutTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+if(MSVC)
+    target_link_options(EngineLabLimiterCutTests PRIVATE /STACK:8388608)
+endif()
+enginelab_set_warnings(EngineLabLimiterCutTests)
+add_test(NAME EngineLab.LimiterCut COMMAND EngineLabLimiterCutTests)
+set_tests_properties(EngineLab.LimiterCut PROPERTIES TIMEOUT 240)
+
 add_executable(EngineLabActiveLimitsTests ActiveLimitsTests.cpp)
 target_link_libraries(EngineLabActiveLimitsTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Events EngineLab::Physics EngineLab::Ecu
@@ -615,6 +641,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/DashboardModel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DataLogViewerWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/HelpWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/MainLayout.cpp"
@@ -1041,6 +1068,30 @@ add_test(NAME EngineLab.SourceEncoding
     COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/SourceEncoding.cmake)
 
 
+# A narrow path conversion loses the characters outside Windows' code page
+# (audit LOG-01): the program did not start from a folder named "OmegaΩ".
+add_test(NAME EngineLab.PathConversions
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/PathConversions.cmake)
+# The program itself, started from such folders: it opens its window and quits.
+if(WIN32)
+    add_test(NAME EngineLab.StartFolders
+        COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_SOURCE_DIR} -DAPP=$<TARGET_FILE:EngineLabApp>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/start-folders -DVERSION=${PROJECT_VERSION} -P ${CMAKE_CURRENT_SOURCE_DIR}/StartFolders.cmake)
+    set_tests_properties(EngineLab.StartFolders PROPERTIES TIMEOUT 240)
+    # Killed with edits not saved, then started again (audit FIC-01, INT-02).
+    add_test(NAME EngineLab.SessionRecovery
+        COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:EngineLabApp>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/session-recovery
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/SessionRecovery.cmake)
+    set_tests_properties(EngineLab.SessionRecovery PROPERTIES TIMEOUT 240)
+    # Ended on an error on purpose (audit LOG-04, LOG-05).
+    add_test(NAME EngineLab.IncidentReport
+        COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:EngineLabApp> -DVERSION=${PROJECT_VERSION}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/incident-report
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/IncidentReport.cmake)
+    set_tests_properties(EngineLab.IncidentReport PROPERTIES TIMEOUT 300)
+endif()
+
 add_executable(EngineLabValveProfileTransitionTests
     ValveProfileTransitionTests.cpp ValveProfileActuatorContracts.cpp)
 target_link_libraries(EngineLabValveProfileTransitionTests PRIVATE
@@ -1134,6 +1185,15 @@ if(MSVC)
 endif()
 enginelab_set_warnings(EngineLabTurbochargerTests)
 add_test(NAME EngineLab.Turbocharger COMMAND EngineLabTurbochargerTests)
+
+# A failure of the physics thread ends the simulation, not the program.
+add_executable(EngineLabRuntimeFailureTests RuntimeFailureTests.cpp)
+target_link_libraries(EngineLabRuntimeFailureTests PRIVATE
+    EngineLab::Foundation EngineLab::Runtime EngineLab::Catalog)
+target_compile_definitions(EngineLabRuntimeFailureTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabRuntimeFailureTests)
+add_test(NAME EngineLab.RuntimeFailure COMMAND EngineLabRuntimeFailureTests)
+set_tests_properties(EngineLab.RuntimeFailure PROPERTIES TIMEOUT 120)
 
 add_executable(EngineLabLaunchControlTests LaunchControlTests.cpp)
 target_link_libraries(EngineLabLaunchControlTests PRIVATE
@@ -1239,6 +1299,17 @@ target_compile_definitions(EngineLabEngineFileVersionTests PRIVATE
     ENGINELAB_ENGINE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/engine-files")
 enginelab_set_warnings(EngineLabEngineFileVersionTests)
 add_test(NAME EngineLab.EngineFileVersion COMMAND EngineLabEngineFileVersionTests)
+
+# No damaged engine file, script, ECU table, datalog or impulse response closes
+# the program or holds it: files of the repository, changed from a fixed seed.
+add_executable(EngineLabDamagedFilesTests DamagedFilesTests.cpp)
+target_link_libraries(EngineLabDamagedFilesTests PRIVATE
+    EngineLab::Foundation EngineLab::Serialization EngineLab::Catalog EngineLab::Calibration
+    EngineLab::Scripting EngineLab::Runtime EngineLab::Audio nlohmann_json::nlohmann_json)
+target_compile_definitions(EngineLabDamagedFilesTests PRIVATE ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabDamagedFilesTests)
+add_test(NAME EngineLab.DamagedFiles COMMAND EngineLabDamagedFilesTests)
+set_tests_properties(EngineLab.DamagedFiles PROPERTIES TIMEOUT 300)
 
 # Every off-by-default switch of an engine file is in the list the app's
 # "Features off by default" window shows (OffByDefaultFeatures.hpp).

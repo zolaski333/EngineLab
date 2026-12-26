@@ -1188,7 +1188,8 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("engineBrake.durationDegrees", config.engineBrake.durationDegrees, 5.0, 180.0)
         || outOfRange("engineBrake.minimumRpm", config.engineBrake.minimumRpm, 0.0, 50'000.0)
         || outOfRange("engineBrake.stageCount", static_cast<double>(config.engineBrake.stageCount), 1.0, 8.0)
-        || outOfRange("transmission.finalDriveRatio", config.transmission.finalDriveRatio, 1.0, maximumFinalDriveRatio)
+        || outOfRange("transmission.finalDriveRatio", config.transmission.finalDriveRatio, smallestFinalDriveRatio,
+                      largestFinalDriveRatio)
         || outOfRange("transmission.maxClutchTorqueNm", config.transmission.maxClutchTorqueNm, 0.1, 10'000'000.0)
         || outOfRange("transmission.drivelineEfficiency", config.transmission.drivelineEfficiency, 0.2, 1.0)
         || outOfRange("transmission.drivenWheelInertiaKgM2", config.transmission.drivenWheelInertiaKgM2, 0.0, 100'000.0)
@@ -1210,6 +1211,12 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("transmission.dualClutchUpshiftRetardDegrees", config.transmission.dualClutchUpshiftRetardDegrees, 0.0, 40.0)
         || outOfRange("transmission.dualClutchUpshiftCylinderCutFraction", config.transmission.dualClutchUpshiftCylinderCutFraction, 0.0, 1.0)
         || outOfRange("transmission.centrifugalClutchEngageRpm", config.transmission.centrifugalClutchEngageRpm, 0.0, 20'000.0)
+        || outOfRange("transmission.variatorCruiseRpm", config.transmission.variatorCruiseRpm, 0.0, 50'000.0)
+        || outOfRange("transmission.variatorFullThrottleRpm", config.transmission.variatorFullThrottleRpm, 0.0, 50'000.0)
+        || !(config.transmission.variatorRollerMassGrams == 0.0
+            || inRange(config.transmission.variatorRollerMassGrams, 0.01, 100'000.0))
+        || outOfRange("transmission.variatorSpringForceRatio", config.transmission.variatorSpringForceRatio, 0.05, 20.0)
+        || !(config.starterFreeSpeedRpm == 0.0 || inRange(config.starterFreeSpeedRpm, 10.0, 20'000.0))
         || outOfRange("vehicle.massKg", config.vehicle.massKg, 1.0, 1.0e6)
         || outOfRange("vehicle.dragCoefficient", config.vehicle.dragCoefficient, 0.05, 2.0)
         || outOfRange("vehicle.frontalAreaM2", config.vehicle.frontalAreaM2, 0.01, 200.0)
@@ -1221,6 +1228,7 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || outOfRange("vehicle.centerOfGravityHeightM", config.vehicle.centerOfGravityHeightM, 0.05, 3.0)
         || config.vehicle.centerOfGravityHeightM >= config.vehicle.wheelbaseM
         || outOfRange("vehicle.maximumBrakeForceN", config.vehicle.maximumBrakeForceN, 0.0, 1.0e8)
+        || outOfRange("vehicle.drivenAxleBrakeFraction", config.vehicle.drivenAxleBrakeFraction, 0.0, 1.0)
         || outOfRange("combustionCalibration.baseIgnitionDelaySeconds", config.combustionCalibration.baseIgnitionDelaySeconds, 0.0, 0.02)
         || outOfRange("combustionCalibration.ignitionDelayTemperatureExponent", config.combustionCalibration.ignitionDelayTemperatureExponent, 0.0, 5.0)
         || outOfRange("combustionCalibration.ignitionDelayPressureExponent", config.combustionCalibration.ignitionDelayPressureExponent, 0.0, 3.0)
@@ -1349,7 +1357,9 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
         || config.solver.gasSubsteps < 1 || config.solver.gasSubsteps > 32
         || outOfRange("solver.exhaustOutletRefinementMm", config.solver.exhaustOutletRefinementMm, 0.0, 5'000.0)
         || (config.throttleClosingTimeConstantS
-            && outOfRange("throttleClosingTimeConstantS", *config.throttleClosingTimeConstantS, 0.0, 2.0)))
+            && outOfRange("throttleClosingTimeConstantS", *config.throttleClosingTimeConstantS, 0.0, 2.0))
+        || (config.throttleOpeningTimeConstantS
+            && outOfRange("throttleOpeningTimeConstantS", *config.throttleOpeningTimeConstantS, 0.0, 2.0)))
         return rangeFailure.empty() ? std::string("Engine configuration contains non-finite or physically invalid values")
                                     : "Engine value out of range: " + rangeFailure;
     if (config.injection.fullLoadFuelLimit.size() > 64
@@ -1542,9 +1552,10 @@ std::optional<std::string> validateOrRepair(const EngineConfig& config, std::vec
     for (const auto& cylinder : config.cylinders) {
         if (cylinder.id == 0 || cylinder.id >= mergeId || outOfRange("boreMm", cylinder.boreMm, minimumBoreStrokeMm, maximumBoreStrokeMm)
             || outOfRange("strokeMm", cylinder.strokeMm, minimumBoreStrokeMm, maximumBoreStrokeMm)
-            || outOfRange("connectingRodMm", cylinder.connectingRodMm, cylinder.strokeMm * 0.5 + 0.01, 5'000.0)
+            || outOfRange("connectingRodMm", cylinder.connectingRodMm, cylinder.strokeMm * 0.5 + 0.01, maximumConnectingRodMm)
             || outOfRange("pistonMassGrams", cylinder.pistonMassGrams, minimumPistonMassGrams, 2'500'000.0)
-            || outOfRange("compressionRatio", cylinder.compressionRatio, 5.0, 20.0)
+            || outOfRange("compressionRatio", cylinder.compressionRatio, minimumCompressionRatio,
+                          maximumCompressionRatio)
             || outOfRange("ignitionOffsetDegrees", cylinder.ignitionOffsetDegrees, -30.0, 30.0)
             || outOfRange("efficiencyOffset", cylinder.efficiencyOffset, -0.5, 0.5)
             || outOfRange("crankOffsetDegrees", cylinder.crankOffsetDegrees, -360.0, crankDomainDegreesOf(config.cycle))

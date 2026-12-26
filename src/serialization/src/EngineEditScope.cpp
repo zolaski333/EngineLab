@@ -19,6 +19,7 @@ void takeSettings(EngineConfig& probe, const EngineConfig& edited) {
     probe.exhaustAfterfire = edited.exhaustAfterfire;
     probe.crankshafts = edited.crankshafts;
     probe.rotatingInertiaKgM2 = edited.rotatingInertiaKgM2;
+    probe.starterFreeSpeedRpm = edited.starterFreeSpeedRpm;
     probe.ambientPressureKpa = edited.ambientPressureKpa;
     probe.ambientTemperatureC = edited.ambientTemperatureC;
     probe.transmission = edited.transmission;
@@ -56,6 +57,7 @@ bool takeIntake(EngineConfig& probe, const EngineConfig& edited) {
     probe.plenumVolumeLitres = edited.plenumVolumeLitres;
     probe.throttleDiameterMm = edited.throttleDiameterMm;
     probe.throttleClosingTimeConstantS = edited.throttleClosingTimeConstantS;
+    probe.throttleOpeningTimeConstantS = edited.throttleOpeningTimeConstantS;
     return true;
 }
 

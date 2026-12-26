@@ -290,6 +290,8 @@ public:
     void setPartsLibrary(PartsLibrary parts) { parts_ = std::move(parts); }
     /** Selects cylinder 1's combustion chamber, with the fuel's inspector. */
     bool showFuel();
+    /** Selects the first part of a role (the screen bench); false: none. */
+    bool showPart(render::PartRole);
     /** Why an edit was refused or what became of it, under the inspector's
         steppers; empty clears it. */
     void setEditStatus(juce::String status) { inspector_.setEditStatus(std::move(status)); }
@@ -325,6 +327,9 @@ public:
      *  a scene held the whole window 0.1-0.7 s for a catalogue engine,
      *  2.3 s for an X16, 12.6 s for a V16 two-stroke (S12, 2026-12-06). */
     void setEngine(const EngineConfig&);
+    /** The same engine restarted by an edit: its scene, camera and selection
+     *  stay until the edited one is built, unless its cylinders changed. */
+    void setEditedEngine(const EngineConfig&);
     /** The same for an edit the running engine takes live, the old scene
      *  drawn meanwhile. Built here, a scene took 15-420 ms of the message
      *  thread, twice for an edit touching two groups, and the view froze on
@@ -333,9 +338,17 @@ public:
     /** Whether a scene asked for is still being built. */
     [[nodiscard]] bool scenePending() const noexcept { return scenes_.pending(); }
     void stepLayer(int delta);
+    /** Front, side, 3/4, exhaust or gearbox, as the selector picks them. */
+    void showView(int view);
     /** Shows the 2-D cutaway for this session without touching the saved
         renderer setting (the interface bench's `--renderer 2d`). */
     void forceCutaway();
+    /** The renderer on screen: "3d", or "2d" and why. */
+    [[nodiscard]] juce::String rendererStatus() const;
+    /** The graphics card, once the 3-D view has started. */
+    [[nodiscard]] juce::String graphicsCard() const;
+    /** Before the view is first shown (EngineLab.IncidentReport). */
+    void refuseTargetsForTest(EngineSceneRenderer::RefusedTargets refused) noexcept { refusedTargets_ = refused; }
     /** Called by the main component's 30 Hz timer. */
     void refresh();
     /** Frames the 3-D view drew in the last second, and its CPU time per
@@ -430,7 +443,7 @@ private:
     const DashboardModel& model_;
     EngineCutawayView cutaway_;
     SegmentedControl layers_ { { "All", "Combustion", "Mechanical", "Gas flow" } };
-    SegmentedControl views_ { { "Front", "Side", "3/4", "Exhaust" } };
+    SegmentedControl views_ { { "Front", "Side", "3/4", "Exhaust", "Gearbox" } };
     SegmentedControl shading_ { { "X-ray", "Solid" } };
     SegmentedControl speed_ { { "0.25x", "0.5x", "1x" } };
     SegmentedControl playback_ { { "Live", "Strobe 1:50", "Strobe 1:250", "Freeze" } };
@@ -478,6 +491,14 @@ private:
         std::optional<render::PartRole> role {};
     };
     std::optional<Reselect> reselect_;
+    /** The scene being built is an edit of the one shown: the camera stays. */
+    bool keepCamera_ { false };
+    /** The engine as last handed over, ahead of scene_ while its scene is
+     *  built: a second quick edit starts from it, not from the one drawn. */
+    std::optional<EngineConfig> latestConfig_;
+    double buildingSinceWall_ { 0.0 };
+    [[nodiscard]] EngineConfig editableConfig() const;
+    [[nodiscard]] juce::Rectangle<int> buildingArea() const;
     void showScene(std::shared_ptr<const render::EngineModel3D>, const EngineConfig&);
     /** Shows the worker's scene when it is ready and the latest asked for. */
     void takeBuiltScene();
@@ -500,6 +521,7 @@ private:
     std::uint64_t soundSourcesVersion_ { 0 };
     double microphoneSpacingM_ { 0.36 };
     juce::String glError_;
+    juce::String graphicsCard_;
     bool glFailed_ { false };
     bool forcedCutaway_ { false };
     double attachedAt_ {};
@@ -532,6 +554,13 @@ private:
     double turboShaftDegrees_ {};
     /** Never wrapped: each output gear turns at its own ratio of it. */
     double gearboxInputDegrees_ {};
+    double drivenPulleyDegrees_ {};
+    double gearboxOutputDegrees_ {};
+    double beltTravelMm_ {};
+    /** The gear drawn, the one it came from and how far the change is. */
+    int drawnGear_ { -1 };
+    int leftGear_ { -1 };
+    double shiftBlend_ { 1.0 };
     int appliedSwapInterval_ { -1 };
     SceneFrame frame_;
 
@@ -539,6 +568,7 @@ private:
     std::atomic<double> displayedAngle_ { 0.0 };
     std::atomic<std::uint64_t> framesRendered_ { 0 };
     std::atomic<bool> initialiseFailed_ { false };
+    std::atomic<EngineSceneRenderer::RefusedTargets> refusedTargets_ { EngineSceneRenderer::RefusedTargets::none };
     std::atomic<float> pressureScalePa_ { 0.0F };
     /** The next frame is read back and offered as a PNG. */
     std::atomic<bool> captureRequested_ { false };
