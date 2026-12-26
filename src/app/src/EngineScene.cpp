@@ -62,6 +62,12 @@ uniform vec3 uEye;
 uniform int uLightCount;
 uniform vec4 uLightPosition[8];
 uniform vec3 uLightColour[8];
+uniform int uShadows;
+uniform mat4 uKeyMatrix;
+uniform mat4 uSkyMatrix;
+uniform vec4 uShadowSize; // a texel of each map, then the sky's blur, in mm; the blur again in texels
+uniform sampler2DShadow uKeyMap;
+uniform sampler2DShadow uSkyMap;
 out vec4 fragColour;
 
 const float pi = 3.14159265;
@@ -122,6 +128,39 @@ vec3 incandescence(float kelvin) {
     return mix(vec3(0.6, 0.04, 0.0), vec3(2.2, 0.9, 0.25), k) * k;
 }
 
+// How much of the key light reaches a point: the depth map drawn from it,
+// over a small disc of filtered taps, so its edge is as soft as a studio
+// lamp's. The point is lifted off its surface so that a face does not shadow
+// itself.
+float keyLight(vec3 at, vec3 n) {
+    float slope = 1.0 - max(dot(n, keyDirection), 0.0);
+    float reach = max(1.5 * uShadowSize.x, 0.12 * uShadowSize.z);
+    vec4 p = uKeyMatrix * vec4(at + n * (uShadowSize.x + reach * slope), 1.0);
+    vec2 radius = vec2(reach / uShadowSize.x) / vec2(textureSize(uKeyMap, 0));
+    float lit = 0.0;
+    for (int i = 0; i < 10; ++i) {
+        float r = sqrt((float(i) + 0.5) / 10.0);
+        float a = 2.39996 * float(i);
+        lit += texture(uKeyMap, vec3(p.xy + vec2(cos(a), sin(a)) * r * radius, p.z));
+    }
+    return lit * 0.1;
+}
+
+// How open a point is to the sky: the map drawn from above, over a disc of
+// fixed taps wide enough to read as the soft dark of a corner or an underside.
+float skyLight(vec3 at, vec3 n) {
+    vec3 lifted = at + n * (uShadowSize.y * 1.5 + uShadowSize.z * 0.35);
+    vec4 p = uSkyMatrix * vec4(lifted, 1.0);
+    vec2 texel = 1.0 / vec2(textureSize(uSkyMap, 0));
+    float open = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float r = sqrt((float(i) + 0.5) / 12.0);
+        float a = 2.39996 * float(i);
+        open += texture(uSkyMap, vec3(p.xy + vec2(cos(a), sin(a)) * r * uShadowSize.w * texel, p.z));
+    }
+    return open / 12.0;
+}
+
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -167,7 +206,13 @@ void main() {
     float a = rough * rough;
     vec3 f0 = mix(vec3(0.04), uBaseColour, uMetalness);
 
-    vec3 colour = shade(n, v, keyDirection, vec3(1.0, 0.945, 0.88) * 1.6, uBaseColour, f0, a, uMetalness);
+    float key = 1.0;
+    float open = 1.0;
+    if (uShadows == 1) {
+        key = mix(0.12, 1.0, keyLight(vWorld, n));
+        open = mix(0.4, 1.0, skyLight(vWorld, n));
+    }
+    vec3 colour = shade(n, v, keyDirection, vec3(1.0, 0.945, 0.88) * 1.6 * key, uBaseColour, f0, a, uMetalness);
     colour += shade(n, v, rimDirection, vec3(0.64, 0.74, 0.84) * 0.7, uBaseColour, f0, a, uMetalness);
     for (int i = 0; i < uLightCount; ++i) {
         vec3 toLight = uLightPosition[i].xyz - vWorld;
@@ -176,9 +221,9 @@ void main() {
         colour += shade(n, v, toLight / max(d, 1e-3), uLightColour[i] * fall * fall, uBaseColour, f0, a, uMetalness);
     }
     vec3 hemisphere = mix(vec3(0.004, 0.005, 0.005), vec3(0.40, 0.42, 0.44), 0.5 + 0.5 * n.y) * 0.35;
-    colour += hemisphere * uBaseColour * (1.0 - uMetalness);
-    colour += studio(reflect(-v, n), rough) * environmentBrdf(f0, rough, facing);
-    colour += studio(n, 1.0) * 0.25 * uBaseColour * (1.0 - uMetalness);
+    colour += hemisphere * uBaseColour * (1.0 - uMetalness) * open;
+    colour += studio(reflect(-v, n), rough) * environmentBrdf(f0, rough, facing) * mix(1.0, open, 0.8);
+    colour += studio(n, 1.0) * 0.25 * uBaseColour * (1.0 - uMetalness) * open;
     colour *= mix(1.0, 0.12, inside);
     colour += uEmissive;
 
@@ -186,6 +231,11 @@ void main() {
     float alpha = clamp(uOpacity + uRim * pow(1.0 - facing, 3.0), 0.0, 1.0);
     fragColour = vec4(display * alpha, alpha);
 }
+)";
+
+// The shadow maps hold depth alone.
+constexpr const char* depthFragmentSource = R"(#version 150
+void main() {}
 )";
 
 // Burning charge: additive, brighter where the surface faces the viewer.
@@ -426,6 +476,24 @@ struct EngineSceneRenderer::Impl final {
     GLint flameViewProjection {}, flameEye {}, flameColour {}, flameSkipDark {};
     GLint backgroundSize {};
     GLint copyTexture {}, copyWeight {};
+    GLuint depthProgram {};
+    GLint depthViewProjection {}, depthSkipDark {};
+    GLint surfaceShadows {}, surfaceKeyMatrix {}, surfaceSkyMatrix {}, surfaceShadowSize {};
+    /** A square depth map drawn along a light's direction. */
+    struct ShadowMap final {
+        GLuint framebuffer {}, texture {};
+        int size {};
+        bool complete {};
+        /** World to the map's 0..1 square and depth. */
+        Mat4 matrix;
+        float texelMm {};
+    };
+    ShadowMap keyMap, skyMap;
+    /** Kept from the engine's size, mm. */
+    float skyBlurMm {};
+    GLuint timer {};
+    bool timing {}, timerPending {};
+    double gpuMs {};
     GLint floorViewProjection {}, floorMode {}, floorColour {}, floorCentreUniform {}, floorExtent {}, floorRadiusUniform {};
 
     GLuint emptyVao {}, meshVao {}, meshVbo {}, meshEbo {}, floorVao {}, floorVbo {};
@@ -443,7 +511,7 @@ struct EngineSceneRenderer::Impl final {
 
     GLuint msaaFbo {}, msaaColour {}, msaaDepth {}, resolveFbo {}, resolveTexture {}, accumFbo {}, accumTexture {};
     int targetWidth {}, targetHeight {}, targetSamples { -1 };
-    int maximumSamples {};
+    int maximumSamples {}, maximumTexture {};
     bool targetsComplete {};
     RefusedTargets refused { RefusedTargets::none };
 
@@ -461,6 +529,101 @@ struct EngineSceneRenderer::Impl final {
         msaaFbo = msaaColour = msaaDepth = resolveFbo = resolveTexture = accumFbo = accumTexture = 0;
         targetWidth = targetHeight = 0;
         targetSamples = -1;
+    }
+
+    static void destroyMap(ShadowMap& map) {
+        glDeleteFramebuffers(1, &map.framebuffer);
+        glDeleteTextures(1, &map.texture);
+        map = {};
+    }
+
+    static void createMap(ShadowMap& map, int size) {
+        if (map.size == size) return;
+        destroyMap(map);
+        map.size = size;
+        glGenTextures(1, &map.texture);
+        glBindTexture(GL_TEXTURE_2D, map.texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        // Outside the map nothing stands before the light.
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        const std::array<float, 4> open { 1.0F, 1.0F, 1.0F, 1.0F };
+        glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, open.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glGenFramebuffers(1, &map.framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, map.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, map.texture, 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        map.complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
+
+    /** Fits the map round the box, looking along -`towards`. */
+    static void aim(ShadowMap& map, const render::SceneBounds& box, Vec3 towards) {
+        // The crank runs along z, and so does a long exhaust: one side of the
+        // square follows it.
+        const auto right = normalise(cross(Vec3 { 0.0F, 0.0F, 1.0F }, towards));
+        const auto up = cross(towards, right);
+        const std::array<Vec3, 3> axes { right, up, towards };
+        std::array<float, 3> low { 1.0e9F, 1.0e9F, 1.0e9F }, high { -1.0e9F, -1.0e9F, -1.0e9F };
+        for (int corner = 0; corner < 8; ++corner) {
+            const Vec3 p { (corner & 1) != 0 ? box.maximum.x : box.minimum.x, (corner & 2) != 0 ? box.maximum.y : box.minimum.y,
+                           (corner & 4) != 0 ? box.maximum.z : box.minimum.z };
+            for (std::size_t k = 0; k < 3; ++k) {
+                low[k] = std::min(low[k], dot(axes[k], p));
+                high[k] = std::max(high[k], dot(axes[k], p));
+            }
+        }
+        // The nearest to the light has the least depth.
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto span = 1.04F * std::max(1.0F, high[k] - low[k]);
+            const auto scale = (k == 2 ? -1.0F : 1.0F) / span;
+            map.matrix.m[k] = axes[k].x * scale;
+            map.matrix.m[4 + k] = axes[k].y * scale;
+            map.matrix.m[8 + k] = axes[k].z * scale;
+            map.matrix.m[12 + k] = 0.5F - 0.5F * (low[k] + high[k]) * scale;
+            if (k == 0) map.texelMm = 0.0F;
+            if (k < 2) map.texelMm = std::max(map.texelMm, span / static_cast<float>(std::max(1, map.size)));
+        }
+    }
+
+    /** Draws what the pass 1 of `frame` shows into both maps, at the last
+        pose written. False when the card refuses them. */
+    [[nodiscard]] bool drawShadowMaps(const render::EngineModel3D& model, const SceneFrame& frame) {
+        createMap(keyMap, std::min(3072, maximumTexture));
+        createMap(skyMap, std::min(1024, maximumTexture));
+        if (!keyMap.complete || !skyMap.complete) return false;
+        aim(keyMap, model.systemBounds(), { 0.5657F, 0.7071F, 0.4243F });
+        aim(skyMap, model.systemBounds(), normalise(Vec3 { 0.05F, 1.0F, 0.08F }));
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_BUFFER, partTexture);
+        glUseProgram(depthProgram);
+        glUniform1i(depthSkipDark, 0);
+        glBindVertexArray(meshVao);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glClearDepth(1.0);
+        // 0..1 back to the clip volume's -1..1.
+        Mat4 toClip;
+        for (const auto k : { 0U, 5U, 10U }) toClip.m[k] = 2.0F;
+        for (const auto k : { 12U, 13U, 14U }) toClip.m[k] = -1.0F;
+        for (const auto* map : { &keyMap, &skyMap }) {
+            glBindFramebuffer(GL_FRAMEBUFFER, map->framebuffer);
+            glViewport(0, 0, map->size, map->size);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            setMatrix(depthViewProjection, toClip * map->matrix);
+            for (const auto& group : groups)
+                if (passOf(group.material, group.layers, frame) == 1)
+                    glDrawElements(GL_TRIANGLES, group.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(group.offset));
+        }
+        return true;
     }
 
     static GLuint makeTexture(GLint internalFormat, int width, int height, GLenum type) {
@@ -614,6 +777,7 @@ struct EngineSceneRenderer::Impl final {
         float bore = 0.0F;
         for (const auto& cylinder : model.config().cylinders) bore = std::max(bore, static_cast<float>(cylinder.boreMm));
         flameLightRange = 6.0F * bore;
+        skyBlurMm = 0.35F * bore;
 
         std::vector<Vec3> lines;
         constexpr auto twoPi = 2.0F * std::numbers::pi_v<float>;
@@ -719,7 +883,7 @@ struct EngineSceneRenderer::Impl final {
         glBindBuffer(GL_TEXTURE_BUFFER, 0);
     }
 
-    void drawScene(const render::EngineModel3D& model, const SceneFrame& frame, int width, int height) {
+    void drawScene(const render::EngineModel3D& model, const SceneFrame& frame, int width, int height, bool shadows) {
         writePartData(model, frame);
         const auto viewProjection = frame.projection * frame.view;
         glViewport(0, 0, width, height);
@@ -798,7 +962,34 @@ struct EngineSceneRenderer::Impl final {
 
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
-        drawPass(1);
+        if (shadows) {
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, keyMap.texture);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, skyMap.texture);
+            setMatrix(surfaceKeyMatrix, keyMap.matrix);
+            setMatrix(surfaceSkyMatrix, skyMap.matrix);
+            glUniform4f(surfaceShadowSize, keyMap.texelMm, skyMap.texelMm, skyBlurMm, skyBlurMm / skyMap.texelMm);
+        }
+        glUniform1i(surfaceShadows, shadows ? 1 : 0);
+        // The castings are closed: their inner faces, never seen, came through
+        // as dark dashes where two of them meet.
+        glCullFace(GL_BACK);
+        for (const auto& group : groups) {
+            if (passOf(group.material, group.layers, frame) != 1) continue;
+            const auto closed = isShell(group.material) || group.material == SceneMaterial::castDetail;
+            if (closed) glEnable(GL_CULL_FACE);
+            glDrawElements(GL_TRIANGLES, group.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(group.offset));
+            if (closed) glDisable(GL_CULL_FACE);
+        }
+        glUniform1i(surfaceShadows, 0);
+        if (shadows) {
+            for (const GLenum unit : { GL_TEXTURE3, GL_TEXTURE4 }) {
+                glActiveTexture(unit);
+                glBindTexture(GL_TEXTURE_2D, 0);
+            }
+            glActiveTexture(GL_TEXTURE1);
+        }
 
         // A see-through part's far wall, then its near one: blended in the
         // order its triangles were built in, a tube's near wall was under its
@@ -852,7 +1043,8 @@ bool EngineSceneRenderer::initialise(juce::String& error) {
     if (s.flame != 0) s.background = linkProgram(screenVertexSource, backgroundFragmentSource, error);
     if (s.background != 0) s.copyProgram = linkProgram(screenVertexSource, copyFragmentSource, error);
     if (s.copyProgram != 0) s.floorProgram = linkProgram(floorVertexSource, floorFragmentSource, error);
-    if (s.floorProgram == 0) {
+    if (s.floorProgram != 0) s.depthProgram = linkProgram(meshVertexSource, depthFragmentSource, error);
+    if (s.depthProgram == 0) {
         release();
         return false;
     }
@@ -864,6 +1056,12 @@ bool EngineSceneRenderer::initialise(juce::String& error) {
     s.lightCount = uniform(s.surface, "uLightCount");
     s.lightPosition = uniform(s.surface, "uLightPosition");
     s.lightColour = uniform(s.surface, "uLightColour");
+    s.surfaceShadows = uniform(s.surface, "uShadows");
+    s.surfaceKeyMatrix = uniform(s.surface, "uKeyMatrix");
+    s.surfaceSkyMatrix = uniform(s.surface, "uSkyMatrix");
+    s.surfaceShadowSize = uniform(s.surface, "uShadowSize");
+    s.depthViewProjection = uniform(s.depthProgram, "uViewProjection");
+    s.depthSkipDark = uniform(s.depthProgram, "uSkipDark");
     s.flameViewProjection = uniform(s.flame, "uViewProjection");
     s.flameEye = uniform(s.flame, "uEye");
     s.flameColour = uniform(s.flame, "uColour");
@@ -878,15 +1076,19 @@ bool EngineSceneRenderer::initialise(juce::String& error) {
     s.floorExtent = uniform(s.floorProgram, "uExtent");
     s.floorRadiusUniform = uniform(s.floorProgram, "uRadius");
     // The part buffer texture always sits on unit 1, the gas field on unit 2.
-    for (const auto program : { s.surface, s.flame }) {
+    for (const auto program : { s.surface, s.flame, s.depthProgram }) {
         glUseProgram(program);
         glUniform1i(uniform(program, "uParts"), 1);
     }
     glUseProgram(s.surface);
     glUniform1i(uniform(s.surface, "uField"), 2);
+    // The shadow maps on units 3 and 4, whether they are drawn or not.
+    glUniform1i(uniform(s.surface, "uKeyMap"), 3);
+    glUniform1i(uniform(s.surface, "uSkyMap"), 4);
     glUseProgram(0);
     glGenVertexArrays(1, &s.emptyVao);
     glGetIntegerv(GL_MAX_SAMPLES, &s.maximumSamples);
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &s.maximumTexture);
     if (model_) s.upload(*model_);
     return true;
 }
@@ -895,7 +1097,12 @@ void EngineSceneRenderer::release() {
     auto& s = *impl_;
     s.destroyTargets();
     s.destroyGeometry();
-    for (auto* program : { &s.surface, &s.flame, &s.background, &s.copyProgram, &s.floorProgram }) {
+    Impl::destroyMap(s.keyMap);
+    Impl::destroyMap(s.skyMap);
+    if (s.timer != 0) glDeleteQueries(1, &s.timer);
+    s.timer = 0;
+    s.timerPending = false;
+    for (auto* program : { &s.surface, &s.flame, &s.background, &s.copyProgram, &s.floorProgram, &s.depthProgram }) {
         if (*program != 0) glDeleteProgram(*program);
         *program = 0;
     }
@@ -907,6 +1114,10 @@ void EngineSceneRenderer::setModel(std::shared_ptr<const render::EngineModel3D> 
     model_ = std::move(model);
     if (model_ && impl_->surface != 0) impl_->upload(*model_);
 }
+
+void EngineSceneRenderer::measureGpu(bool wanted) noexcept { impl_->timing = wanted; }
+
+double EngineSceneRenderer::gpuMs() const noexcept { return impl_->gpuMs; }
 
 void EngineSceneRenderer::refuseTargetsForTest(RefusedTargets refused) noexcept { impl_->refused = refused; }
 
@@ -920,7 +1131,36 @@ bool EngineSceneRenderer::render(const SceneFrame& frame, int width, int height)
         return false;
     }
 
+    // One query at a time: read when the card has its answer, never waited
+    // for.
+    if (s.timing && s.timerPending) {
+        GLuint ready = 0;
+        glGetQueryObjectuiv(s.timer, GL_QUERY_RESULT_AVAILABLE, &ready);
+        if (ready != 0) {
+            GLuint nanoseconds = 0;
+            glGetQueryObjectuiv(s.timer, GL_QUERY_RESULT, &nanoseconds);
+            const auto ms = 1.0e-6 * static_cast<double>(nanoseconds);
+            s.gpuMs = s.gpuMs > 0.0 ? 0.9 * s.gpuMs + 0.1 * ms : ms;
+            s.timerPending = false;
+        }
+    }
+    const auto timed = s.timing && !s.timerPending;
+    if (timed) {
+        if (s.timer == 0) glGenQueries(1, &s.timer);
+        glBeginQuery(GL_TIME_ELAPSED, s.timer);
+    }
+
     s.writeFieldData(frame);
+    auto shadows = false;
+    if (frame.shadows) {
+        // Drawn once a frame, at its last pose: over the sub-frames of a
+        // blurred part the difference is lost in the blur.
+        auto last = frame.pose;
+        last.crankAngleDegrees = frame.angles.back();
+        model_->pose(last, s.instances);
+        s.writePartData(*model_, frame);
+        shadows = s.drawShadowMaps(*model_, frame);
+    }
     auto pose = frame.pose;
     const auto subframes = frame.angles.size();
     for (std::size_t k = 0; k < subframes; ++k) {
@@ -934,7 +1174,7 @@ bool EngineSceneRenderer::render(const SceneFrame& frame, int width, int height)
         pose.beltTravelMm = frame.pose.beltTravelMm - frame.beltSweepMm * before;
         model_->pose(pose, s.instances);
         glBindFramebuffer(GL_FRAMEBUFFER, s.msaaFbo);
-        s.drawScene(*model_, frame, width, height);
+        s.drawScene(*model_, frame, width, height, shadows);
 
         glBindFramebuffer(GL_READ_FRAMEBUFFER, s.msaaFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s.resolveFbo);
@@ -961,6 +1201,10 @@ bool EngineSceneRenderer::render(const SceneFrame& frame, int width, int height)
     glDisable(GL_BLEND);
     glDepthMask(GL_FALSE);
     s.drawTexture(subframes == 1 ? s.resolveTexture : s.accumTexture, 1.0F);
+    if (timed) {
+        glEndQuery(GL_TIME_ELAPSED);
+        s.timerPending = true;
+    }
 
     // Leave the state the way JUCE's component compositing expects it.
     glDepthMask(GL_TRUE);

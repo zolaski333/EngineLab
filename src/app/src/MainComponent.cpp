@@ -2959,6 +2959,8 @@ void MainComponent::stepUiBench() {
         if (tabs.contains(settings.tab)) side_.showTab(tabs.indexOf(settings.tab));
         if (settings.renderer == "2d") viewport_.forceCutaway();
         if (settings.shading.isNotEmpty()) viewport_.setXray(settings.shading != "solid");
+        if (settings.shadows) viewport_.setShadows(true);
+        viewport_.measureGpu();
         static const juce::StringArray layers { "all", "combustion", "mechanical", "gas" };
         if (layers.contains(settings.layer)) {
             viewport_.stepLayer(-3);
@@ -3043,6 +3045,7 @@ void MainComponent::stepUiBench() {
             sample.realtimeFactor = model_.health.realtimeFactor;
             sample.viewFps = viewport_.measuredFps();
             sample.viewRenderCpuMs = viewport_.renderCpuMs();
+            sample.viewGpuMs = viewport_.renderGpuMs();
             sample.messageThreadCpuMs = (thread - run.lastThreadCpu) * 1'000.0 / span;
             sample.processCpuMs = (process - run.lastProcessCpu) * 1'000.0 / span;
             run.samples.push_back(sample);

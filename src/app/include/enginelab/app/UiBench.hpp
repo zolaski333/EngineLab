@@ -42,6 +42,8 @@ struct UiBenchSettings final {
     juce::String layer;
     /** xray or solid; empty leaves the view's own. */
     juce::String shading;
+    /** The view's shadows, on for this run. */
+    bool shadows {};
     /** 2d shows the 2-D cutaway instead of the 3-D view (not saved). */
     juce::String renderer;
     /** A top-bar menu shown open for the capture: design, tune, test, listen, more. */
@@ -77,6 +79,7 @@ struct UiBenchSample final {
     double realtimeFactor {};
     double viewFps {};
     double viewRenderCpuMs {};
+    double viewGpuMs {};
     /** Message-thread CPU used during the second, in ms (the panels' timer,
         their painting, the overlays). */
     double messageThreadCpuMs {};

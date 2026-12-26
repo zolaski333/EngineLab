@@ -341,6 +341,7 @@ void ViewSettings::load() {
     vsync = flag("vsync", vsync);
     motionBlur = flag("motionBlur", motionBlur);
     antiAliasing = flag("antiAliasing", antiAliasing);
+    shadows = flag("shadows", shadows);
     fineExhaustWaves = flag("fineExhaustWaves", fineExhaustWaves);
     // Saved under a new key since it is on by default: every view.json
     // written while it was off by default holds "cameraMicrophone": false
@@ -359,6 +360,7 @@ void ViewSettings::save() const {
     object->setProperty("vsync", vsync);
     object->setProperty("motionBlur", motionBlur);
     object->setProperty("antiAliasing", antiAliasing);
+    object->setProperty("shadows", shadows);
     object->setProperty("fineExhaustWaves", fineExhaustWaves);
     object->setProperty("microphoneOnCamera", cameraMicrophone);
     object->setProperty("pressureWaves", pressureWaves == PressureWaves::strength ? "strength"
@@ -1507,6 +1509,11 @@ void EngineViewport::stepLayer(int delta) {
 
 void EngineViewport::setXray(bool xray) { shading_.setSelected(xray ? 0 : 1, juce::sendNotificationSync); }
 
+void EngineViewport::setShadows(bool shadows) {
+    settings_.shadows = shadows;
+    pushSettings();
+}
+
 void EngineViewport::pushSettings() {
     const std::lock_guard lock(sharedMutex_);
     shared_.layer = static_cast<SceneLayerMode>(std::clamp(layers_.selected(), 0, 3));
@@ -1515,6 +1522,7 @@ void EngineViewport::pushSettings() {
     shared_.playbackFactor = playbackFactors[static_cast<std::size_t>(std::clamp(playback_.selected(), 0, 3))];
     shared_.motionBlur = settings_.motionBlur;
     shared_.antiAliasing = settings_.antiAliasing;
+    shared_.shadows = settings_.shadows;
     shared_.vsync = settings_.vsync;
 }
 
@@ -3809,6 +3817,7 @@ void EngineViewport::showSettingsMenu() {
     menu.addItem(20, utf8("VSync"), use3d, settings_.vsync);
     menu.addItem(21, utf8("Motion blur"), use3d, settings_.motionBlur);
     menu.addItem(22, utf8("Anti-aliasing (4\xc3\x97 MSAA)"), use3d, settings_.antiAliasing);
+    menu.addItem(23, utf8("Shadows"), use3d, settings_.shadows);
     menu.addSectionHeader(utf8("Exhaust waves"));
     menu.addItem(30, utf8("Standard (360 mm cells; two-strokes 100 mm)"), true, !settings_.fineExhaustWaves);
     menu.addItem(31, utf8("Fine (180 mm cells, slower; four-strokes only)"), true, settings_.fineExhaustWaves);
@@ -3839,6 +3848,8 @@ void EngineViewport::showSettingsMenu() {
                 settings.motionBlur = !settings.motionBlur;
             } else if (result == 22) {
                 settings.antiAliasing = !settings.antiAliasing;
+            } else if (result == 23) {
+                settings.shadows = !settings.shadows;
             } else if (result == 60) {
                 safe->captureRequested_.store(true);
                 safe->context_.triggerRepaint();
@@ -4159,6 +4170,7 @@ void EngineViewport::renderOpenGL() {
     frame_.showWaves = waves != ViewSettings::PressureWaves::hidden;
     frame_.xray = shared.xray;
     frame_.antiAliasing = shared.antiAliasing;
+    frame_.shadows = shared.shadows;
     frame_.pose = shared.pose;
     frame_.pose.afterfire = gasFieldView_.afterfire();
     frame_.pose.outletAfterfire = gasFieldView_.outletAfterfire();
@@ -4227,6 +4239,7 @@ void EngineViewport::renderOpenGL() {
     frame_.turboShaftSweepDegrees = shared.motionBlur ? shaftDegreesPerSecond * 0.5 * frameInterval_ : 0.0;
     frame_.gearboxInputSweepDegrees = gearboxDegreesPerSecond * shutter;
 
+    renderer_->measureGpu(measureGpu_.load());
     const auto renderStart = std::chrono::steady_clock::now();
     if (!renderer_->render(frame_, width, height)) {
         // The 30 Hz timer falls back to the 2-D cutaway and says why.
@@ -4239,6 +4252,7 @@ void EngineViewport::renderOpenGL() {
     }
     const auto renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - renderStart).count();
     renderCpuMs_.store(0.9 * renderCpuMs_.load() + 0.1 * renderMs);
+    renderGpuMs_.store(renderer_->gpuMs());
     if (captureRequested_.exchange(false)) {
         // The frame as drawn into the context's framebuffer, bottom row first.
         std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);

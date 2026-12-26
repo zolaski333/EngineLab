@@ -41,6 +41,7 @@ std::optional<UiBenchSettings> parseUiBench(const juce::StringArray& arguments, 
         else if (option == "--view") settings.view = take().toLowerCase();
         else if (option == "--layer") settings.layer = take().toLowerCase();
         else if (option == "--shading") settings.shading = take().toLowerCase();
+        else if (option == "--shadows") settings.shadows = true;
         else if (option == "--renderer") settings.renderer = take().toLowerCase();
         else if (option == "--dyno") settings.dyno = true;
         else if (option == "--switch-to") settings.switchTo = take();
@@ -89,10 +90,11 @@ juce::String uiBenchCsv(const UiBenchSettings& settings, const juce::String& eng
     csv << "# engine=" << engineName << " throttle=" << settings.throttle << " size=" << settings.width << "x"
         << settings.height << " scale=" << settings.scale << " tab=" << settings.tab << " open=" << settings.open
         << " dyno=" << (settings.dyno ? 1 : 0) << "\n";
-    csv << "second,rpm,realtime_factor,view_fps,view_render_cpu_ms,message_thread_cpu_ms,process_cpu_ms\n";
+    csv << "second,rpm,realtime_factor,view_fps,view_render_cpu_ms,view_gpu_ms,message_thread_cpu_ms,process_cpu_ms\n";
     const auto row = [&csv](const juce::String& first, const UiBenchSample& sample) {
         csv << first << "," << juce::String(sample.rpm, 1) << "," << juce::String(sample.realtimeFactor, 4) << ","
             << juce::String(sample.viewFps, 2) << "," << juce::String(sample.viewRenderCpuMs, 3) << ","
+            << juce::String(sample.viewGpuMs, 3) << ","
             << juce::String(sample.messageThreadCpuMs, 2) << "," << juce::String(sample.processCpuMs, 1) << "\n";
     };
     for (const auto& sample : samples) row(juce::String(sample.wallSeconds, 1), sample);
@@ -110,6 +112,7 @@ juce::String uiBenchCsv(const UiBenchSettings& settings, const juce::String& eng
     summary.realtimeFactor = median(&UiBenchSample::realtimeFactor);
     summary.viewFps = median(&UiBenchSample::viewFps);
     summary.viewRenderCpuMs = median(&UiBenchSample::viewRenderCpuMs);
+    summary.viewGpuMs = median(&UiBenchSample::viewGpuMs);
     summary.messageThreadCpuMs = median(&UiBenchSample::messageThreadCpuMs);
     summary.processCpuMs = median(&UiBenchSample::processCpuMs);
     row("median", summary);

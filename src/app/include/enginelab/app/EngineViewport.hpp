@@ -56,6 +56,8 @@ struct ViewSettings final {
     bool vsync { true };
     bool motionBlur { true };
     bool antiAliasing { true };
+    /** Shadows between the parts, 3-D view only. */
+    bool shadows { false };
     /** 180 mm exhaust gas cells instead of 360 mm: the waves keep their
         shape; the simulation has 13 to 20 % less headroom (LS3 at 60 %
         of redline: 1.05 times real time instead of 1.31). A two-stroke
@@ -359,6 +361,11 @@ public:
         frame (ms): read by `--ui-bench`. */
     [[nodiscard]] double measuredFps() const noexcept { return measuredFps_; }
     [[nodiscard]] double renderCpuMs() const noexcept { return renderCpuMs_.load(); }
+    /** The card's own ms a frame, once measureGpu() asked for it. */
+    [[nodiscard]] double renderGpuMs() const noexcept { return renderGpuMs_.load(); }
+    void measureGpu() noexcept { measureGpu_.store(true); }
+    /** Shadows for this run only (the bench): not saved. */
+    void setShadows(bool);
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -396,6 +403,7 @@ private:
         bool xray { true };
         bool motionBlur { true };
         bool antiAliasing { true };
+        bool shadows { false };
         bool vsync { true };
         Orbit goal;
         float smoothingSeconds { 0.08F };
@@ -582,6 +590,8 @@ private:
         (smoothed): what the view costs the machine beside the physics,
         the GPU's own time not counted. */
     std::atomic<double> renderCpuMs_ { 0.0 };
+    std::atomic<double> renderGpuMs_ { 0.0 };
+    std::atomic<bool> measureGpu_ { false };
     std::unique_ptr<juce::FileChooser> captureChooser_;
     std::uint64_t lastFrameCount_ {};
     double lastFpsWall_ {};

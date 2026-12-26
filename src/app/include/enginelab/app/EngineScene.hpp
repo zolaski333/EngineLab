@@ -21,6 +21,8 @@ struct SceneFrame final {
     bool showWaves { true };
     bool xray { true };
     bool antiAliasing { true };
+    /** The key light's shadows, and the soft dark of corners and undersides. */
+    bool shadows { false };
     /** Crank angles of the motion-blur sub-frames, oldest first; one angle
         draws a sharp frame. */
     std::vector<double> angles;
@@ -78,6 +80,10 @@ public:
         physical pixels. False when the graphics card refuses the render
         targets, even without anti-aliasing: nothing is drawn. */
     [[nodiscard]] bool render(const SceneFrame&, int width, int height);
+    /** Times the card's work on each frame (the bench): its smoothed ms, 0
+        until the first answer. */
+    void measureGpu(bool) noexcept;
+    [[nodiscard]] double gpuMs() const noexcept;
     /** Which render targets count as refused (tests): the anti-aliased ones,
         or all. */
     enum class RefusedTargets { none, multisampled, all };
