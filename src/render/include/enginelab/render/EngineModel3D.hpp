@@ -517,6 +517,15 @@ private:
         /** Where the injector sprays from, and the unit direction it sprays. */
         Vec3 injectorTip;
         Vec3 injectorAim;
+        /** A rotary's ports, through its housing from the rotor's track:
+            `inner` on the track, `mouth` outside, `out` the way it points. */
+        struct HousingPort final {
+            Vec3 inner;
+            Vec3 mouth;
+            Vec3 out;
+        };
+        HousingPort rotaryIntake;
+        HousingPort rotaryExhaust;
     };
     struct Throw final {
         Vec3 origin;

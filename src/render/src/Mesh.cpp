@@ -201,14 +201,25 @@ void appendConvexExtrusion(Mesh& mesh, const Mat4& frame, std::vector<Vec2> outl
         for (std::uint32_t i = 1; i + 1U < static_cast<std::uint32_t>(hull.size()); ++i)
             addTriangle(mesh, first, first + i, first + i + 1U);
     }
-    for (std::size_t i = 0; i < hull.size(); ++i) {
+    // Sides meeting at under 25 degrees are one curved flank, lit as such;
+    // sharper ones are a corner.
+    constexpr float crease = 0.9063F;
+    const auto count = hull.size();
+    std::vector<Vec3> sides(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto a = hull[i], b = hull[(i + 1U) % count];
+        sides[i] = normalise(Vec3 { b.y - a.y, a.x - b.x, 0.0F });
+    }
+    for (std::size_t i = 0; i < count; ++i) {
         const auto a = hull[i];
-        const auto b = hull[(i + 1U) % hull.size()];
-        const auto n = normalise(Vec3 { b.y - a.y, a.x - b.x, 0.0F });
-        const auto v0 = addVertex(mesh, frame, { a.x, a.y, -half }, n);
-        const auto v1 = addVertex(mesh, frame, { b.x, b.y, -half }, n);
-        const auto v2 = addVertex(mesh, frame, { b.x, b.y, half }, n);
-        const auto v3 = addVertex(mesh, frame, { a.x, a.y, half }, n);
+        const auto b = hull[(i + 1U) % count];
+        const auto n = sides[i], before = sides[(i + count - 1U) % count], after = sides[(i + 1U) % count];
+        const auto na = dot(n, before) > crease ? normalise(n + before) : n;
+        const auto nb = dot(n, after) > crease ? normalise(n + after) : n;
+        const auto v0 = addVertex(mesh, frame, { a.x, a.y, -half }, na);
+        const auto v1 = addVertex(mesh, frame, { b.x, b.y, -half }, nb);
+        const auto v2 = addVertex(mesh, frame, { b.x, b.y, half }, nb);
+        const auto v3 = addVertex(mesh, frame, { a.x, a.y, half }, na);
         addQuad(mesh, v0, v1, v2, v3);
     }
 }

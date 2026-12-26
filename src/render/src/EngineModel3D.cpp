@@ -295,7 +295,22 @@ void EngineModel3D::buildRotary() {
         face.z = (static_cast<float>(rotorIndex) - 0.5F * static_cast<float>(rotorCount - 1U)) * pitch_;
         face.axis = yAxis;
         face.exhaustSide = xAxis;
-        // The ducts leave from the housing's top, over its ports.
+        // The ports, by the waist opposite the plugs: the rotor turns from
+        // the plugs (below) past +X, so it uncovers the exhaust on that side
+        // of the top waist, then the intake on the other. Each is a hole
+        // through the housing from the track, its mouth past the shell.
+        const auto port = [&](float portSide, float rise) {
+            constexpr float from = pi / 6.0F;
+            Cylinder::HousingPort result;
+            result.inner = { portSide * (e * std::cos(3.0F * from) + radius * std::cos(from)),
+                             e * std::sin(3.0F * from) + radius * std::sin(from), face.z };
+            result.out = normalise(Vec3 { portSide, rise, 0.0F });
+            const auto reach = (1.18F * (radius + e) - std::abs(result.inner.x)) / std::abs(result.out.x);
+            result.mouth = result.inner + result.out * reach;
+            return result;
+        };
+        face.rotaryExhaust = port(1.0F, -0.35F);
+        face.rotaryIntake = port(-1.0F, 0.35F);
         face.deckCentre = { 0.0F, 1.12F * (radius - e) + 0.1F * radius, face.z };
         face.chamberCentre = face.deckCentre;
         face.crankOffsetDegrees = config.crankOffsetDegrees;
@@ -996,6 +1011,11 @@ void EngineModel3D::buildDucts() {
             ? static_cast<float>(config.intakeRunnerDiameterMm) : 0.36F * b;
         auto intakePort = cylinder.deckCentre + axis * (0.42F * b) - side * (0.70F * b);
         auto intakeOut = radialLike_ ? -side : normalise(axis * 0.35F - side);
+        const auto rotary = config_.cycle == EngineCycle::rotary;
+        if (rotary) {
+            intakePort = cylinder.rotaryIntake.mouth;
+            intakeOut = cylinder.rotaryIntake.out;
+        }
         const auto twoStrokeBarrel = config_.cycle == EngineCycle::twoStroke && !radialLike_;
         if (twoStrokeBarrel) {
             // The transfer duct, in gas-flow order: out of the crankcase's
@@ -1043,7 +1063,8 @@ void EngineModel3D::buildDucts() {
             intakePorts_.push_back(std::move(anchor));
         } else {
             intakePorts_.push_back(portAnchor(config.id, intakePort, intakeOut, intakeDiameter,
-                                               cylinder.deckCentre + axis * (0.12F * b) - side * (0.22F * b)));
+                                               rotary ? cylinder.rotaryIntake.inner
+                                                      : cylinder.deckCentre + axis * (0.12F * b) - side * (0.22F * b)));
         }
 
         if (twoStrokeBarrel) {
@@ -1071,10 +1092,12 @@ void EngineModel3D::buildDucts() {
             // (owner 2026-11-30: drawn at 0.34 bore whatever was set).
             const auto exhaustDiameter = static_cast<float>(
                 cylinderExhaustPortDiameterMm(camshaftOfCylinder(config_, config), config));
-            const auto exhaustInner = cylinder.deckCentre + axis * (0.1F * b) + side * (0.22F * b);
-            const auto exhaustPort = cylinder.deckCentre + axis * (0.3F * b) + side * (0.70F * b);
-            const auto exhaustOut = normalise(side - axis * 0.25F);
-            const auto exhaustEnd = exhaustPort + exhaustOut * (0.6F * b);
+            const auto exhaustInner = rotary ? cylinder.rotaryExhaust.inner
+                                             : cylinder.deckCentre + axis * (0.1F * b) + side * (0.22F * b);
+            const auto exhaustOut = rotary ? cylinder.rotaryExhaust.out : normalise(side - axis * 0.25F);
+            const auto exhaustPort = rotary ? (cylinder.rotaryExhaust.inner + cylinder.rotaryExhaust.mouth) * 0.5F
+                                            : cylinder.deckCentre + axis * (0.3F * b) + side * (0.70F * b);
+            const auto exhaustEnd = rotary ? cylinder.rotaryExhaust.mouth : exhaustPort + exhaustOut * (0.6F * b);
             appendTube(exhaust, catmullRom({ exhaustInner, exhaustPort, exhaustEnd }, 10), { exhaustDiameter * 0.5F }, 18);
             exhaustPorts_.push_back(portAnchor(config.id, exhaustEnd, exhaustOut, exhaustDiameter, exhaustInner));
         }
@@ -1325,8 +1348,10 @@ void EngineModel3D::buildGearbox(bool draw) {
         // their ports into the case.
         for (const auto& c : cylinders_) {
             const auto twoStroke = config_.cycle == EngineCycle::twoStroke && !radialLike_;
-            const auto out = normalise(c.exhaustSide - c.axis * (twoStroke ? 0.2F : 0.25F));
-            const auto port = twoStroke
+            const auto rotary = config_.cycle == EngineCycle::rotary;
+            const auto out = rotary ? c.rotaryExhaust.out
+                                    : normalise(c.exhaustSide - c.axis * (twoStroke ? 0.2F : 0.25F));
+            const auto port = rotary ? c.rotaryExhaust.mouth : twoStroke
                 ? c.exhaustWindowCentre + c.exhaustSide * (c.barrelRadius - 0.5F * c.bore + 0.06F * c.bore) + out * (0.35F * c.bore)
                 : c.deckCentre + c.axis * (0.3F * c.bore) + c.exhaustSide * (0.70F * c.bore) + out * (0.6F * c.bore);
             const Vec3 flat { out.x, out.y, 0.0F };

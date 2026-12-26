@@ -39,7 +39,8 @@ void appendSphere(Mesh&, const Mat4& frame, float radius, int segments, int ring
 void appendTube(Mesh&, const std::vector<Vec3>& points, const std::vector<float>& radii,
                 int radialSegments, bool capStart = false, bool capEnd = false);
 /** Prism from the convex hull of `outline` (local XY), extruded from z = -depth/2
-    to z = +depth/2 and placed by `frame`. */
+    to z = +depth/2 and placed by `frame`. A flank whose sides turn by under
+    25 degrees at a time is lit as one curve. */
 void appendConvexExtrusion(Mesh&, const Mat4& frame, std::vector<Vec2> outline, float depth);
 
 /** Smooth Catmull-Rom curve through `controls`, sampled `samplesPerSpan` times per span. */

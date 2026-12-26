@@ -2958,6 +2958,7 @@ void MainComponent::stepUiBench() {
         static const juce::StringArray tabs { "dyno", "telemetry", "audio", "diagnostics" };
         if (tabs.contains(settings.tab)) side_.showTab(tabs.indexOf(settings.tab));
         if (settings.renderer == "2d") viewport_.forceCutaway();
+        if (settings.shading.isNotEmpty()) viewport_.setXray(settings.shading != "solid");
         static const juce::StringArray layers { "all", "combustion", "mechanical", "gas" };
         if (layers.contains(settings.layer)) {
             viewport_.stepLayer(-3);

@@ -347,6 +347,8 @@ public:
     [[nodiscard]] juce::String rendererStatus() const;
     /** The graphics card, once the 3-D view has started. */
     [[nodiscard]] juce::String graphicsCard() const;
+    /** See-through or opaque block and heads. */
+    void setXray(bool xray);
     /** Before the view is first shown (EngineLab.IncidentReport). */
     void refuseTargetsForTest(EngineSceneRenderer::RefusedTargets refused) noexcept { refusedTargets_ = refused; }
     /** Likewise: the view of a computer without a graphics driver. */

@@ -154,11 +154,15 @@ void main() {
     }
     vec3 n = normalize(vNormal);
     vec3 v = normalize(uEye - vWorld);
+    // The triangle's own winding says which side is seen: at a silhouette the
+    // interpolated normal turns past the edge before the triangle does, and
+    // read as an inside it lit the outline with dashes.
+    if (!gl_FrontFacing) n = -n;
     float facing = dot(n, v);
     // The inside of an opaque open tube (an exhaust outlet) is in shadow, so
     // the opening reads as a hole; the ramp avoids darkening silhouettes.
-    float inside = uOpacity > 0.99 ? 1.0 - smoothstep(-0.35, -0.05, facing) : 0.0;
-    if (facing < 0.0) { n = -n; facing = -facing; }
+    float inside = uOpacity > 0.99 && !gl_FrontFacing ? smoothstep(0.05, 0.35, facing) : 0.0;
+    if (facing < 0.0) { n = normalize(n - v * facing); facing = 0.0; }
     float rough = clamp(uRoughness, 0.05, 1.0);
     float a = rough * rough;
     vec3 f0 = mix(vec3(0.04), uBaseColour, uMetalness);
@@ -792,12 +796,19 @@ struct EngineSceneRenderer::Impl final {
         glDisable(GL_BLEND);
         drawPass(1);
 
+        // A see-through part's far wall, then its near one: blended in the
+        // order its triangles were built in, a tube's near wall was under its
+        // far one on some of them only, which left teeth along its edge.
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        drawPass(2);
-        drawPass(3);
-        drawPass(4);
+        glEnable(GL_CULL_FACE);
+        for (const auto pass : { 2, 3, 4 })
+            for (const GLenum hidden : { GL_FRONT, GL_BACK }) {
+                glCullFace(hidden);
+                drawPass(pass);
+            }
+        glDisable(GL_CULL_FACE);
 
         glBlendFunc(GL_ONE, GL_ONE);
         glUseProgram(flame);

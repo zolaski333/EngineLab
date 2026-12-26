@@ -1505,6 +1505,8 @@ void EngineViewport::stepLayer(int delta) {
     layers_.setSelected(std::clamp(layers_.selected() + delta, 0, 3), juce::sendNotificationSync);
 }
 
+void EngineViewport::setXray(bool xray) { shading_.setSelected(xray ? 0 : 1, juce::sendNotificationSync); }
+
 void EngineViewport::pushSettings() {
     const std::lock_guard lock(sharedMutex_);
     shared_.layer = static_cast<SceneLayerMode>(std::clamp(layers_.selected(), 0, 3));

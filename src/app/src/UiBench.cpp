@@ -40,6 +40,7 @@ std::optional<UiBenchSettings> parseUiBench(const juce::StringArray& arguments, 
         else if (option == "--gearbox") settings.gearbox = take().toLowerCase();
         else if (option == "--view") settings.view = take().toLowerCase();
         else if (option == "--layer") settings.layer = take().toLowerCase();
+        else if (option == "--shading") settings.shading = take().toLowerCase();
         else if (option == "--renderer") settings.renderer = take().toLowerCase();
         else if (option == "--dyno") settings.dyno = true;
         else if (option == "--switch-to") settings.switchTo = take();

@@ -40,6 +40,8 @@ struct UiBenchSettings final {
     juce::String view;
     /** The engine view's layer: all, combustion, mechanical or gas; empty leaves it. */
     juce::String layer;
+    /** xray or solid; empty leaves the view's own. */
+    juce::String shading;
     /** 2d shows the 2-D cutaway instead of the 3-D view (not saved). */
     juce::String renderer;
     /** A top-bar menu shown open for the capture: design, tune, test, listen, more. */

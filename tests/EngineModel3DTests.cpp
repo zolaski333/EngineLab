@@ -1138,8 +1138,12 @@ void checkInjectors(const EngineModel3D& model) {
                     label + "a two-stroke's port injector sprays through the reeds");
             ++portInjectorsDrawn;
         } else {
-            // Out of the head (above the port's inner end) and spraying at the valves.
-            require(dot(tip - probe.deckCentre, probe.axis) > 0.3F * bore, label + "a port injector sits out of the head");
+            // Out of the head (above the port's inner end), or past a
+            // rotary's housing, and spraying at the valves.
+            const auto outside = rotary
+                ? std::abs(tip.x) > 1.14F * static_cast<float>(config.rotary.generatingRadiusMm + config.rotary.eccentricityMm)
+                : dot(tip - probe.deckCentre, probe.axis) > 0.3F * bore;
+            require(outside, label + "a port injector sits out of the head");
             require(dot(aim, normalise(intake.inner - tip)) > 0.99F, label + "a port injector sprays at the intake valves");
             ++portInjectorsDrawn;
         }
@@ -1894,6 +1898,80 @@ void checkTwoStrokeDrawing(EngineConfig config) {
  *  junction, and the balance pipe crosses between them. Its side branch was
  *  laid out as a fork and a collector: the left pipe stepped aside and the
  *  right one ran down the middle (owner report 2026-10-30). */
+/** A rotary's ducts go through its housing: each port starts on the track the
+    rotor runs on, exhaust on one side and intake on the other, both by the
+    waist opposite the plugs, and comes out of the shell (2026-12-26: they were
+    placed over a piston engine's deck, 6 mm above the housing). */
+void checkRotaryPorts(const EngineModel3D& model) {
+    const auto& config = model.config();
+    const auto radius = static_cast<float>(config.rotary.generatingRadiusMm);
+    const auto e = static_cast<float>(config.rotary.eccentricityMm);
+    const auto offTrack = [&](Vec3 p) {
+        float nearest = std::numeric_limits<float>::max();
+        for (int step = 0; step < 1'440; ++step) {
+            const auto t = std::numbers::pi_v<float> * static_cast<float>(step) / 720.0F;
+            const auto x = e * std::cos(3.0F * t) + radius * std::cos(t) - p.x;
+            const auto y = e * std::sin(3.0F * t) + radius * std::sin(t) - p.y;
+            nearest = std::min(nearest, std::sqrt(x * x + y * y));
+        }
+        return nearest;
+    };
+    const auto check = [&](const std::vector<PortAnchor>& ports, float side, const char* what) {
+        require(ports.size() == config.cylinders.size() / 3U, config.name + ": one " + what + " port a rotor");
+        for (const auto& port : ports) {
+            require(offTrack(port.inner) < 1.0F, config.name + ": the " + what + " port opens on the rotor's track ("
+                                                     + std::to_string(offTrack(port.inner)) + " mm off it)");
+            require(port.inner.x * side > 0.0F && port.inner.y > 0.0F && port.direction.x * side > 0.5F,
+                    config.name + ": the " + what + " port is on its own side, away from the plugs");
+            require(std::abs(port.position.x) > 1.14F * (radius + e),
+                    config.name + ": the " + what + " port comes out of the housing");
+        }
+    };
+    check(model.exhaustPorts(), 1.0F, "exhaust");
+    check(model.intakePorts(), -1.0F, "intake");
+}
+
+/** No drawn part is mirrored by its pose: the view tells a surface's inside
+    from its outside by the winding of its triangles, which a mirror turns. The
+    flames are lit the same from both sides. */
+void checkPosesKeepHandedness(const EngineModel3D& model) {
+    std::vector<SceneInstance> instances;
+    for (int step = 0; step < 12; ++step) {
+        ScenePoseInput input;
+        input.crankAngleDegrees = 90.0 * step;
+        model.pose(input, instances);
+        for (const auto& instance : instances) {
+            if (model.parts()[instance.part].material == SceneMaterial::flame) continue;
+            const auto x = instance.transform.transformDirection({ 1.0F, 0.0F, 0.0F });
+            const auto y = instance.transform.transformDirection({ 0.0F, 1.0F, 0.0F });
+            const auto z = instance.transform.transformDirection({ 0.0F, 0.0F, 1.0F });
+            require(dot(cross(x, y), z) >= 0.0F,
+                    model.config().name + ": part " + std::to_string(instance.part) + " is not drawn mirrored");
+        }
+    }
+}
+
+/** A prism's round flank is lit as round, its corners as corners. */
+void checkSmoothExtrusion() {
+    std::vector<Vec2> circle;
+    for (int step = 0; step < 48; ++step) {
+        const auto a = 2.0F * std::numbers::pi_v<float> * static_cast<float>(step) / 48.0F;
+        circle.push_back({ 10.0F * std::cos(a), 10.0F * std::sin(a) });
+    }
+    Mesh round, square;
+    appendConvexExtrusion(round, Mat4::identity(), circle, 4.0F);
+    appendConvexExtrusion(square, Mat4::identity(), { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }, 4.0F);
+    for (const auto& vertex : round.vertices) {
+        if (std::abs(vertex.normal.z) > 0.5F) continue;
+        const Vec3 out = normalise(Vec3 { vertex.position.x, vertex.position.y, 0.0F });
+        require(dot(vertex.normal, out) > 0.99999F, "a round prism's flank is lit as round");
+    }
+    for (const auto& vertex : square.vertices) {
+        const auto largest = std::max({ std::abs(vertex.normal.x), std::abs(vertex.normal.y), std::abs(vertex.normal.z) });
+        require(largest > 0.99999F, "a square prism keeps its corners");
+    }
+}
+
 /** A rotor's faces open onto one port: its pipe leaves from that port, with
     no junction out in the air holding a feeder (owner report 2026-10-30). */
 void checkRotaryExhaust(const EngineConfig& config) {
@@ -1913,6 +1991,7 @@ void checkRotaryExhaust(const EngineConfig& config) {
         });
         require(leaves, name + ": rotor " + std::to_string(rotor + 1) + "'s pipe leaves from its port");
     }
+    checkRotaryPorts(model);
 }
 
 /** The exhaust port is drawn at the diameter the port editor shows, on a
@@ -2810,6 +2889,8 @@ int main(int argc, char** argv) {
         require(chambers == 0, "a V4 two-stroke's expansion chambers clear each other");
     }
     checkEngineEnvelope();
+    checkSmoothExtrusion();
+    for (const auto& entry : catalogue.entries) checkPosesKeepHandedness(EngineModel3D(entry.config));
     checkSpreadAfterTurnedCollectors(catalogue);
     checkRotaryExhausts(catalogue);
     checkExhaustPortsMeetTheirPipes(catalogue);
