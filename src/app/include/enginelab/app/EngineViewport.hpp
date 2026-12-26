@@ -345,6 +345,9 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    /** Hidden (the ECU tuner alone), nothing is drawn: JUCE lets the OpenGL
+     *  context go and makes another when the view shows again. */
+    void visibilityChanged() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -500,6 +503,9 @@ private:
     bool glFailed_ { false };
     bool forcedCutaway_ { false };
     double attachedAt_ {};
+    /** Shown again: the next refresh paces the frames, the context being
+     *  attached by then. */
+    bool resumePacing_ { false };
     juce::OpenGLContext context_;
 
     mutable std::mutex sharedMutex_;

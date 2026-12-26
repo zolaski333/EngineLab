@@ -1349,7 +1349,7 @@ int main() {
             auto toolStore = std::make_shared<enginelab::calibration::CalibrationStore>();
             require(toolStore->publish(enginelab::calibration::makeDefaultEcuCalibration(engine)).published,
                     "the engine's default tables publish");
-            enginelab::EcuTunerWindow toolTuner(toolStore);
+            enginelab::EcuTunerWindow toolTuner;
             enginelab::FuelWindow toolFuel(engine, enginelab::loadFuelPresets(ENGINELAB_CATALOG_ROOT), {});
             enginelab::ExhaustDesignerWindow toolExhaust(engine, {});
             require(hasTooltips(toolTuner) && hasTooltips(toolFuel) && hasTooltips(toolExhaust),
@@ -1518,7 +1518,7 @@ int main() {
         auto store = std::make_shared<enginelab::calibration::CalibrationStore>();
         require(store->publish(enginelab::calibration::makeDefaultEcuCalibration(twoJz->config),
                                { 0, "engine-default" }).published, "the 2JZ calibration publishes");
-        enginelab::EcuTunerWindow tunerWindow(store);
+        enginelab::EcuTunerWindow tunerWindow;
         const auto* limits = tunerWindow.getConstrainer();
         require(limits != nullptr && limits->getMinimumHeight() >= 520, "the tuner's minimum height fits its maps");
         enginelab::EcuTunerComponent tuner(store);

@@ -5,6 +5,13 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-26 — ECU tuner rework, step 2: the tuner in the main window
+
+- `--ui-bench`, K20A at 20 % throttle, 1440 x 860, 7 s warm then 8 s, one run each. Message thread, ms of CPU a second: engine alone 122, tuner under the engine 107, tuner alone 152, tuner in its own window 153. View 60 fps, real-time factor 0.98-1.00. One run each: the differences between the first two are within what a run moves.
+- App, real keys: a cell clicked, `13,5` and Enter gives 13.50 in one revision; Q held in that cell drives the engine and types nothing; the 10 % throttle button leaves the map its keys; Escape twice gives them back and Up then takes first gear. The divider, Ctrl+T, Detach and Dock, an engine change (2JZ to LS3): the page is kept.
+- The keyboard was dead after the start-up message was closed, sometimes after coming back from the ECU window (step 1's unexplained click): nobody held the focus. The main window now takes it back; seen on the start-up message, not tried again on the other case.
+- `EngineLab.EcuTuner`, `AppLayout`: the key routing, the narrow form and the smallest heights taken out one at a time, each fails its test. The focus fix has no test (nothing links `MainComponent`). Not run: the full ctest.
+
 ## 2026-12-25 — ECU tuner rework, step 1: the throttle shut on a click in another window
 
 - App, K20A, `--ui-bench --open ecu`, real clicks. Main window holding the keyboard (Up took first gear), 10 % preset, click on an ECU field: 577a4b5c's build falls to 0 %, this one stays at 10 % (25 to 39 km/h in first over the next seconds). `MainComponent::focusLost` zeroed every throttle; now only one held by a key.

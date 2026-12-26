@@ -27,7 +27,8 @@ struct UiBenchSettings final {
     /** dyno, telemetry, audio or diagnostics; empty leaves the panel as it opens. */
     juce::String tab;
     /** A tool window opened after the warm-up: ecu, exhaust, fuel, equipment,
-        passby, vehicle, audio or designer. */
+        passby, vehicle, audio or designer; or the ECU tuner docked under the
+        engine view (ecu-docked) or in its place (ecu-alone). */
     juce::String open;
     /** The engine view's layer: all, combustion, mechanical or gas; empty leaves it. */
     juce::String layer;

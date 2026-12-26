@@ -6,7 +6,23 @@
 
 namespace enginelab::ui {
 
-StatusBar::StatusBar(const DashboardModel& model) : model_(model) { setOpaque(true); }
+StatusBar::StatusBar(const DashboardModel& model) : model_(model) {
+    setOpaque(true);
+    layout_.setOptionTooltip(0, "The engine view alone.");
+    layout_.setOptionTooltip(1, "The ECU tuner under the engine view; drag the bar between them.");
+    layout_.setOptionTooltip(2, "The ECU tuner in the engine view's place.");
+    layout_.onChange = [this](int index) {
+        if (onLayout) onLayout(static_cast<MainLayout>(index));
+    };
+    addAndMakeVisible(layout_);
+}
+
+void StatusBar::setLayout(MainLayout layout) { layout_.setSelected(static_cast<int>(layout)); }
+
+void StatusBar::resized() {
+    const auto width = layout_.idealWidth();
+    layout_.setBounds(getWidth() - 14 - width, 3, width, getHeight() - 5);
+}
 
 StatusBar::Content StatusBar::compose() const {
     Content content;
@@ -55,6 +71,7 @@ void StatusBar::paint(juce::Graphics& g) {
     g.setColour(colours::line);
     g.fillRect(getLocalBounds().removeFromTop(1));
     auto area = getLocalBounds().toFloat().reduced(14.0F, 0.0F).withTrimmedTop(1.0F);
+    area.removeFromRight(static_cast<float>(layout_.getWidth()) + 18.0F);
 
     g.setFont(monoFont(13.0F, false));
     const auto countersWidth = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), content_.counters);

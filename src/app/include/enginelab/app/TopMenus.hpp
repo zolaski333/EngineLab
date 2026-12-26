@@ -1,5 +1,7 @@
 #pragma once
 
+#include <enginelab/app/MainLayout.hpp>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <vector>
@@ -26,6 +28,8 @@ struct MenuState final {
     bool datalogRecording { false };
     bool abOnB { false };
     bool fullScreen { false };
+    MainLayout layout { MainLayout::engine };
+    juce::String layoutKey {};
     juce::String datalogKey {};
     juce::String abKey {};
     juce::String dynoKey {};

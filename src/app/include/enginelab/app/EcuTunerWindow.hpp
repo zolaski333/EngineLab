@@ -92,6 +92,37 @@ public:
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     void resized() override;
+    void focusOfChildComponentChanged(FocusChangeType cause) override;
+    /** Docked in the main window, under the engine view or in its place:
+     *  where it is short, its narrow form (one header row, the file, axis
+     *  and trace commands in a menu, 20 px rows), and the keyboard shared
+     *  with the engine. A cell clicked, the map holds the keys mapKey()
+     *  lists, wherever the click after it (a throttle button, the gears);
+     *  every other key drives the engine, from a cell too. Escape, or a
+     *  click in the engine view, gives them all back to the engine. */
+    void setDocked(bool docked);
+    [[nodiscard]] bool docked() const noexcept { return docked_; }
+    /** Whether the narrow form is drawn at this size. */
+    [[nodiscard]] bool compact() const noexcept;
+    /** The keys of a map being edited: digits, point, comma and minus, the
+     *  arrows, Tab, Enter, Escape, Page Up and Down, Home, End, Delete,
+     *  Backspace, and Ctrl with C, V, A, Z or Y. */
+    [[nodiscard]] static bool mapKey(const juce::KeyPress& key);
+    [[nodiscard]] bool holdsKeys() const noexcept { return docked_ && holdsKeys_; }
+    /** Gives the keyboard back to the engine; a number typed is taken. */
+    void releaseKeys();
+    /** A key pressed elsewhere in the main window: used (and true) when the
+     *  map holds the keys and it is one of its own. A digit is typed into
+     *  the selection. */
+    bool takeKey(const juce::KeyPress& key);
+    /** Docked: a key typed here that is the engine's, and the state of the
+     *  keys held; the main window's keyPressed and keyStateChanged. */
+    std::function<bool(const juce::KeyPress&)> onEngineKey;
+    std::function<bool(bool isKeyDown)> onEngineKeyState;
+    /** The keys were given back while the keyboard was here. */
+    std::function<void()> onKeysReleased;
+    /** The Detach (docked) or Dock (its own window) button. */
+    std::function<void()> onPlacement;
     void setOperatingPoint(double rpm, double normalizedLoad);
     void setSessionLocked(bool locked);
     /** The fuel in the tank. A spark engine's target AFR map is stored in
@@ -220,8 +251,49 @@ private:
     struct CellKeys final : juce::KeyListener {
         explicit CellKeys(EcuTunerComponent& owner) : owner_(owner) {}
         bool keyPressed(const juce::KeyPress& key, juce::Component* cell) override;
+        bool keyStateChanged(bool isKeyDown, juce::Component* cell) override;
         EcuTunerComponent& owner_;
     };
+    /** Docked, the amount field's: letters drive the engine from it too. */
+    struct AmountKeys final : juce::KeyListener {
+        explicit AmountKeys(EcuTunerComponent& owner) : owner_(owner) {}
+        bool keyPressed(const juce::KeyPress& key, juce::Component* field) override;
+        bool keyStateChanged(bool isKeyDown, juce::Component* field) override;
+        EcuTunerComponent& owner_;
+    };
+    /** Docked: hands a typed character that is not the map's to the engine,
+     *  and keeps one that is no part of a number out of the field. Nothing
+     *  of the tuner may be touched after it returns true: the key may have
+     *  replaced the engine, and the tuner with it. */
+    [[nodiscard]] bool routeTyped(const juce::KeyPress& key);
+    [[nodiscard]] bool engineKeyState(bool isKeyDown) const;
+    /** Escape, docked: the cell being typed restored, then the keys back. */
+    void escapeDocked();
+    /** The positions that differ between the window's form and the narrow
+     *  one: where the grid, the drawn views and a page of single values
+     *  start, what the tool row takes at the bottom, the margins. */
+    struct Metrics final {
+        int margin;
+        int columnLabelsY;
+        int columnLabelsHeight;
+        int rowLabelsWidth;
+        int gridLeft;
+        int gridTop;
+        int viewTop;
+        int groupTop;
+        int bottom;
+        int minimumCellWidth;
+        int maximumCellWidth;
+        int minimumRowHeight;
+    };
+    [[nodiscard]] Metrics metrics() const noexcept;
+    void layOutHeader();
+    void layOutCompactHeader();
+    void layOutTools();
+    void layOutCompactTools();
+    /** The narrow form's menu: files, CSV, axes, trace. */
+    void showMoreMenu();
+    void addCsvItems(juce::PopupMenu& menu) const;
     /** The amount field's number (a decimal comma reads as a point) applied
      *  to the selection: set to it, add it, or scale by it in percent. */
     void applyAmount(calibration::CellOperation operation);
@@ -316,6 +388,9 @@ private:
     /** The block's moving corner (the cell the arrows move from). */
     std::size_t selectionCursor_ {};
     CellKeys cellKeys_ { *this };
+    AmountKeys amountKeys_ { *this };
+    bool docked_ { false };
+    bool holdsKeys_ { false };
     /** The number being typed in `cell` for every one of `cells` (the block
      *  selected as it was typed: by the time the field reports its focus
      *  lost, a click elsewhere has already changed the selection). */
@@ -333,6 +408,8 @@ private:
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton refreshButton_ { "Reload" };
     juce::TextButton csvButton_ { "CSV" };
+    juce::TextButton moreButton_ { "More" };
+    juce::TextButton placementButton_ { "Dock" };
     juce::TextButton axisModeButton_;
     juce::TextButton traceButton_;
     static constexpr std::size_t traceCapacity = 90;
@@ -370,19 +447,19 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EcuTunerComponent)
 };
 
+/** The tuner in a window of its own (a second screen). It shows a tuner the
+ *  main window owns, which moves between the two. */
 class EcuTunerWindow final : public juce::DocumentWindow {
 public:
-    explicit EcuTunerWindow(std::shared_ptr<calibration::CalibrationStore> store);
+    EcuTunerWindow();
+    ~EcuTunerWindow() override;
     void closeButtonPressed() override;
-    void setOperatingPoint(double rpm, double normalizedLoad);
-    void setSessionLocked(bool locked);
-    void setFuel(const std::string& name, double stoichiometricAirFuelRatio, bool diesel);
-    void setVtecFittable(bool fittable);
-    /** The tuner itself (its VTEC callback). */
-    [[nodiscard]] EcuTunerComponent* tuner() const noexcept { return tuner_; }
+    /** Takes the tuner in and comes to the front, where it was last. */
+    void show(EcuTunerComponent& tuner);
+    /** Lets the tuner go and hides. */
+    void release();
 
 private:
-    EcuTunerComponent* tuner_ {};
     /** Its own tooltips: a tooltip window parented to another window shows
         none over this one. */
     juce::TooltipWindow tooltips_ { this, 650 };

@@ -19,6 +19,13 @@ file formats, always with an in-memory migration).
   Enter sets every selected cell, as one undo step. Dragging the mouse selects
   a block, and a click on a cell selects its number, so typing replaces it.
 
+- **The ECU tuner in the main window.** The status bar's right end, the Tune
+  menu or `Ctrl+T` choose between the engine alone, the tuner under the engine
+  and the tuner alone; *Detach* moves it to its own window and *Dock* back.
+  Docked, a selected cell takes the digits and the arrows and the letters
+  still drive the engine; Escape or a click on the engine gives them back. The
+  window opens on the engine alone, as before, until you choose otherwise.
+
 ### Changed
 
 - **The backfires were remade.** On most engines they gave a harsh click at

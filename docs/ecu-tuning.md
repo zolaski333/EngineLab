@@ -1,7 +1,7 @@
 # ECU tuner and hot reload
 
-**Tune > ECU tuner…** in the top bar opens a map editor modelled on calibration tools: table
-selection, engine speed/load axes, coloured cells, highlighted operating point,
+A map editor modelled on calibration tools, docked in the main window or in its own (see
+[Where it is shown](#where-it-is-shown)): table selection, engine speed/load axes, coloured cells, highlighted operating point,
 limits and active revision.
 
 This tuner acts on the EngineLab simulation only. Its files and values must
@@ -319,6 +319,30 @@ declared (`fuel.volumetric_efficiency`, `valvetrain.vvt_deg`,
 `valvetrain.vvl_mm`) were never read and are gone, so a file holding one keeps
 loading.
 
+## Where it is shown
+
+The status bar's right end (or the Tune menu, or `Ctrl+T` for the next one)
+picks the main window's layout: **Engine** (the default), **Engine + ECU**
+(the tuner under the 3-D engine; drag the bar between them, a double-click
+puts it back) or **ECU** (the tuner in the engine view's place). The layout
+and the bar's place are kept in `%APPDATA%/EngineLab/layout.json`.
+**Detach** moves the tuner to its own window, for a second screen (*Tune >
+ECU tuner in its own window…* too), and **Dock** back: it is one tuner, so
+the page, the selection and the undo history follow it.
+
+Where it is short, the docked tuner takes a narrow form: one header row, the
+rows of ten loads from 308 px high, and a **More** menu for the files, the
+CSV, the axes' mode and the trace.
+
+The docked tuner shares the keyboard with the engine. Click a cell and the
+map holds the digits, `.`, `,`, `-`, the arrows, Tab, Enter, Page Up and Down
+and Ctrl+C/V/A/Z/Y, even after a click on a throttle button or the gears; the
+letters, Space and `=` still drive the engine, from inside a cell too.
+**Escape** (once more if a number is being typed), or a click on the engine,
+gives every key back; the selection is then drawn grey, and the line under
+the map says who has the keys. In its own window the tuner keeps the whole
+keyboard (`EcuTunerComponent::mapKey`, `takeKey`, `releaseKeys`).
+
 ## Editing blocks of cells
 
 Click a cell to select it; drag from it, or shift-click another, to select the
@@ -587,8 +611,8 @@ interpolation, limits, revision conflicts and concurrent reads.
 The tuner is being reworked in four steps (agreed 2026-12-25), the owner
 trying the app between two: (1) the gestures, done: the throttle stays when
 the ECU is clicked, a number typed fills the selection, a drag selects;
-(2) the tuner docked in the main window under the 3-D engine, still
-detachable, with three layouts (engine, engine and ECU, ECU alone); (3) tabs by
+(2) the tuner docked in the main window, done: three layouts, detachable,
+one keyboard for both; (3) tabs by
 theme, the 3-D relief beside the table with the same selection, unused load
 rows folded, the applied value and why it differs from the map's; (4) editing
 while the dyno holds a speed, with the torque gained or lost, such runs marked

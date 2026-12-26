@@ -57,9 +57,10 @@ ActionMap::ActionMap(DefaultsOnly)
         // Held: the nitrous kit's push button (with the kit armed).
         { "nitrous", letter('=') },
         // Chords on keys no held control reads (M is the layer step, P the
-        // pause), so holding them drives nothing.
+        // pause, T a step of the clutch), so holding them drives nothing.
         { "more_menu", command('M') },
-        { "engine_menu", command('P') }
+        { "engine_menu", command('P') },
+        { "ecu_layout", command('T') }
     }} {}
 
 bool ActionMap::sameEvent(const juce::KeyPress& left, const juce::KeyPress& right) noexcept {

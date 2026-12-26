@@ -26,6 +26,7 @@ target_sources(EngineLabApp PRIVATE
     src/ListeningRoomSettings.cpp include/enginelab/app/ListeningRoomSettings.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp
+    src/MainLayout.cpp include/enginelab/app/MainLayout.hpp
     src/DataLogViewerWindow.cpp include/enginelab/app/DataLogViewerWindow.hpp
     src/OffByDefaultWindow.cpp include/enginelab/app/OffByDefaultWindow.hpp
     src/AccuracySheetWindow.cpp include/enginelab/app/AccuracySheetWindow.hpp

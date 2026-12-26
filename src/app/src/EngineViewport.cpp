@@ -1527,6 +1527,18 @@ void EngineViewport::startPacing() {
     pacer_ = std::thread([this] { pacingLoop(); });
 }
 
+void EngineViewport::visibilityChanged() {
+    if (!isVisible()) {
+        // Before JUCE detaches the context (it hears of this after): the
+        // pacing thread calls it.
+        stopPacing();
+        return;
+    }
+    // The five seconds a context has to draw its first frame start now.
+    attachedAt_ = wallSeconds();
+    resumePacing_ = true;
+}
+
 void EngineViewport::stopPacing() {
     {
         const std::lock_guard lock(pacerMutex_);
@@ -1553,7 +1565,9 @@ void EngineViewport::pacingLoop() {
         if (clock::now() - lastOverlay >= std::chrono::milliseconds(33) - period / 2) {
             lastOverlay = clock::now();
             juce::MessageManager::callAsync([safe = safeThis_] {
-                if (safe != nullptr) safe->cycle_.repaint();
+                if (safe == nullptr) return;
+                if (safe->cycle_.isVisible()) safe->cycle_.repaint();
+                else safe->context_.triggerRepaint();
             });
         } else {
             context_.triggerRepaint();
@@ -3587,6 +3601,10 @@ void EngineViewport::refresh() {
     takeBuiltScene();
     const auto now = wallSeconds();
     const auto use3d = context_.getTargetComponent() != nullptr;
+    if (resumePacing_ && isVisible()) {
+        resumePacing_ = false;
+        if (use3d) startPacing();
+    }
     std::shared_ptr<const GasFieldSnapshot> newField;
     if (use3d && gasFieldSource_) {
         // In real time the latest field; slowed down or frozen, the field at
@@ -3732,6 +3750,9 @@ void EngineViewport::resized() {
     const auto controlsLeft = speed_.isVisible() ? speed_.getX() : playback_.getX();
     const auto cycleBottom = 12 + 250 + 8 > controlsLeft ? getHeight() - 44 - 8 : getHeight() - 12;
     cycle_.setBounds(12, cycleBottom - cycleHeight, 250, cycleHeight);
+    // Over a docked ECU tuner the view may be too short for the rows of many
+    // cylinders: they would cover the toolbar.
+    cycle_.setVisible(cycle_.getY() >= 12 + 32 + 4);
     // The pressure legend sits right, above the speed and playback controls.
     legend_.setBounds(getWidth() - 12 - 300, getHeight() - 44 - 8 - 58, 300, 58);
     layoutInspector();

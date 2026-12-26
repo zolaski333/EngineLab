@@ -62,14 +62,15 @@ be read, a message lists it (*Not loaded*, *Corrected*, *Not read*, see
   and **Diagnostics** (`Tab` steps through them; `I` jumps to Dyno and back).
 - **Status bar**: the first fault (or *No fault detected*), *Physics real-time
   ×N.NN*, the simulation speed, the impulse-response state, and the counters
-  `overruns · RT drops · late audio · audio queue`.
+  `overruns · RT drops · late audio · audio queue`. At its right end, the
+  window's layout: **Engine**, **Engine + ECU** or **ECU** (`Ctrl+T`).
 
 Every window and file command is in the top-bar menus:
 
 | Menu | Entries |
 |---|---|
 | Design | New engine…, Exhaust designer…, Equipment…, Vehicle…, Save engine (Ctrl+S), Save engine as… (Ctrl+Shift+S), Delete saved engine…, Import engine…, Export engine…, Edit engine JSON…, Reload engine (Enter) |
-| Tune | ECU tuner…, Fuel…, Switch to version B / Back to version A (7) |
+| Tune | Engine alone / Engine and ECU tuner / ECU tuner alone (Ctrl+T), ECU tuner in its own window…, Fuel…, Switch to version B / Back to version A (7) |
 | Test | Start dyno run / Cancel dyno run (D), Export dyno CSV…, Start / Stop the datalog (9) |
 | Listen | Audio workshop…, Pass-by… |
 | ⋯ | Key bindings…, Units, Full screen (F) |
@@ -77,7 +78,7 @@ Every window and file command is in the top-bar menus:
 ![The Design menu](guide/menu-design.png)
 
 While a dyno run is going, the commands that would replace the engine (New
-engine, Exhaust designer, Import, Edit JSON, Reload, ECU tuner) are greyed out
+engine, Exhaust designer, Import, Edit JSON, Reload, the ECU's own window) are greyed out
 or refused with *Change rejected: Stop the dyno before…*.
 
 ## Start an engine
@@ -342,8 +343,11 @@ these parts runs and sounds as before.
 
 ## The ECU tuner
 
-**Tune > ECU tuner…** edits the engine's calibration while it runs: the
-engine keeps its speed and temperatures.
+It edits the engine's calibration while it runs: the engine keeps its speed
+and temperatures. **Engine + ECU**, at the right end of the status bar, docks
+it under the 3-D engine (drag the bar between them); **ECU** gives it the whole
+place; **Detach** puts it in a window of its own. `Ctrl+T` steps through the
+three layouts, and the choice is kept.
 
 ![The ECU tuner on its anti-lag page](guide/window-ecu.png)
 
@@ -358,6 +362,9 @@ engine keeps its speed and temperatures.
 - Or change the selection with **-** / **+** (one step), **-5 %** / **+5 %**,
   **Smooth**, **Interpolate**, or a number of your own and **Set**, **Add** or
   **%**. **Undo** / **Redo** keep 200 steps.
+- Docked, the keyboard is shared: click a cell and the digits and arrows edit
+  the map while the letters (throttle, starter, clutch) still drive the
+  engine. **Escape**, or a click on the engine, gives it every key back.
 - The throttle you set with the slider or a preset button stays open while you
   edit; one held by `Q` `W` `E` `R` shuts when you click in the ECU window.
 - AFR is shown in the fuel's own ratio (E85, methanol...).

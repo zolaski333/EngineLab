@@ -51,7 +51,20 @@ std::vector<MenuEntry> menuEntries(TopMenu menu, const MenuState& state) {
     }
     case TopMenu::tune: {
         // How it is run: maps, fuel, and a second version to compare.
-        add("window.ecu", utf8("ECU tuner…")).enabled = idle;
+        const auto layout = [&](const char* id, juce::String label, MainLayout which) -> MenuEntry& {
+            auto& entry = add(id, std::move(label));
+            entry.enabled = loaded;
+            entry.ticked = state.layout == which;
+            return entry;
+        };
+        auto& engine = layout("layout.engine", utf8("Engine alone"), MainLayout::engine);
+        engine.heading = "Main window";
+        engine.shortcut = state.layoutKey;
+        layout("layout.engineAndEcu", utf8("Engine and ECU tuner"), MainLayout::engineAndEcu);
+        layout("layout.ecu", utf8("ECU tuner alone"), MainLayout::ecu);
+        auto& window = add("window.ecu", utf8("ECU tuner in its own window…"));
+        window.enabled = idle;
+        window.separatorBefore = true;
         add("window.fuel", utf8("Fuel…"));
         auto& ab = add("ab.switch", state.abOnB ? utf8("Back to version A") : utf8("Switch to version B"));
         ab.shortcut = state.abKey;

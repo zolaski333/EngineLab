@@ -51,6 +51,11 @@ namespace {
     }
 }
 
+/** A character a cell's number is typed with (a decimal comma too). */
+[[nodiscard]] bool numberCharacter(juce::juce_wchar character) noexcept {
+    return (character >= '0' && character <= '9') || character == '.' || character == ',' || character == '-';
+}
+
 } // namespace
 
 EcuTunerComponent::EcuTunerComponent(
@@ -70,6 +75,18 @@ EcuTunerComponent::EcuTunerComponent(
     saveButton_.onClick = [this] { chooseCalibrationToSave(); };
     refreshButton_.onClick = [this] { reloadFromSnapshot(); };
     csvButton_.onClick = [this] { showCsvMenu(); };
+    moreButton_.onClick = [this] { showMoreMenu(); };
+    moreButton_.setTooltip("Load, save and reload the tables; this map as CSV; what a moved breakpoint does; the "
+                           "operating point's trace.");
+    // The tuner moves to another window here: after the click is over.
+    placementButton_.onClick = [this] {
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<EcuTunerComponent>(this)] {
+            if (!safe || !safe->onPlacement) return;
+            const auto place = safe->onPlacement;
+            place();
+        });
+    };
+    setDocked(false);
     axisModeButton_.onClick = [this] {
         axisEditKeepsValues_ = !axisEditKeepsValues_;
         updateAxisModeButton();
@@ -118,6 +135,7 @@ EcuTunerComponent::EcuTunerComponent(
     amountField_.setTooltip("A number for the selected cells: Set (or Enter) sets them to it, Add adds it, % scales "
                             "them by it in percent (-10 takes a tenth off). Typed as the cells read.");
     amountField_.onReturnKey = [this] { applyAmount(CellOperation::set); };
+    amountField_.addKeyListener(&amountKeys_);
     // In a box of its own: the tuner's direct text editors are its cells.
     amountBox_.addAndMakeVisible(amountField_);
     setButton_.setTooltip("Sets every selected cell to the number beside it.");
@@ -144,6 +162,8 @@ EcuTunerComponent::EcuTunerComponent(
         addAndMakeVisible(*component);
     addChildComponent(vtecButton_);
     addChildComponent(antiLagButton_);
+    addChildComponent(moreButton_);
+    addChildComponent(placementButton_);
     reloadFromSnapshot(false);
     original_ = draft_;
     startTimerHz(10);
@@ -733,14 +753,18 @@ void EcuTunerComponent::updateToolState() {
     updateAntiLagButton();
     const auto step = entry != nullptr ? calibration::cellStep(calibration::metadataOf(*entry)) : 0.0;
     selectionLabel_.setText(selection_.empty() || entry == nullptr
-            ? juce::String("Click a cell; drag or shift-click for a block, ctrl-click adds one")
+            ? juce::String(docked_ ? "Click a cell to edit it; the keys drive the engine"
+                                   : "Click a cell; drag or shift-click for a block, ctrl-click adds one")
             : juce::String(static_cast<int>(selection_.size()))
                 + utf8(selection_.size() == 1 ? (cellIds_.empty() ? " cell" : " setting")
                                               : (cellIds_.empty() ? " cells" : " settings"))
                 + utf8("  ·  step ") + juce::String(step * displayScaleOf(calibration::metadataOf(*entry).id),
                     std::max(0, calibration::metadataOf(*entry).displayPrecision - 1))
-                + utf8(selection_.size() > 1 && cellIds_.empty() ? "  ·  a number typed sets them all" : ""),
+                + utf8(docked_ ? (holdsKeys_ ? "  ·  digits and arrows edit, Esc: the engine"
+                                             : "  ·  the keys drive the engine")
+                       : selection_.size() > 1 && cellIds_.empty() ? "  ·  a number typed sets them all" : ""),
         juce::dontSendNotification);
+    selectionLabel_.setColour(juce::Label::textColourId, holdsKeys() ? ui::colours::intake : ui::colours::label);
     repaint();
 }
 
@@ -770,6 +794,7 @@ void EcuTunerComponent::mouseDown(const juce::MouseEvent& event) {
         selectionAnchor_ = index;
     }
     selectionCursor_ = index;
+    holdsKeys_ = docked_;
     dragSelecting_ = event.mods.isLeftButtonDown() && !event.mods.isCtrlDown() && !event.mods.isCommandDown();
     draggedToBlock_ = false;
     updateToolState();
@@ -861,11 +886,9 @@ bool EcuTunerComponent::CellKeys::keyPressed(const juce::KeyPress& key, juce::Co
 }
 
 bool EcuTunerComponent::cellKeyPressed(const juce::KeyPress& key, std::size_t index) {
-    const auto character = key.getTextCharacter();
+    if (routeTyped(key)) return true;
     const auto mods = key.getModifiers();
-    const auto number = (character >= '0' && character <= '9') || character == '.' || character == ','
-        || character == '-';
-    if (number && !mods.isCtrlDown() && !mods.isCommandDown() && !sessionLocked_ && cellIds_.empty()
+    if (numberCharacter(key.getTextCharacter()) && !mods.isCtrlDown() && !mods.isCommandDown() && !sessionLocked_ && cellIds_.empty()
         && selection_.size() > 1 && std::find(selection_.begin(), selection_.end(), index) != selection_.end())
         blockTyping_ = BlockTyping { index, selection_ };
     return handleKey(key);
@@ -965,7 +988,136 @@ void EcuTunerComponent::moveSelectionTo(std::size_t index, bool extend) {
     updateToolState();
 }
 
-bool EcuTunerComponent::keyPressed(const juce::KeyPress& key) { return handleKey(key); }
+bool EcuTunerComponent::keyPressed(const juce::KeyPress& key) {
+    // Docked and at rest, the arrows are the gears: nothing is taken here.
+    return docked_ ? takeKey(key) : handleKey(key);
+}
+
+bool EcuTunerComponent::mapKey(const juce::KeyPress& key) {
+    const auto mods = key.getModifiers();
+    const auto code = key.getKeyCode();
+    if (mods.isAltDown()) return false;
+    if (mods.isCtrlDown() || mods.isCommandDown())
+        return code == 'C' || code == 'V' || code == 'A' || code == 'Z' || code == 'Y'
+            || code == 'c' || code == 'v' || code == 'a' || code == 'z' || code == 'y';
+    if (numberCharacter(key.getTextCharacter())) return true;
+    // The digit row without Shift on a French keyboard types & or (: still
+    // the map's keys (kept out of the cell), not a change of time scale.
+    if (code > 0 && code < 128 && numberCharacter(static_cast<juce::juce_wchar>(code))) return true;
+    for (const auto own : { juce::KeyPress::leftKey, juce::KeyPress::rightKey, juce::KeyPress::upKey,
+                            juce::KeyPress::downKey, juce::KeyPress::tabKey, juce::KeyPress::returnKey,
+                            juce::KeyPress::escapeKey, juce::KeyPress::pageUpKey, juce::KeyPress::pageDownKey,
+                            juce::KeyPress::homeKey, juce::KeyPress::endKey, juce::KeyPress::deleteKey,
+                            juce::KeyPress::backspaceKey, juce::KeyPress::numberPadDecimalPoint,
+                            juce::KeyPress::numberPadSubtract })
+        if (code == own) return true;
+    return code >= juce::KeyPress::numberPad0 && code <= juce::KeyPress::numberPad9;
+}
+
+void EcuTunerComponent::setDocked(bool docked) {
+    docked_ = docked;
+    holdsKeys_ = false;
+    placementButton_.setButtonText(docked ? "Detach" : "Dock");
+    placementButton_.setTooltip(docked ? "The ECU tuner in its own window, for a second screen."
+                                       : "The ECU tuner back in the main window, under the engine.");
+    // Docked, a click on a button leaves the keyboard to the map or to the
+    // engine: focused, Space and Enter would press it again.
+    for (auto* child : getChildren())
+        if (dynamic_cast<juce::Button*>(child) != nullptr || dynamic_cast<juce::ComboBox*>(child) != nullptr)
+            child->setWantsKeyboardFocus(!docked);
+    updateToolState();
+    resized();
+}
+
+void EcuTunerComponent::focusOfChildComponentChanged(FocusChangeType) {
+    if (!docked_) return;
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    if (holdsKeys_ || focused == nullptr || !isParentOf(focused)
+        || dynamic_cast<juce::TextEditor*>(focused) == nullptr) return;
+    holdsKeys_ = true;
+    updateToolState();
+}
+
+void EcuTunerComponent::releaseKeys() {
+    if (!docked_) return;
+    commitPending();
+    if (holdsKeys_) {
+        holdsKeys_ = false;
+        updateToolState();
+    }
+    if (hasKeyboardFocus(true) && onKeysReleased) onKeysReleased();
+}
+
+void EcuTunerComponent::escapeDocked() {
+    auto typed = blockTyping_.has_value();
+    blockTyping_.reset();
+    for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index) {
+        if (valueEditors_[index]->getText() == committedTexts_[index]) continue;
+        typed = true;
+        valueEditors_[index]->setText(committedTexts_[index], false);
+        if (valueEditors_[index]->hasKeyboardFocus(true)) valueEditors_[index]->selectAll();
+    }
+    if (!typed) releaseKeys();
+}
+
+bool EcuTunerComponent::takeKey(const juce::KeyPress& key) {
+    if (!holdsKeys() || !mapKey(key)) return false;
+    if (handleKey(key)) return true;
+    if (!numberCharacter(key.getTextCharacter()) || sessionLocked_ || selection_.empty()) return true;
+    if (mapView_.isVisible()) {
+        // The curves and the surface show no cell to type in: the number
+        // goes in the field beside Set (Enter sets it).
+        amountField_.setText({}, false);
+        if (amountField_.isShowing()) amountField_.grabKeyboardFocus();
+        (void)amountField_.keyPressed(key);
+        return true;
+    }
+    if (std::find(selection_.begin(), selection_.end(), selectionCursor_) == selection_.end())
+        selectionCursor_ = selection_.back();
+    const auto cell = selectionCursor_;
+    if (cell >= valueEditors_.size()) return true;
+    // The first digit replaces the value; the next ones follow it.
+    const auto begun = cell < committedTexts_.size() && valueEditors_[cell]->getText() != committedTexts_[cell];
+    if (!begun) {
+        focusCell(cell);
+        if (cell >= valueEditors_.size()) return true;
+        valueEditors_[cell]->selectAll();
+    }
+    if (!cellKeyPressed(key, cell)) (void)valueEditors_[cell]->keyPressed(key);
+    return true;
+}
+
+bool EcuTunerComponent::routeTyped(const juce::KeyPress& key) {
+    const auto character = key.getTextCharacter();
+    const auto mods = key.getModifiers();
+    if (!docked_ || character < ' ' || character == 127 || mods.isCtrlDown() || mods.isCommandDown()
+        || mods.isAltDown()) return false;
+    if (mapKey(key)) return !numberCharacter(character);
+    // A copy: the call may destroy the tuner.
+    if (const auto forward = onEngineKey) (void)forward(key);
+    return true;
+}
+
+bool EcuTunerComponent::engineKeyState(bool isKeyDown) const {
+    if (!docked_) return false;
+    const auto forward = onEngineKeyState;
+    return forward && forward(isKeyDown);
+}
+
+bool EcuTunerComponent::CellKeys::keyStateChanged(bool isKeyDown, juce::Component*) {
+    return owner_.engineKeyState(isKeyDown);
+}
+
+bool EcuTunerComponent::AmountKeys::keyStateChanged(bool isKeyDown, juce::Component*) {
+    return owner_.engineKeyState(isKeyDown);
+}
+
+bool EcuTunerComponent::AmountKeys::keyPressed(const juce::KeyPress& key, juce::Component*) {
+    if (owner_.routeTyped(key)) return true;
+    if (!owner_.docked_ || key.getKeyCode() != juce::KeyPress::escapeKey) return false;
+    owner_.releaseKeys();
+    return true;
+}
 
 bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
     if (valueEditors_.empty()) return false;
@@ -1022,6 +1174,10 @@ bool EcuTunerComponent::handleKey(const juce::KeyPress& key) {
         return true;
     }
     if (code == juce::KeyPress::escapeKey) {
+        if (docked_) {
+            escapeDocked();
+            return true;
+        }
         blockTyping_.reset();
         for (std::size_t index = 0; index < valueEditors_.size() && index < committedTexts_.size(); ++index)
             if (valueEditors_[index]->getText() != committedTexts_[index])
@@ -1145,10 +1301,11 @@ void EcuTunerComponent::setTraceShown(bool shown) {
 void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
     // The curves and the surface draw their own selection and trace.
     if (mapView_.isVisible()) return;
-    graphics.setColour(ui::colours::intake);
+    // Docked, a selection the keyboard has left is drawn faded.
+    graphics.setColour(docked_ && !holdsKeys_ ? ui::colours::label : ui::colours::intake);
     for (const auto index : selection_)
         if (index < valueEditors_.size())
-            graphics.drawRect(valueEditors_[index]->getBounds().expanded(2), 2);
+            graphics.drawRect(valueEditors_[index]->getBounds().expanded(compact() ? 1 : 2), 2);
     if (!differences_.empty() && differences_.size() == valueEditors_.size()) {
         // Each cell's difference from the reference, in its corner.
         graphics.setFont(juce::FontOptions(10.0F));
@@ -1448,16 +1605,47 @@ bool EcuTunerComponent::importCsv(const juce::String& csv) {
     return true;
 }
 
-void EcuTunerComponent::showCsvMenu() {
-    juce::PopupMenu menu;
+void EcuTunerComponent::addCsvItems(juce::PopupMenu& menu) const {
     const auto table = cellIds_.empty() && !exportCsv().isEmpty();
     menu.addItem(1, "Export this map as CSV...", table);
     menu.addItem(2, "Import a CSV into this map...", table && !sessionLocked_);
+}
+
+void EcuTunerComponent::showCsvMenu() {
+    juce::PopupMenu menu;
+    addCsvItems(menu);
     auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&csvButton_), [safe](int choice) {
         if (!safe) return;
         if (choice == 1) safe->chooseCsvToExport();
         if (choice == 2) safe->chooseCsvToImport();
+    });
+}
+
+void EcuTunerComponent::showMoreMenu() {
+    const auto map = cellIds_.empty() && !xLabels_.empty();
+    juce::PopupMenu menu;
+    menu.addItem(3, "Load tables...", !sessionLocked_);
+    menu.addItem(4, "Save tables...");
+    menu.addItem(5, "Reload", !sessionLocked_);
+    menu.addSeparator();
+    addCsvItems(menu);
+    menu.addSeparator();
+    menu.addItem(6, "A moved breakpoint keeps the cells' values", map, axisEditKeepsValues_);
+    menu.addItem(7, "Show the operating point's trace", map, traceShown_);
+    auto safe = juce::Component::SafePointer<EcuTunerComponent>(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&moreButton_), [safe](int choice) {
+        if (!safe) return;
+        switch (choice) {
+            case 1: safe->chooseCsvToExport(); break;
+            case 2: safe->chooseCsvToImport(); break;
+            case 3: safe->chooseCalibrationToLoad(); break;
+            case 4: safe->chooseCalibrationToSave(); break;
+            case 5: safe->reloadFromSnapshot(); break;
+            case 6: safe->setAxisEditKeepsValues(!safe->axisEditKeepsValues_); break;
+            case 7: safe->setTraceShown(!safe->traceShown_); break;
+            default: break;
+        }
     });
 }
 
@@ -1513,18 +1701,38 @@ void EcuTunerComponent::timerCallback() {
 }
 
 void EcuTunerComponent::paint(juce::Graphics& graphics) {
+    const auto place = metrics();
     graphics.fillAll(ui::colours::panel);
     graphics.setColour(ui::colours::line);
-    graphics.drawHorizontalLine(96, 12.0F, static_cast<float>(getWidth() - 12));
+    graphics.drawHorizontalLine(place.viewTop, static_cast<float>(place.margin),
+                                static_cast<float>(getWidth() - place.margin));
     graphics.setColour(ui::colours::label);
     graphics.setFont(11.0F);
+    const auto point = ui::fixed(operatingRpm_, 0) + utf8(" rpm  ·  ") + juce::String(operatingLoad_ * 100.0, 1) + " %";
+    if (compact()) {
+        if (cellIds_.empty())
+            graphics.drawText("Load / rpm", 6, place.columnLabelsY, 50, 18, juce::Justification::centredLeft);
+        graphics.drawText(point, getWidth() - 6 - 126, getHeight() - 22, 126, 18, juce::Justification::centredRight);
+        return;
+    }
     if (cellIds_.empty()) graphics.drawText("Load / rpm", 12, 76, 96, 18, juce::Justification::centredLeft);
-    graphics.drawText(ui::fixed(operatingRpm_, 0) + utf8(" rpm  ·  ")
-        + juce::String(operatingLoad_ * 100.0, 1) + " %", getWidth() - 162, 76, 150, 18,
-        juce::Justification::centredRight);
+    graphics.drawText(point, getWidth() - 162, 76, 150, 18, juce::Justification::centredRight);
 }
 
-void EcuTunerComponent::resized() {
+bool EcuTunerComponent::compact() const noexcept {
+    // The window's own smallest content is larger: it keeps its form.
+    return docked_ && (getHeight() < 490 || getWidth() < 700);
+}
+
+EcuTunerComponent::Metrics EcuTunerComponent::metrics() const noexcept {
+    if (!compact()) return { 12, 92, 22, 88, 108, 116, 96, 108, 76, 58, 112, 28 };
+    // The description takes a row of its own where the maps leave one, and
+    // always while comparing: it holds the comparison's summary.
+    const auto top = getHeight() >= 380 || comparing() ? 54 : 36;
+    return { 6, top, 18, 44, 54, top + 19, top, top + 4, 52, 40, 140, 18 };
+}
+
+void EcuTunerComponent::layOutHeader() {
     auto top = getLocalBounds().reduced(12).removeFromTop(34);
     if (vtecButton_.isVisible()) {
         vtecButton_.setBounds(top.removeFromRight(124));
@@ -1541,22 +1749,47 @@ void EcuTunerComponent::resized() {
     saveButton_.setBounds(top.removeFromLeft(76)); top.removeFromLeft(6);
     refreshButton_.setBounds(top.removeFromLeft(84)); top.removeFromLeft(6);
     csvButton_.setBounds(top.removeFromLeft(58));
+    descriptionLabel_.setVisible(true);
     descriptionLabel_.setBounds(12, 50, getWidth() - 24, 22);
     // The row above the grid: the axes' edit mode (the corner's "Load /
     // rpm" before it, the operating point after it).
     auto mapRow = juce::Rectangle<int>(112, 74, std::max(0, getWidth() - 112 - 170), 18);
-    axisModeButton_.setVisible(cellIds_.empty() && !xLabels_.empty());
     axisModeButton_.setBounds(mapRow.removeFromLeft(128));
     mapRow.removeFromLeft(8);
-    traceButton_.setVisible(axisModeButton_.isVisible());
     traceButton_.setBounds(mapRow.removeFromLeft(76));
     mapRow.removeFromLeft(8);
     compareButton_.setBounds(mapRow.removeFromLeft(120));
     mapRow.removeFromLeft(8);
     viewButton_.setBounds(mapRow.removeFromLeft(std::min(98, std::max(0, mapRow.getWidth()))));
-    updateViewVisibility();
-    mapView_.setBounds(12, 96, std::max(0, getWidth() - 24), std::max(0, getHeight() - 96 - 76));
-    statusLabel_.setBounds(12, getHeight() - 34, getWidth() - 24, 22);
+}
+
+void EcuTunerComponent::layOutCompactHeader() {
+    // One row: 640 px hold the page's name, the view, the comparison, the
+    // menu and, on an engine with both, VTEC and anti-lag.
+    auto top = getLocalBounds().reduced(6).removeFromTop(26);
+    const auto fromRight = [&top](juce::Component& component, int width) {
+        if (!component.isVisible()) return;
+        component.setBounds(top.removeFromRight(width));
+        top.removeFromRight(4);
+    };
+    fromRight(placementButton_, 58);
+    fromRight(vtecButton_, 100);
+    fromRight(antiLagButton_, 88);
+    fromRight(moreButton_, 50);
+    fromRight(compareButton_, 72);
+    fromRight(viewButton_, 92);
+    mapSelector_.setBounds(top.removeFromLeft(std::min(top.getWidth(), 330)));
+    descriptionLabel_.setVisible(metrics().viewTop > 36);
+    descriptionLabel_.setBounds(6, 34, getWidth() - 12, 18);
+}
+
+void EcuTunerComponent::layOutTools() {
+    auto status = juce::Rectangle<int>(12, getHeight() - 34, getWidth() - 24, 24);
+    if (placementButton_.isVisible()) {
+        placementButton_.setBounds(status.removeFromRight(72));
+        status.removeFromRight(8);
+    }
+    statusLabel_.setBounds(status.withHeight(22));
     // The tool row fits the window's narrowest content (680 px) exactly;
     // the selection's line goes beside the status when it has no room left.
     auto tools = juce::Rectangle<int>(12, getHeight() - 68, getWidth() - 24, 28);
@@ -1568,7 +1801,6 @@ void EcuTunerComponent::resized() {
     smoothButton_.setBounds(tools.removeFromLeft(68)); tools.removeFromLeft(4);
     interpolateButton_.setBounds(tools.removeFromLeft(92)); tools.removeFromLeft(10);
     amountBox_.setBounds(tools.removeFromLeft(64)); tools.removeFromLeft(4);
-    amountField_.setBounds(amountBox_.getLocalBounds());
     setButton_.setBounds(tools.removeFromLeft(42)); tools.removeFromLeft(4);
     addButton_.setBounds(tools.removeFromLeft(42)); tools.removeFromLeft(4);
     scaleButton_.setBounds(tools.removeFromLeft(36)); tools.removeFromLeft(10);
@@ -1577,10 +1809,56 @@ void EcuTunerComponent::resized() {
     if (tools.getWidth() >= 220) {
         selectionLabel_.setBounds(tools);
     } else {
-        auto status = statusLabel_.getBounds();
-        statusLabel_.setBounds(status.removeFromLeft(status.getWidth() / 2));
-        selectionLabel_.setBounds(status);
+        auto line = statusLabel_.getBounds();
+        statusLabel_.setBounds(line.removeFromLeft(line.getWidth() / 2));
+        selectionLabel_.setBounds(line);
     }
+}
+
+void EcuTunerComponent::layOutCompactTools() {
+    auto tools = juce::Rectangle<int>(6, getHeight() - 48, getWidth() - 12, 24);
+    const auto place = [&tools](juce::Component& component, int width, int gap) {
+        component.setBounds(tools.removeFromLeft(width));
+        tools.removeFromLeft(gap);
+    };
+    place(stepDownButton_, 32, 4);
+    place(stepUpButton_, 32, 4);
+    place(percentDownButton_, 48, 4);
+    place(percentUpButton_, 48, 8);
+    place(smoothButton_, 62, 4);
+    place(interpolateButton_, 84, 8);
+    place(amountBox_, 56, 4);
+    place(setButton_, 38, 4);
+    place(addButton_, 38, 4);
+    place(scaleButton_, 32, 8);
+    place(undoButton_, 46, 4);
+    place(redoButton_, 46, 0);
+    // The operating point takes the line's right end (paint).
+    auto line = juce::Rectangle<int>(6, getHeight() - 22, getWidth() - 12 - 130, 18);
+    statusLabel_.setBounds(line.removeFromLeft(line.getWidth() * 2 / 5));
+    selectionLabel_.setBounds(line);
+}
+
+void EcuTunerComponent::resized() {
+    const auto narrow = compact();
+    const auto place = metrics();
+    const auto map = cellIds_.empty() && !xLabels_.empty();
+    for (auto* button : { &loadButton_, &saveButton_, &refreshButton_, &csvButton_ }) button->setVisible(!narrow);
+    axisModeButton_.setVisible(map && !narrow);
+    traceButton_.setVisible(map && !narrow);
+    moreButton_.setVisible(narrow);
+    placementButton_.setVisible(onPlacement != nullptr);
+    updateViewVisibility();
+    if (narrow) {
+        layOutCompactHeader();
+        layOutCompactTools();
+    } else {
+        layOutHeader();
+        layOutTools();
+    }
+    amountField_.setBounds(amountBox_.getLocalBounds());
+    mapView_.setBounds(place.margin, place.viewTop, std::max(0, getWidth() - 2 * place.margin),
+                       std::max(0, getHeight() - place.viewTop - place.bottom));
 
     gridArea_ = {};
     if (!cellIds_.empty()) {
@@ -1588,43 +1866,47 @@ void EcuTunerComponent::resized() {
         // the description and the tool row. Rows that do not fit at 30 px go
         // on in a second column, and only then get shorter, so no value runs
         // under the tools (audit UA-02).
-        constexpr int pageTop = 108;
-        const auto bottom = getHeight() - 76;
-        const auto available = std::max(1, bottom - pageTop);
+        const auto available = std::max(1, getHeight() - place.bottom - place.groupTop);
         const auto count = static_cast<int>(std::max<std::size_t>(1, valueEditors_.size()));
-        const auto columns = count * 30 > available && getWidth() >= 680 ? 2 : 1;
+        const auto columns = count * 30 > available && getWidth() >= (narrow ? 600 : 680) ? 2 : 1;
         const auto perColumn = (count + columns - 1) / columns;
-        const auto rowHeight = std::clamp(available / perColumn, 22, 40);
-        const auto columnWidth = (getWidth() - 24 - (columns - 1) * 16) / columns;
-        const auto labelWidth = std::clamp(columnWidth - 148, 120, 460);
+        const auto rowHeight = std::clamp(available / perColumn, narrow ? place.minimumRowHeight : 22, 40);
+        const auto columnWidth = (getWidth() - 2 * place.margin - (columns - 1) * 16) / columns;
+        const auto valueWidth = narrow ? 96 : 140;
+        const auto labelWidth = std::clamp(columnWidth - valueWidth - 8, 120, 460);
+        const auto inset = narrow ? 1 : 2;
         for (std::size_t row = 0; row < valueEditors_.size(); ++row) {
             const auto column = static_cast<int>(row) / perColumn;
-            const auto x = 12 + column * (columnWidth + 16);
-            const auto y = pageTop + (static_cast<int>(row) % perColumn) * rowHeight;
+            const auto x = place.margin + column * (columnWidth + 16);
+            const auto y = place.groupTop + (static_cast<int>(row) % perColumn) * rowHeight;
             if (row < rowLabels_.size()) rowLabels_[row]->setBounds(x, y, labelWidth, rowHeight);
-            valueEditors_[row]->setBounds(x + labelWidth + 8, y + 2, 140, rowHeight - 4);
+            valueEditors_[row]->setBounds(x + labelWidth + 8, y + inset, valueWidth, rowHeight - 2 * inset);
         }
         return;
     }
-    const auto availableWidth = std::max(100, getWidth() - 126);
-    const auto cellWidth = std::clamp(availableWidth / static_cast<int>(std::max<std::size_t>(1, xCount_)), 58, 112);
+    const auto availableWidth = std::max(100, getWidth() - place.gridLeft - place.margin - 6);
+    const auto cellWidth = std::clamp(availableWidth / static_cast<int>(std::max<std::size_t>(1, xCount_)),
+                                      place.minimumCellWidth, place.maximumCellWidth);
     // Between the axis labels and the tool row: the ten load rows fit the
-    // window's minimum height.
-    const auto cellHeight = std::clamp((getHeight() - 116 - 76)
-        / static_cast<int>(std::max<std::size_t>(1, yCount_)), 28, 54);
+    // window's minimum height, and the docked tuner's.
+    const auto cellHeight = std::clamp((getHeight() - place.gridTop - place.bottom)
+        / static_cast<int>(std::max<std::size_t>(1, yCount_)), place.minimumRowHeight, 54);
     const auto gridWidth = cellWidth * static_cast<int>(xCount_);
-    const auto originX = 108 + std::max(0, (availableWidth - gridWidth) / 2);
-    const auto originY = 116;
+    const auto originX = place.gridLeft + std::max(0, (availableWidth - gridWidth) / 2);
+    const auto originY = place.gridTop;
+    const auto inset = narrow ? 1 : 2;
     gridArea_ = { originX, originY, gridWidth, cellHeight * static_cast<int>(std::max<std::size_t>(1, yCount_)) };
     for (std::size_t x = 0; x < xLabels_.size(); ++x)
-        xLabels_[x]->setBounds(originX + static_cast<int>(x) * cellWidth, 92, cellWidth, 22);
+        xLabels_[x]->setBounds(originX + static_cast<int>(x) * cellWidth, place.columnLabelsY, cellWidth,
+                               place.columnLabelsHeight);
     for (std::size_t y = 0; y < yLabels_.size(); ++y)
-        yLabels_[y]->setBounds(12, originY + static_cast<int>(y) * cellHeight, 88, cellHeight);
+        yLabels_[y]->setBounds(place.margin, originY + static_cast<int>(y) * cellHeight, place.rowLabelsWidth,
+                               cellHeight);
     for (std::size_t index = 0; index < valueEditors_.size(); ++index) {
         const auto x = index % std::max<std::size_t>(1, xCount_);
         const auto y = index / std::max<std::size_t>(1, xCount_);
-        valueEditors_[index]->setBounds(originX + static_cast<int>(x) * cellWidth + 2,
-            originY + static_cast<int>(y) * cellHeight + 2, cellWidth - 4, cellHeight - 4);
+        valueEditors_[index]->setBounds(originX + static_cast<int>(x) * cellWidth + inset,
+            originY + static_cast<int>(y) * cellHeight + inset, cellWidth - 2 * inset, cellHeight - 2 * inset);
     }
 }
 
@@ -1996,33 +2278,30 @@ void EcuMapView::paintSurface(juce::Graphics& graphics, const Data& data) const 
                       juce::Justification::centredRight);
 }
 
-EcuTunerWindow::EcuTunerWindow(std::shared_ptr<calibration::CalibrationStore> store)
+EcuTunerWindow::EcuTunerWindow()
     : juce::DocumentWindow(utf8("EngineLab - ECU tuner"), ui::colours::panel,
                            juce::DocumentWindow::closeButton, true) {
-    tuner_ = new EcuTunerComponent(std::move(store));
-    setContentOwned(tuner_, true);
     setUsingNativeTitleBar(true);
     setResizable(true, false);
     setResizeLimits(720, 520, 1'400, 900);
     ui::centreWithinScreen(*this, 980, 620);
 }
 
+EcuTunerWindow::~EcuTunerWindow() { clearContentComponent(); }
+
 void EcuTunerWindow::closeButtonPressed() { setVisible(false); }
 
-void EcuTunerWindow::setOperatingPoint(double rpm, double normalizedLoad) {
-    if (tuner_ != nullptr) tuner_->setOperatingPoint(rpm, normalizedLoad);
+void EcuTunerWindow::show(EcuTunerComponent& tuner) {
+    // The window keeps its size: the tuner takes it.
+    setContentNonOwned(&tuner, false);
+    tuner.setVisible(true);
+    setVisible(true);
+    toFront(true);
 }
 
-void EcuTunerWindow::setSessionLocked(bool locked) {
-    if (tuner_ != nullptr) tuner_->setSessionLocked(locked);
-}
-
-void EcuTunerWindow::setFuel(const std::string& name, double stoichiometricAirFuelRatio, bool diesel) {
-    if (tuner_ != nullptr) tuner_->setFuel(name, stoichiometricAirFuelRatio, diesel);
-}
-
-void EcuTunerWindow::setVtecFittable(bool fittable) {
-    if (tuner_ != nullptr) tuner_->setVtecFittable(fittable);
+void EcuTunerWindow::release() {
+    setVisible(false);
+    clearContentComponent();
 }
 
 } // namespace enginelab

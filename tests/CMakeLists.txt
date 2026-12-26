@@ -608,6 +608,7 @@ add_executable(EngineLabAppLayoutTests
     "${CMAKE_SOURCE_DIR}/src/app/src/DynoPanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/OffByDefaultWindow.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ListeningRoomSettings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/app/src/MainLayout.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/ReadoutStrip.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/SidePanel.cpp"
     "${CMAKE_SOURCE_DIR}/src/app/src/Theme.cpp"

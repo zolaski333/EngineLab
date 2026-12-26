@@ -272,6 +272,7 @@ under **Units** in the same menu.
 | `P` / `Tab` | pause / next side-panel tab |
 | `I` | show the Dyno tab; again, back to the tab before |
 | `Ctrl+M` / `Ctrl+P` | the top bar's menus (Design, Tune, Test, Listen, `⋯`; the arrows walk between them, every window is listed there) / the engine picker |
+| `Ctrl+T` | the next layout: engine, engine and ECU tuner, ECU tuner |
 | `M` / `,` | next / previous engine view layer |
 | `1` to `5` | time scale 0.25×, 0.5×, 1×, 2×, 4× |
 | up / down arrow | upshift, downshift (a gear key takes an automatic gearbox back to manual) |

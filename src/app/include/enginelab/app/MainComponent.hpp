@@ -6,6 +6,7 @@
 #include <enginelab/app/DashboardModel.hpp>
 #include <enginelab/app/DataLogViewerWindow.hpp>
 #include <enginelab/app/EcuTunerWindow.hpp>
+#include <enginelab/app/MainLayout.hpp>
 #include <enginelab/app/EquipmentWindow.hpp>
 #include <enginelab/app/FuelWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
@@ -64,6 +65,7 @@ public:
     bool keyPressed(const juce::KeyPress&) override;
     bool keyStateChanged(bool isKeyDown) override;
     void focusLost(FocusChangeType cause) override;
+    void focusOfChildComponentChanged(FocusChangeType cause) override;
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     /** Quits, after asking when an engine has edits not saved (the window's
         close button, Escape, the system). */
@@ -170,7 +172,21 @@ private:
     void showConfigEditor(const juce::String& initialText);
     void showKeyBindingsEditor();
     void showAudioWorkshop();
+    /** The ECU tuner in its own window. */
     void showEcuTuner();
+    /** The running engine's tuner, made when first shown. */
+    EcuTunerComponent& ecuTuner();
+    /** Another store runs: a tuner for it, where the last one was. */
+    void replaceEcuTuner();
+    /** Docks the tuner under the engine view or in its place, or puts it
+     *  away; saved for the next start (not by --ui-bench). */
+    void setMainLayout(ui::MainLayout layout);
+    /** The docked tuner's map holds its keys: they do not drive the engine. */
+    [[nodiscard]] bool ecuHoldsKeys() const noexcept;
+    /** An action's key is held, and is the engine's now. */
+    [[nodiscard]] bool held(AppAction action) const;
+    /** Lets go of what the keyboard holds (throttle, starter, brake). */
+    void releaseHeldKeys();
     /** Fits VTEC cams to the running engine (the tuner's VTEC button), live:
      *  they start on the low cam. */
     void fitVtecCamsToEngine();
@@ -372,7 +388,11 @@ private:
     std::unique_ptr<juce::AlertWindow> keyBindingsEditor_;
     std::unique_ptr<juce::AlertWindow> saveDialog_;
     std::unique_ptr<EngineDesignerWindow> engineDesignerWindow_;
+    /** Docked in this window or shown by ecuTunerWindow_ (reset first). */
+    std::unique_ptr<EcuTunerComponent> ecuTuner_;
     std::unique_ptr<EcuTunerWindow> ecuTunerWindow_;
+    ui::LayoutSettings layout_;
+    ui::LayoutDivider layoutDivider_;
     std::unique_ptr<ExhaustDesignerWindow> exhaustDesignerWindow_;
     std::unique_ptr<FuelWindow> fuelWindow_;
     std::unique_ptr<EquipmentWindow> equipmentWindow_;

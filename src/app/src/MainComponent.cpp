@@ -235,6 +235,7 @@ MainComponent::MainComponent() {
     viewport_.setCylinderEditor([this](const EngineConfig& edited) { return applyEngineEdit(edited); });
     viewport_.onExhaustResolutionChanged = [this] { applyExhaustResolution(); };
     viewport_.onClaimKeyboard = [this] {
+        if (ecuTuner_) ecuTuner_->releaseKeys();
         if (!hasKeyboardFocus(false)) grabKeyboardFocus();
     };
     viewport_.onTimeScaleRequested = [this](double timeScale) {
@@ -257,6 +258,17 @@ MainComponent::MainComponent() {
     controlsViewport_.setScrollBarsShown(true, false);
     controlsViewport_.setScrollBarThickness(8);
     controls_.onLayoutChanged = [this] { resized(); };
+    addChildComponent(layoutDivider_);
+    layoutDivider_.onDrag = [this](int y) {
+        layout_.ecuShare = ui::ecuShareAt(getLocalBounds(), y);
+        resized();
+    };
+    layoutDivider_.onReset = [this] {
+        layout_.ecuShare = ui::LayoutSettings::defaultEcuShare;
+        setMainLayout(layout_.layout);
+    };
+    layoutDivider_.onDone = [this] { if (!bench_) layout_.save(); };
+    status_.onLayout = [this](ui::MainLayout layout) { setMainLayout(layout); };
     refreshKeyCaps();
 
     selectEngine(std::min(1, static_cast<int>(presets_.size()) - 1));
@@ -269,6 +281,11 @@ MainComponent::MainComponent() {
             std::cerr << "--ui-bench: " << benchError << '\n';
             juce::MessageManager::callAsync([] { juce::JUCEApplicationBase::quit(); });
         }
+    }
+    // As left the last time; a scripted scene starts from the default.
+    if (!bench_) {
+        layout_.load();
+        if (layout_.layout != ui::MainLayout::engine) setMainLayout(layout_.layout);
     }
     startTimerHz(30);
     juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] { if (safe) safe->grabKeyboardFocus(); });
@@ -288,6 +305,7 @@ MainComponent::~MainComponent() {
     whySoundWindow_.reset();
     vehicleWindow_.reset();
     ecuTunerWindow_.reset();
+    ecuTuner_.reset();
     shutdownAudio();
     if (runtime_) runtime_->stop();
 }
@@ -473,8 +491,8 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
         return false;
     }
     if (!preserveScriptWatcher) stopEngineScriptWatcher();
-    // The ECU window edits one store: another store, another window.
-    if (!runtime_ || retainedCalibration != runtime_->calibrationStore()) ecuTunerWindow_.reset();
+    // The ECU tuner edits one store: another store, another tuner.
+    const auto anotherStore = !runtime_ || retainedCalibration != runtime_->calibrationStore();
     shutdownAudio();
     if (runtime_) runtime_->stop();
     collectFinishedRuns();
@@ -497,9 +515,9 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     adoptAudioVoicing(config_.audioVoicing);
     voicingRevision_ = audioVoicingRevision(catalogRoot_);
     if (exhaustDesignerWindow_) exhaustDesignerWindow_->setConfig(config_);
-    if (ecuTunerWindow_)
-        ecuTunerWindow_->setFuel(config_.fuelProperties.name, config_.fuelProperties.stoichiometricAirFuelRatio,
-                                 config_.fuel == FuelType::diesel);
+    if (ecuTuner_ && !anotherStore)
+        ecuTuner_->setFuel(config_.fuelProperties.name, config_.fuelProperties.stoichiometricAirFuelRatio,
+                           config_.fuel == FuelType::diesel);
     renderSnapshotBuilder_ = std::make_unique<RenderSnapshotBuilder>(config_);
     renderSnapshotInterpolator_.reset();
     model_.renderSnapshot = {};
@@ -539,6 +557,7 @@ bool MainComponent::applyConfig(const EngineConfig& newConfig, bool preserveScri
     viewport_.refresh();
     lastLoadViewMs_ = juce::Time::getMillisecondCounterHiRes() - handed;
     configChanged_ = true;
+    if (anotherStore) replaceEcuTuner();
     return true;
 }
 
@@ -1007,23 +1026,91 @@ void MainComponent::showKeyBindingsEditor() {
 
 void MainComponent::showEcuTuner() {
     if (!runtime_) return;
-    if (!ecuTunerWindow_) {
-        ecuTunerWindow_ = std::make_unique<EcuTunerWindow>(runtime_->calibrationStore());
+    setMainLayout(ui::MainLayout::engine);
+    auto& tuner = ecuTuner();
+    tuner.setDocked(false);
+    if (!ecuTunerWindow_) ecuTunerWindow_ = std::make_unique<EcuTunerWindow>();
+    ecuTunerWindow_->show(tuner);
+}
+
+EcuTunerComponent& MainComponent::ecuTuner() {
+    if (!ecuTuner_) {
+        ecuTuner_ = std::make_unique<EcuTunerComponent>(runtime_->calibrationStore());
         // Tables saved before a setting existed load with its default for
         // the engine running, as a saved engine's do.
-        if (auto* tuner = ecuTunerWindow_->tuner(); tuner != nullptr)
-            tuner->setTableCompletion([this](calibration::CalibrationDraft& draft) {
-                calibration::addMissingDefaultSettings(draft, config_);
-            });
+        ecuTuner_->setTableCompletion([this](calibration::CalibrationDraft& draft) {
+            calibration::addMissingDefaultSettings(draft, config_);
+        });
+        ecuTuner_->onFitVtecCams = [this] { fitVtecCamsToEngine(); };
+        ecuTuner_->onEngineKey = [this](const juce::KeyPress& key) { return keyPressed(key); };
+        ecuTuner_->onEngineKeyState = [this](bool isKeyDown) { return keyStateChanged(isKeyDown); };
+        ecuTuner_->onKeysReleased = [this] { grabKeyboardFocus(); };
+        ecuTuner_->onPlacement = [this] {
+            if (ecuTuner_->docked()) showEcuTuner();
+            else setMainLayout(ui::MainLayout::engineAndEcu);
+        };
     }
-    ecuTunerWindow_->setFuel(config_.fuelProperties.name, config_.fuelProperties.stoichiometricAirFuelRatio,
-                             config_.fuel == FuelType::diesel);
-    ecuTunerWindow_->setSessionLocked(runtime_->dynoRunning());
-    ecuTunerWindow_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
-    if (auto* tuner = ecuTunerWindow_->tuner(); tuner != nullptr && !tuner->onFitVtecCams)
-        tuner->onFitVtecCams = [this] { fitVtecCamsToEngine(); };
-    ecuTunerWindow_->setVisible(true);
-    ecuTunerWindow_->toFront(true);
+    ecuTuner_->setFuel(config_.fuelProperties.name, config_.fuelProperties.stoichiometricAirFuelRatio,
+                       config_.fuel == FuelType::diesel);
+    ecuTuner_->setSessionLocked(runtime_->dynoRunning());
+    ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
+    return *ecuTuner_;
+}
+
+void MainComponent::replaceEcuTuner() {
+    if (!ecuTuner_) return;
+    const auto page = ecuTuner_->shownPageId().toStdString();
+    const auto view = ecuTuner_->view();
+    const auto traced = ecuTuner_->traceShown();
+    const auto keepsValues = ecuTuner_->axisEditKeepsValues();
+    const auto inWindow = ecuTunerWindow_ && ecuTunerWindow_->isVisible();
+    const auto keyboardHere = hasKeyboardFocus(true);
+    if (ecuTunerWindow_ && !ecuTuner_->docked()) ecuTunerWindow_->release();
+    ecuTuner_.reset();
+    if (layout_.layout == ui::MainLayout::engine && !inWindow) return;
+    auto& tuner = ecuTuner();
+    tuner.showPage(page);
+    tuner.setView(view);
+    tuner.setTraceShown(traced);
+    tuner.setAxisEditKeepsValues(keepsValues);
+    if (inWindow) {
+        ecuTunerWindow_->show(tuner);
+        return;
+    }
+    tuner.setDocked(true);
+    addAndMakeVisible(tuner);
+    resized();
+    if (keyboardHere && isShowing()) grabKeyboardFocus();
+}
+
+void MainComponent::setMainLayout(ui::MainLayout layout) {
+    if (!runtime_) return;
+    if (layout != ui::MainLayout::engine) {
+        auto& tuner = ecuTuner();
+        if (!tuner.docked()) {
+            if (ecuTunerWindow_) ecuTunerWindow_->release();
+            tuner.setDocked(true);
+        }
+        addAndMakeVisible(tuner);
+    } else if (ecuTuner_ && ecuTuner_->docked()) {
+        ecuTuner_->releaseKeys();
+        ecuTuner_->setVisible(false);
+    }
+    layout_.layout = layout;
+    viewport_.setVisible(layout != ui::MainLayout::ecu);
+    layoutDivider_.setVisible(layout == ui::MainLayout::engineAndEcu);
+    status_.setLayout(layout);
+    resized();
+    if (!bench_) layout_.save();
+}
+
+bool MainComponent::ecuHoldsKeys() const noexcept {
+    return layout_.layout != ui::MainLayout::engine && ecuTuner_ && ecuTuner_->holdsKeys();
+}
+
+bool MainComponent::held(AppAction action) const {
+    return actionMap_.isDown(action)
+        && !(ecuHoldsKeys() && EcuTunerComponent::mapKey(actionMap_.binding(action)));
 }
 
 void MainComponent::fitVtecCamsToEngine() {
@@ -1359,6 +1446,8 @@ ui::MenuState MainComponent::menuState() const {
     state.datalogRecording = dataLogger_.recording();
     state.abOnB = abActive_ == 1;
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>()) state.fullScreen = window->isFullScreen();
+    state.layout = layout_.layout;
+    state.layoutKey = actionMap_.shortcut(AppAction::ecuLayout);
     state.datalogKey = actionMap_.shortcut(AppAction::datalog);
     state.abKey = actionMap_.shortcut(AppAction::abSwitch);
     state.dynoKey = actionMap_.shortcut(AppAction::dyno);
@@ -1403,6 +1492,9 @@ void MainComponent::runMenuCommand(const juce::String& id) {
     else if (id == "engine.export") exportEngine();
     else if (id == "engine.editJson") showConfigEditor();
     else if (id == "engine.reload") reloadEngine();
+    else if (id == "layout.engine") setMainLayout(ui::MainLayout::engine);
+    else if (id == "layout.engineAndEcu") setMainLayout(ui::MainLayout::engineAndEcu);
+    else if (id == "layout.ecu") setMainLayout(ui::MainLayout::ecu);
     else if (id == "window.ecu") showEcuTuner();
     else if (id == "window.fuel") showFuelWindow();
     else if (id == "ab.switch") switchAbVersion();
@@ -2102,10 +2194,10 @@ void MainComponent::setThrottlePreset(double value) {
 
 void MainComponent::updateMomentaryThrottle() {
     double target = 0.0;
-    if (actionMap_.isDown(AppAction::throttleFull)) target = 1.0;
-    else if (actionMap_.isDown(AppAction::throttleHalf)) target = 0.20;
-    else if (actionMap_.isDown(AppAction::throttleQuarter)) target = 0.10;
-    else if (actionMap_.isDown(AppAction::throttleIdle)) target = 0.01;
+    if (held(AppAction::throttleFull)) target = 1.0;
+    else if (held(AppAction::throttleHalf)) target = 0.20;
+    else if (held(AppAction::throttleQuarter)) target = 0.10;
+    else if (held(AppAction::throttleIdle)) target = 0.01;
     throttleKeyActive_ = target > 0.0;
     setThrottlePreset(target);
 }
@@ -2223,6 +2315,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         else saveEngine();
         return true;
     }
+    // The docked map's keys, wherever the last click went.
+    if (ecuHoldsKeys() && ecuTuner_->takeKey(key)) return true;
+    if (actionMap_.matches(AppAction::ecuLayout, key)) {
+        setMainLayout(static_cast<ui::MainLayout>((static_cast<int>(layout_.layout) + 1) % 3));
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey) { requestQuit(); return true; }
     if (key == juce::KeyPress::returnKey) { reloadEngine(); return true; }
     if (actionMap_.matches(AppAction::nextScreen, key)) { side_.nextTab(); return true; }
@@ -2303,12 +2401,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
 }
 
 bool MainComponent::keyStateChanged(bool) {
-    const auto anyThrottleDown = actionMap_.isDown(AppAction::throttleIdle)
-        || actionMap_.isDown(AppAction::throttleQuarter)
-        || actionMap_.isDown(AppAction::throttleHalf)
-        || actionMap_.isDown(AppAction::throttleFull);
+    const auto anyThrottleDown = held(AppAction::throttleIdle) || held(AppAction::throttleQuarter)
+        || held(AppAction::throttleHalf) || held(AppAction::throttleFull);
     if (anyThrottleDown || throttleKeyActive_) updateMomentaryThrottle();
-    const auto starterHeld = actionMap_.isDown(AppAction::starter);
+    const auto starterHeld = held(AppAction::starter);
     if (!starterHeld) starterChord_ = false;
     else if (!starterKeyDown_ && juce::ModifierKeys::getCurrentModifiersRealtime().isCommandDown())
         starterChord_ = true;
@@ -2319,14 +2415,25 @@ bool MainComponent::keyStateChanged(bool) {
         controls_.starter.setEngaged(down);
     }
     // The brake builds up in the UI timer (timerCallback).
-    const auto brakeDown = actionMap_.isDown(AppAction::brake);
+    const auto brakeDown = held(AppAction::brake);
     brakeKeyDown_ = brakeDown;
-    return down || brakeDown || anyThrottleDown || actionMap_.isDown(AppAction::clutchHold)
-        || actionMap_.isDown(AppAction::nitrous)
-        || juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown();
+    return down || brakeDown || anyThrottleDown || held(AppAction::clutchHold) || held(AppAction::nitrous)
+        || (!ecuHoldsKeys() && juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown());
 }
 
 void MainComponent::focusLost(FocusChangeType) {
+    // The docked tuner took the keyboard: it hands the engine's keys on.
+    if (ecuTuner_ && ecuTuner_->docked() && ecuTuner_->hasKeyboardFocus(true)) return;
+    releaseHeldKeys();
+}
+
+void MainComponent::focusOfChildComponentChanged(FocusChangeType) {
+    // From a cell of the docked tuner to another window: focusLost is not
+    // called here.
+    if (ecuTuner_ && ecuTuner_->docked() && !hasKeyboardFocus(true)) releaseHeldKeys();
+}
+
+void MainComponent::releaseHeldKeys() {
     // What a key holds is let go: its release goes to the window clicked. A
     // throttle set by its slider or a preset button holds nothing and stays,
     // so an engine keeps its load while its ECU maps are edited.
@@ -2366,30 +2473,40 @@ void MainComponent::timerCallback() {
     }
     // The clutch and nitrous keys are read as they are held, not as they are
     // typed: only while this window is the active one, or the Shift that
-    // selects a block of cells in the ECU tuner would declutch the engine.
+    // selects a block of cells in the ECU tuner would declutch the engine;
+    // docked, that Shift is the map's while it holds the keys.
     const auto* window = findParentComponentOfClass<juce::TopLevelWindow>();
     const auto keysHere = window == nullptr || window->isActiveWindow();
+    // A message closed, or a click back from another window, can leave the
+    // keyboard to nobody (or to the window's frame): the engine's keys were
+    // dead until a second click.
+    if (window != nullptr && keysHere && juce::Component::getNumCurrentlyModalComponents() == 0) {
+        const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+        const auto* peer = getPeer();
+        if (peer != nullptr && peer->isFocused() && (focused == nullptr || focused->isParentOf(this)))
+            grabKeyboardFocus();
+    }
     const auto clutchTarget = controls_.clutch.isDown()
-        || (keysHere && (actionMap_.isDown(AppAction::clutchHold)
-                         || juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown()))
+        || (keysHere && (held(AppAction::clutchHold)
+                         || (!ecuHoldsKeys() && juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown())))
         ? 0.0 : targetClutchPressure_;
     const auto slowClutch = actionMap_.isDown(AppAction::wheelFineThrottle);
     const auto clutchRate = slowClutch ? 2.2 : 12.0;
     currentClutchPressure_ += (clutchTarget - currentClutchPressure_) * (1.0 - std::exp(-clutchRate / 30.0));
     runtime_->setClutchPressure(currentClutchPressure_);
     // The nitrous kit's push button: held with its key.
-    runtime_->setNitrousButton(keysHere && actionMap_.isDown(AppAction::nitrous));
+    runtime_->setNitrousButton(keysHere && held(AppAction::nitrous));
     model_.state = runtime_->snapshot();
     model_.redlineRpm = displayRedlineRpm(config_, *runtime_->calibrationStore()->snapshot());
     model_.units.ambientPressureKpa = config_.ambientPressureKpa;
     syncEquipmentTables();
-    if (ecuTunerWindow_) {
-        ecuTunerWindow_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
+    if (ecuTuner_) {
+        ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
         const auto normalizedLoad = std::clamp(model_.state.manifoldPressureKpa
             / std::max(1.0, config_.ambientPressureKpa),
             calibration::ecuLimits::minimumNormalizedLoad,
             calibration::ecuLimits::maximumNormalizedLoad);
-        ecuTunerWindow_->setOperatingPoint(model_.state.rpm, normalizedLoad);
+        ecuTuner_->setOperatingPoint(model_.state.rpm, normalizedLoad);
     }
     if (renderSnapshotBuilder_) {
         renderSnapshotInterpolator_.push(renderSnapshotBuilder_->build(model_.state));
@@ -2408,7 +2525,7 @@ void MainComponent::timerCallback() {
     refreshAudioView();
     collectFinishedRuns();
     const auto running = model_.dynoRunning;
-    if (ecuTunerWindow_) ecuTunerWindow_->setSessionLocked(running);
+    if (ecuTuner_) ecuTuner_->setSessionLocked(running);
     if (fuelWindow_ && fuelWindow_->isVisible()) {
         fuelWindow_->setLocked(running);
         fuelWindow_->setConfig(config_);
@@ -2523,6 +2640,8 @@ void MainComponent::stepUiBench() {
                 }
             }
             if (settings.open == "ecu") showEcuTuner();
+            else if (settings.open == "ecu-docked") setMainLayout(ui::MainLayout::engineAndEcu);
+            else if (settings.open == "ecu-alone") setMainLayout(ui::MainLayout::ecu);
             else if (settings.open == "exhaust") showExhaustDesigner();
             else if (settings.open == "fuel") showFuelWindow();
             else if (settings.open == "equipment") showEquipmentWindow();
@@ -2639,10 +2758,10 @@ void MainComponent::paint(juce::Graphics& g) {
 }
 
 void MainComponent::resized() {
-    auto area = getLocalBounds();
-    topBar_.setBounds(area.removeFromTop(ui::TopBar::height));
-    status_.setBounds(area.removeFromBottom(ui::StatusBar::height));
-    controlsViewport_.setBounds(area.removeFromLeft(ui::ControlPanel::width));
+    const auto areas = ui::mainAreas(getLocalBounds(), layout_.layout, layout_.ecuShare);
+    topBar_.setBounds(areas.topBar);
+    status_.setBounds(areas.status);
+    controlsViewport_.setBounds(areas.controls);
     {
         // Taller than the window, the Drive panel scrolls (its scroll bar
         // takes 8 px of its width).
@@ -2651,8 +2770,11 @@ void MainComponent::resized() {
         const auto scrolls = needed > visible;
         controls_.setSize(ui::ControlPanel::width - (scrolls ? 8 : 0), std::max(needed, visible));
     }
-    side_.setBounds(area.removeFromRight(ui::SidePanel::width));
-    readouts_.setBounds(area.removeFromBottom(ui::ReadoutStrip::height));
-    viewport_.setBounds(area);
+    side_.setBounds(areas.side);
+    readouts_.setBounds(areas.readouts);
+    // Hidden, the engine view keeps its last size.
+    if (!areas.viewport.isEmpty()) viewport_.setBounds(areas.viewport);
+    layoutDivider_.setBounds(areas.divider);
+    if (ecuTuner_ && ecuTuner_->docked() && !areas.ecu.isEmpty()) ecuTuner_->setBounds(areas.ecu);
 }
 } // namespace enginelab

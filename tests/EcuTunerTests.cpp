@@ -698,6 +698,132 @@ void checkViews(const enginelab::EngineConfig& config) {
     require(button(tuner, "View: table").getRight() <= tuner.getWidth() - 160, "the view button clears the operating point");
 }
 
+/** What a key typed in a cell's field does: the tuner's listener first, then
+ *  the field, then the tuner around it. */
+bool pressInCell(enginelab::EcuTunerComponent& tuner, std::size_t index, const juce::KeyPress& pressed) {
+    auto* cell = cellFields(tuner).at(index);
+    return tuner.cellKeyPressed(pressed, index) || cell->keyPressed(pressed) || tuner.keyPressed(pressed);
+}
+
+/** A click on a cell, as JUCE reports it. */
+void clickCell(enginelab::EcuTunerComponent& tuner, std::size_t index) {
+    auto* field = cellFields(tuner).at(index);
+    const auto position = field->getLocalBounds().getCentre().toFloat();
+    const juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(), position,
+                                 juce::ModifierKeys::leftButtonModifier, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, field, field,
+                                 juce::Time::getCurrentTime(), position, juce::Time::getCurrentTime(), 1, false);
+    tuner.mouseDown(event);
+    tuner.mouseUp(event);
+}
+
+// Docked in the main window: a cell chosen, the map takes the digits and the
+// arrows wherever they are pressed, the letters still drive the engine and
+// never land in a cell, and Escape gives everything back.
+void checkDockedKeys(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    tuner.showPage(std::string(calibration::keys::targetAirFuelRatio));
+    juce::String driven;
+    auto released = 0;
+    tuner.onEngineKey = [&](const juce::KeyPress& pressed) {
+        driven << juce::String::charToString(pressed.getTextCharacter());
+        return true;
+    };
+    tuner.onKeysReleased = [&] { ++released; };
+    const auto typed = [](char character) {
+        return juce::KeyPress(std::toupper(static_cast<unsigned char>(character)), {}, static_cast<juce::juce_wchar>(character));
+    };
+    const auto up = key(juce::KeyPress::upKey);
+    const auto down = key(juce::KeyPress::downKey);
+
+    // In its own window, as before.
+    require(!tuner.holdsKeys() && !tuner.takeKey(down), "its own window leaves the main window's keys alone");
+    const auto columns = afrTable(*bench.store).xAxis.breakpoints.size();
+    tuner.selectCell(0);
+    require(pressInCell(tuner, 0, down) && tuner.selectedCells() == std::vector<std::size_t> { columns },
+            "in its own window the arrows move the cell");
+    require(driven.isEmpty(), "in its own window nothing drives the engine");
+
+    tuner.setDocked(true);
+    tuner.setSize(812, 340);
+    const auto resting = tuner.selectedCells();
+    require(!tuner.takeKey(down) && !tuner.keyPressed(up) && !tuner.takeKey(typed('2')),
+            "docked and at rest, the arrows and the digits are the engine's");
+    require(tuner.selectedCells() == resting, "at rest nothing moves in the map");
+
+    clickCell(tuner, 1);
+    require(tuner.holdsKeys(), "a cell clicked takes the keys");
+    require(tuner.takeKey(down) && tuner.selectedCells() == std::vector<std::size_t> { 1 + columns },
+            "an arrow pressed elsewhere moves the cell");
+    require(!tuner.takeKey(typed('w')) && !tuner.takeKey(key(juce::KeyPress::F2Key)) && !tuner.takeKey(ctrl('S')),
+            "a letter, F2 and Ctrl+S stay the main window's");
+    require(tuner.takeKey(key(juce::KeyPress::returnKey)), "Enter does not reload the engine");
+
+    // A letter in a cell drives the engine and is not typed; nor is what a
+    // French digit row types without Shift.
+    const auto before = tuner.cellText(1 + columns);
+    require(pressInCell(tuner, 1 + columns, typed('w')) && driven == "w", "a letter typed in a cell drives the engine");
+    require(pressInCell(tuner, 1 + columns, juce::KeyPress('1', {}, '&')) && driven == "w",
+            "the digit row without Shift neither types nor drives");
+    require(tuner.cellText(1 + columns) == before, "no letter lands in the cell");
+
+    // A digit pressed elsewhere is typed into the selection; Escape restores
+    // it first, and only then gives the keys back.
+    const auto revision = bench.store->snapshot()->revision();
+    require(tuner.takeKey(typed('9')) && tuner.cellText(1 + columns) == "9", "a digit pressed elsewhere types in the cell");
+    require(tuner.takeKey(key(juce::KeyPress::escapeKey)) && tuner.cellText(1 + columns) == before && tuner.holdsKeys(),
+            "Escape restores the number being typed");
+    require(bench.store->snapshot()->revision() == revision, "nothing was published");
+    require(tuner.takeKey(key(juce::KeyPress::escapeKey)) && !tuner.holdsKeys(), "Escape again gives the keys back");
+    require(!tuner.takeKey(key(juce::KeyPress::escapeKey)), "then Escape is the main window's");
+    require(!tuner.takeKey(up), "and so are the arrows");
+
+    // The keys given back by a click on the engine: the number typed is taken.
+    clickCell(tuner, 0);
+    require(tuner.takeKey(typed('1')) && tuner.takeKey(typed('2')), "a number is typed");
+    tuner.releaseKeys();
+    require(near(afrTable(*bench.store).values[0], 12.0), "a click on the engine takes the number typed");
+    require(!tuner.holdsKeys(), "and gives the keys back");
+
+    // The bindings a held key is read by.
+    using Tuner = enginelab::EcuTunerComponent;
+    require(Tuner::mapKey(key(juce::KeyPress::leftKey)) && Tuner::mapKey(juce::KeyPress('1', {}, '1'))
+                && Tuner::mapKey(ctrl('C')), "the brake's arrow, the digits and Ctrl+C are the map's");
+    require(!Tuner::mapKey(juce::KeyPress('Q', {}, 'Q')) && !Tuner::mapKey(key(juce::KeyPress::spaceKey))
+                && !Tuner::mapKey(juce::KeyPress('=', {}, '=')) && !Tuner::mapKey(ctrl('M')),
+            "the throttle, Space, the nitrous and the menus are not");
+}
+
+// Docked at its smallest, on each page of an engine: every value in sight,
+// none over another control, nothing past the panel's edge.
+void checkDockedLayout(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    tuner.onPlacement = [] {};
+    tuner.setVtecFittable(config.cycle != enginelab::EngineCycle::twoStroke);
+    tuner.setDocked(true);
+    for (const auto& size : { juce::Point<int>(652, 308), juce::Point<int>(812, 339), juce::Point<int>(1'292, 420) }) {
+        tuner.setSize(size.x, size.y);
+        require(tuner.compact(), "a short docked tuner takes its narrow form");
+        for (const auto& page : enginelab::EcuTunerComponent::pagesOf(*bench.store->snapshot())) {
+            tuner.showPage(page.members.front());
+            const auto where = config.name + ", " + page.id + " at " + std::to_string(size.x) + " x " + std::to_string(size.y);
+            std::vector<juce::Component*> shown;
+            for (auto* child : tuner.getChildren())
+                if (child->isVisible() && dynamic_cast<juce::Label*>(child) == nullptr) shown.push_back(child);
+            for (std::size_t a = 0; a < shown.size(); ++a) {
+                require(!shown[a]->getBounds().isEmpty() && tuner.getLocalBounds().contains(shown[a]->getBounds()),
+                        "every control inside the panel: " + where);
+                require(shown[a]->getWidth() >= 30 && shown[a]->getHeight() >= 16, "none too small to read: " + where);
+                for (std::size_t b = a + 1; b < shown.size(); ++b)
+                    require(!shown[a]->getBounds().intersects(shown[b]->getBounds()), "no control over another: " + where);
+            }
+        }
+    }
+    tuner.setSize(812, 684);
+    require(!tuner.compact(), "alone in a tall place it takes its window's form");
+}
+
 } // namespace
 
 int main() {
@@ -715,6 +841,19 @@ int main() {
     checkTrace(ls3->config);
     checkComparison(ls3->config);
     checkViews(ls3->config);
+    checkDockedKeys(ls3->config);
+    for (const auto& entry : catalog.entries) checkDockedLayout(entry.config);
+    {
+        Bench bench(ls3->config);
+        bench.tuner->onPlacement = [] {};
+        bench.tuner->showPage(std::string(calibration::keys::targetAirFuelRatio));
+        bench.tuner->setDocked(true);
+        bench.tuner->setSize(652, 308);
+        clickCell(*bench.tuner, 10);
+        snapshot(*bench.tuner, "ecu-docked-652x308.png");
+        bench.tuner->setSize(1'292, 420);
+        snapshot(*bench.tuner, "ecu-docked-1292x420.png");
+    }
     std::cout << "ecu tuner: ok\n";
     return 0;
 }

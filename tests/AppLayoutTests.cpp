@@ -253,6 +253,64 @@ void checkMenusCoverCommands() {
     require(topBarCommands >= 20, "the inventory lists the top bar's commands");
 }
 
+// The main window's layouts: the engine alone as before the ECU tuner could
+// be docked, the tuner under it, the tuner in its place; every size the
+// window takes leaves both their smallest height, and the divider goes where
+// it is dragged.
+void checkMainLayouts() {
+    using enginelab::ui::LayoutSettings;
+    using enginelab::ui::MainLayout;
+    using enginelab::ui::mainAreas;
+    require(LayoutSettings {}.layout == MainLayout::engine, "a new install shows the engine alone");
+    for (const auto& window : { juce::Rectangle<int>(1'280, 720), juce::Rectangle<int>(1'440, 860),
+                                juce::Rectangle<int>(1'920, 1'017), juce::Rectangle<int>(3'840, 2'160) }) {
+        const auto alone = mainAreas(window, MainLayout::engine, 0.5);
+        require(alone.ecu.isEmpty() && alone.divider.isEmpty(), "the engine alone shows no tuner");
+        const auto only = mainAreas(window, MainLayout::ecu, 0.5);
+        require(only.viewport.isEmpty() && only.ecu == alone.viewport, "the tuner alone takes the engine view's place");
+        for (const auto share : { 0.0, 0.3, 0.5, 0.8, 1.0 }) {
+            const auto both = mainAreas(window, MainLayout::engineAndEcu, share);
+            require(both.topBar == alone.topBar && both.status == alone.status && both.controls == alone.controls
+                        && both.side == alone.side && both.readouts == alone.readouts,
+                    "docking the tuner moves nothing but the engine view");
+            require(both.viewport.getHeight() >= enginelab::ui::minimumSharedViewHeight
+                        && both.ecu.getHeight() >= enginelab::ui::minimumDockedEcuHeight,
+                    "both keep their smallest height");
+            require(both.viewport.getY() == alone.viewport.getY() && both.viewport.getBottom() == both.divider.getY()
+                        && both.divider.getBottom() == both.ecu.getY()
+                        && both.ecu.getBottom() == alone.viewport.getBottom(),
+                    "the engine view, the divider and the tuner fill the view's place");
+        }
+        // Inside the divider's travel, whose ends the two smallest heights set.
+        const auto middle = (alone.viewport.getY() + enginelab::ui::minimumSharedViewHeight
+                             + alone.viewport.getBottom() - enginelab::ui::minimumDockedEcuHeight
+                             - enginelab::ui::layoutDividerHeight) / 2;
+        require(std::abs(mainAreas(window, MainLayout::engineAndEcu, enginelab::ui::ecuShareAt(window, middle))
+                             .divider.getY() - middle) <= 1,
+                "the divider follows the mouse");
+        require(mainAreas(window, MainLayout::engineAndEcu, enginelab::ui::ecuShareAt(window, -5'000)).viewport.getHeight()
+                    == enginelab::ui::minimumSharedViewHeight, "dragged too far up, it stops");
+    }
+    LayoutSettings settings;
+    settings.layout = MainLayout::engineAndEcu;
+    settings.ecuShare = 0.625;
+    require(LayoutSettings::fromJson(settings.toJson()) == settings, "the layout survives a save and a load");
+    for (const auto* damaged : { "", "[]", "{", R"({"layout": "upside_down", "ecu_share": "much"})" })
+        require(LayoutSettings::fromJson(damaged) == LayoutSettings {}, "a damaged file keeps the defaults");
+    // The Tune menu ticks the one shown, and offers them during a dyno run.
+    enginelab::ui::MenuState state;
+    state.layout = MainLayout::ecu;
+    state.dynoRunning = true;
+    auto ticked = 0;
+    for (const auto& entry : enginelab::ui::menuEntries(enginelab::ui::TopMenu::tune, state)) {
+        if (!entry.id.startsWith("layout.")) continue;
+        require(entry.enabled, "a layout can be chosen during a dyno run");
+        ticked += entry.ticked ? 1 : 0;
+        require(entry.ticked == (entry.id == "layout.ecu"), "the layout shown is ticked");
+    }
+    require(ticked == 1, "one layout is ticked");
+}
+
 // The listening room: off by default with no file, said so in the More menu;
 // its settings survive a save and a load; a damaged or partial file keeps
 // the defaults, and a room without a file cannot be on.
@@ -790,6 +848,7 @@ int main() {
     checkActionMap();
     checkKeymapUnchanged();
     checkMenusCoverCommands();
+    checkMainLayouts();
     checkListeningRoomSettings();
     checkTopBar();
     checkTelemetry(catalog);

@@ -30,6 +30,9 @@ enum class AppAction : std::size_t {
     // chords (audit UA-07).
     moreMenu,
     engineMenu,
+    // The main window's next layout: the engine, the engine and its ECU
+    // tuner, the tuner alone.
+    ecuLayout,
     count
 };
 
@@ -42,6 +45,9 @@ public:
     explicit ActionMap(DefaultsOnly);
     [[nodiscard]] bool matches(AppAction action, const juce::KeyPress& key) const noexcept;
     [[nodiscard]] bool isDown(AppAction action) const noexcept;
+    [[nodiscard]] const juce::KeyPress& binding(AppAction action) const noexcept {
+        return entries_[static_cast<std::size_t>(action)].key;
+    }
     [[nodiscard]] juce::String toJson() const;
     [[nodiscard]] bool fromJson(const juce::String& json, juce::String& error);
     void load();
