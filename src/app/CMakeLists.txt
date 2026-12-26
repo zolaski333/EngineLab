@@ -26,6 +26,7 @@ target_sources(EngineLabApp PRIVATE
     src/ListeningRoomSettings.cpp include/enginelab/app/ListeningRoomSettings.hpp
     src/StartupOptions.cpp include/enginelab/app/StartupOptions.hpp
     src/AppLog.cpp include/enginelab/app/AppLog.hpp
+    src/GraphicsProbe.cpp include/enginelab/app/GraphicsProbe.hpp
     src/HelpWindow.cpp include/enginelab/app/HelpWindow.hpp
     src/UiBench.cpp include/enginelab/app/UiBench.hpp
     src/TopMenus.cpp include/enginelab/app/TopMenus.hpp

@@ -367,6 +367,7 @@ void MainComponent::runStartupReport() {
         using Refused = ui::EngineSceneRenderer::RefusedTargets;
         viewport_.refuseTargetsForTest(options.probeView == "all" ? Refused::all
             : options.probeView == "multisampled" ? Refused::multisampled : Refused::none);
+        if (options.probeView == "driver") viewport_.refuseDriverForTest();
         startTimerHz(30);
         juce::Timer::callAfterDelay(3'000, [safe = juce::Component::SafePointer<MainComponent>(this)] {
             if (safe) safe->writeStartupReport();

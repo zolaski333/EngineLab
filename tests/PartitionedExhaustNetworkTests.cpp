@@ -380,10 +380,10 @@ void aPocketBurnsAsAFrontAndTheCellsDoNot() {
         }
         std::vector<double> joules;
         for (std::size_t step = 0; step < 60; ++step) {
-            const auto reaction = network.reactUnburnedFuel(stepSeconds, law);
-            joules.push_back(reaction.releasedEnergyJoules);
-            for (std::size_t source = 0; source < reaction.sourceCount; ++source)
-                require((reaction.sources[source].lengthM > 0.0) == (law.burnDurationSeconds > 0.0),
+            const auto burnt = network.reactUnburnedFuel(stepSeconds, law);
+            joules.push_back(burnt.releasedEnergyJoules);
+            for (std::size_t source = 0; source < burnt.sourceCount; ++source)
+                require((burnt.sources[source].lengthM > 0.0) == (law.burnDurationSeconds > 0.0),
                     "a front's source carries the length its gas fills, the cells' none");
         }
         return joules;

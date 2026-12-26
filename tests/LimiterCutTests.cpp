@@ -30,7 +30,7 @@ struct Case final {
     /** Largest and smallest number of cuts of a cylinder, over their mean. */
     double spread {};
     /** Each cylinder's cuts, in the order of the engine file. */
-    std::vector<double> cuts;
+    std::vector<double> cuts {};
     std::size_t cyclesSeen {};
 };
 

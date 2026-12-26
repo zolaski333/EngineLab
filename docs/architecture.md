@@ -651,7 +651,9 @@ sweeps during half a frame (12 sub-frames at most) and the sub-frames are
 averaged in a half-float buffer. Overlays are JUCE child components painted
 over the OpenGL frame. View settings live in `view.json` next to the key
 bindings. If the context cannot be created or a shader fails, the view falls
-back to the 2-D cutaway and says why.
+back to the 2-D cutaway and says why. `graphicsShortfall()` looks at the
+OpenGL version first, on a hidden window: without a driver Windows gives 1.1,
+and both JUCE and the renderer would call functions it does not have.
 
 The older `RenderSnapshotBuilder` / `IEngineRenderer` groundwork is not used by
 this view.

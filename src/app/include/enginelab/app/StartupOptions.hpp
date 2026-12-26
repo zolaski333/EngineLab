@@ -29,8 +29,9 @@ struct StartupOptions final {
     /** `--probe-crash access|exception|abort|runtime`: fails that way once
         the report is written. */
     juce::String probeCrash {};
-    /** `--probe-view card|multisampled|all`: runs three seconds with those
-        render targets refused, then reports the renderer. */
+    /** `--probe-view card|multisampled|all|driver`: runs three seconds with
+        those render targets refused, or as without a graphics driver, then
+        reports the renderer. */
     juce::String probeView {};
 };
 

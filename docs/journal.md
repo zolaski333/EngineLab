@@ -13,6 +13,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Peaks of full scale, before / now: K20A 0.67 / 0.90, LS3 0.49 / 0.77, CP3 0.999 both. The two turbo engines pop less than the 2JZ did: not explained. Not listened to.
 - In the application the new limiter's cuts lit FAULT, *Unstable combustion* and a rich mixture (K20A at 20 % throttle, free): no longer reported while the limiter cuts (`EngineLab.VehicleDynamics`).
 - Full ctest at -j 4 on the merged code: 153/153 in 1,952 s. In the application: the dual clutch, manual and scooter boxes on the K20A, the tuner docked under one. Real time 1.00. Not tried: driving through the gears, a turbo, a diesel or a two-stroke with the tuner.
+- CI (run 51945598303): Windows without a graphics driver gives OpenGL 1.1, and the program died at start (address 0x0) on its runner; these start tests are new, 0.16.0 never ran there. The version is now checked before the 3-D view is attached; here, on Windows' software OpenGL: 1.1.0 found, 2-D view. With the card: 61 fps as before.
 
 ## 2026-12-26 — ECU tuner rework, step 4: what an edit does to the held torque
 

@@ -1,5 +1,6 @@
 #include <enginelab/app/EngineViewport.hpp>
 #include <enginelab/app/FuelEditing.hpp>
+#include <enginelab/app/GraphicsProbe.hpp>
 #include <enginelab/catalog/EngineDesign.hpp>
 #include <enginelab/exhaust/ExhaustComponentResize.hpp>
 #include <enginelab/foundation/CrankTiming.hpp>
@@ -1515,7 +1516,24 @@ void EngineViewport::pushSettings() {
     shared_.vsync = settings_.vsync;
 }
 
+void EngineViewport::refuseDriverForTest() {
+    const auto shortfall = graphicsShortfall(true);
+    {
+        const std::lock_guard lock(sharedMutex_);
+        glError_ = shortfall;
+    }
+    glFailed_ = shortfall.isNotEmpty();
+    applyRenderer();
+}
+
 void EngineViewport::applyRenderer() {
+    if (settings_.renderer3d && !forcedCutaway_ && !std::exchange(graphicsChecked_, true)) {
+        if (const auto shortfall = graphicsShortfall(); shortfall.isNotEmpty()) {
+            const std::lock_guard lock(sharedMutex_);
+            glError_ = shortfall;
+            glFailed_ = true;
+        }
+    }
     const auto use3d = settings_.renderer3d && !glFailed_ && !forcedCutaway_;
     if (use3d) {
         if (context_.getTargetComponent() == nullptr) {

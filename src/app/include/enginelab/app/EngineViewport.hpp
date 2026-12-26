@@ -349,6 +349,8 @@ public:
     [[nodiscard]] juce::String graphicsCard() const;
     /** Before the view is first shown (EngineLab.IncidentReport). */
     void refuseTargetsForTest(EngineSceneRenderer::RefusedTargets refused) noexcept { refusedTargets_ = refused; }
+    /** Likewise: the view of a computer without a graphics driver. */
+    void refuseDriverForTest();
     /** Called by the main component's 30 Hz timer. */
     void refresh();
     /** Frames the 3-D view drew in the last second, and its CPU time per
@@ -523,6 +525,8 @@ private:
     juce::String glError_;
     juce::String graphicsCard_;
     bool glFailed_ { false };
+    /** The graphics were checked, once, before the 3-D view was attached. */
+    bool graphicsChecked_ { false };
     bool forcedCutaway_ { false };
     double attachedAt_ {};
     /** Shown again: the next refresh paces the frames, the context being

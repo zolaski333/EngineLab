@@ -122,6 +122,9 @@ file formats, always with an in-memory migration).
   stops, the sound stops, and your edits can still be saved.
 - **A graphics card that cannot draw the 3-D view shows the 2-D cutaway**
   with the reason, instead of a black view.
+- **A computer without a graphics driver no longer closes the program at
+  start** (a virtual machine, some remote sessions): it shows the 2-D cutaway
+  and says what is missing.
 - **Each cylinder shows its own exhaust temperature**, not the engine's
   average, and the mean-work torque is right on two-strokes and rotaries.
 - **The exhaust designer splits an engine into as many paths as it has
