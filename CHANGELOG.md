@@ -7,6 +7,31 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+### Added
+
+- **Shadows in the 3-D view** (view settings, *Shadows*; off by default). The
+  graphics card's time per frame goes from 1.6 to 3.1 ms on the K20A and from
+  4.9 to 8.3 ms on the LS3 at 6,600 rpm (GTX 1660 SUPER, 1600 x 900).
+- **The turbo is connected.** The 3-D view draws the charge pipe from the
+  compressor to the intake, through an intercooler when the engine has one.
+  These pipes are a drawing: the simulator holds the charge as one volume.
+
+### Changed
+
+- **The engine looks cast, not cut out of boxes** (*Solid* view): rounded
+  blocks, heads and covers, ribs, cooling fins on the air-cooled engines,
+  bolted timing covers and sumps.
+- **The intake**: moulded plenums and airboxes of the same volume, with a lid,
+  clips and ribs; a pod filter is pleated.
+- **The exhaust**: flanges at the ports, welds at the joints, sleeves into the
+  collectors. A silencer, a resonator and a catalyst no longer look the same.
+
+### Fixed
+
+- The 13B's ducts no longer float beside its housings: its ports go through
+  them. The outlines no longer break into bright dashes, and the intake
+  tubes' edges no longer show a sawtooth.
+
 ## [0.17.0] — 2026-12-26
 
 ### Added

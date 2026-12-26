@@ -478,7 +478,8 @@ of the engine and keep working during a dyno run.
   the version, the licence and the third-party notices.
 - **View settings** (the gear button on the 3-D view): renderer (*3-D (GPU)*
   or *2-D cutaway*), frame-rate cap (30, 60 (default), 120, 144, 240 fps,
-  Unlimited), VSync, motion blur, anti-aliasing, *Exhaust waves* (*Standard*:
+  Unlimited), VSync, motion blur, anti-aliasing, *Shadows* (off by default: up
+  to twice the graphics card's work), *Exhaust waves* (*Standard*:
   360 mm cells, 100 mm on a two-stroke; *Fine*: 180 mm cells on a
   four-stroke, slower), *Pressure waves* on the ducts (*Hidden* by default,
   *Pulsation strength*, *Live pulses*), the camera and trackside microphones,

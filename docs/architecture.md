@@ -823,7 +823,11 @@ counts from the configuration (7 and 10 when unset). The wheels turn at the
 simulated shaft speed, slowed with the crank, motion-blurred over the same
 sub-frames. Housings are translucent in X-ray. The gas field shows the
 manifold at turbine inlet pressure and the downpipe at turbine outlet
-pressure. A turbo's charge piping is not drawn.
+pressure. `layoutChargePiping` then draws the charge from each compressor to
+the intake's mouth, as straights and bends round everything already placed,
+through a finned cooler ahead of the engine when `intercoolerEffectiveness` is
+set (without room for one, the pipe alone). No length is authored for these
+pipes and none is simulated: the simulator holds the charge as one volume.
 
 **Supercharger.** The solver has no compressor in its network either: the
 supercharger raises the intake pressure to the ratio its machine holds against

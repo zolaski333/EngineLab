@@ -249,11 +249,12 @@ file's header says which question it answers and lists its options.
 The application itself is an instrument of its interface: `EngineLab
 --ui-bench` opens one scene (`--engine`, `--throttle`, `--dyno`, `--width`,
 `--height`, `--scale`, `--tab` a side tab, `--open` a tool window, `--menu` a
-top-bar menu, `--layer` an engine-view layer, `--part` a part with its panel (crankshaft, gearbox, turbo, plug, throttle), `--gearbox` a gearbox type fitted first, `--view` front, side, 3/4, exhaust or gearbox, `--renderer 2d` the 2-D
+top-bar menu, `--layer` an engine-view layer, `--part` a part with its panel (crankshaft, gearbox, turbo, plug, throttle), `--gearbox` a gearbox type fitted first, `--view` front, side, 3/4, exhaust or gearbox, `--shading` xray or solid, `--shadows` with them on, `--renderer 2d` the 2-D
 cutaway, `--switch-to` another engine after the warm-up, whose CSV's last
 line gives the wall ms the switch held the message thread, of it the new
 runtime's and the 3-D view's, and when the new scene showed), warms up for `--warmup` s, then measures `--seconds` s and writes a
-CSV of the real-time factor, the 3-D view's fps and render CPU, the message
+CSV of the real-time factor, the 3-D view's fps and render CPU, the graphics
+card's time a frame (`view_gpu_ms`), the message
 thread's and the process's CPU (`--out`), with a capture of the window.
 `scripts/ui-scenes.ps1 -Exe <exe> -OutDir <folder> [-Only a,b] [-Perf]` runs
 the reference scenes (captures, or with `-Perf` four engines on a dyno run);

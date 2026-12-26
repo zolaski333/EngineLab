@@ -344,7 +344,7 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
     { 0x4a5058, 0.30F, 0.42F, 0.13F },  // cover shell
     { 0x8a8e93, 0.20F, 0.55F, 1.0F },   // cast detail
     { 0xbdbdbb, 0.75F, 0.30F, 1.0F },   // silencer
-    { 0x7d7680, 0.65F, 0.36F, 1.0F },   // catalyst
+    { 0x7c7e86, 0.65F, 0.36F, 1.0F },   // catalyst
     { 0x83766d, 0.60F, 0.42F, 1.0F },   // exhaust detail
 } };
 
