@@ -250,6 +250,10 @@ public:
     [[nodiscard]] const SceneBounds& bounds() const noexcept { return bounds_; }
     /** Everything, down to the last exhaust outlet and the air intake mouth. */
     [[nodiscard]] const SceneBounds& systemBounds() const noexcept { return systemBounds_; }
+    /** systemBounds() without the turbo's charge pipes: what the exhaust view
+        frames. The microphones stand at the camera, so a pipe that is only
+        drawn must not move it (up to 1 dB). */
+    [[nodiscard]] const SceneBounds& exhaustViewBounds() const noexcept { return exhaustViewBounds_; }
     [[nodiscard]] const std::vector<SceneDuct>& ducts() const noexcept { return ducts_; }
     /** The duct (ducts() index) each outlet flame stands at, in flame order. */
     [[nodiscard]] const std::vector<std::size_t>& outletFlameDucts() const noexcept { return outletFlameDucts_; }
@@ -664,6 +668,7 @@ private:
     std::vector<bool> farParts_;
     SceneBounds bounds_ {};
     SceneBounds systemBounds_ {};
+    SceneBounds exhaustViewBounds_ {};
     float pitch_ {};
     bool radialLike_ {};
     /** A rotary's: each rotor's part, its station along the shaft and its

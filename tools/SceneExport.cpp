@@ -278,6 +278,26 @@ RouteReport writeEngine(const EngineConfig& config, double crankDegrees, int gea
     }
     out << "],\"rear\":";
     writeVec(out, model.rear());
+    // The camera's frame (EngineViewport::presetOrbit), and the openings the
+    // sound is placed at: the microphones follow the camera.
+    const auto writeBounds = [&](const char* key, const render::SceneBounds& bounds) {
+        out << ",\"" << key << "\":[";
+        writeVec(out, bounds.minimum);
+        out << ',';
+        writeVec(out, bounds.maximum);
+        out << ']';
+    };
+    writeBounds("bounds", model.bounds());
+    writeBounds("exhaustViewBounds", model.exhaustViewBounds());
+    out << ",\"openings\":[";
+    auto firstOpening = true;
+    for (const auto& duct : model.ducts()) {
+        if (!duct.opensToAtmosphere) continue;
+        if (!firstOpening) out << ',';
+        firstOpening = false;
+        writeVec(out, duct.openEnd);
+    }
+    out << ']';
     out << ",\"exhaustPorts\":[";
     for (std::size_t i = 0; i < model.exhaustPorts().size(); ++i) {
         const auto& port = model.exhaustPorts()[i];

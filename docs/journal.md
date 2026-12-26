@@ -7,11 +7,12 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 
 ## 2026-12-26 — 3-D view: castings, intake, charge pipes, exhaust fittings, shadows
 
-- Drawing only: the exhaust is routed on the same solids, so its counts are those from before (2 clashes, 0 self, 0 engine, 15 tight bends, 2 stretched). No simulation or audio file changed.
+- Drawn on the same solids: every duct of 17 of the 18 engines is where it was, to 0.01 mm; the 13B's moved, its ports being corrected. Route counts unchanged (2 clashes, 0 self, 0 engine, 15 tight bends, 2 stretched). No simulation or audio file changed.
+- **The drawing places the sound** (camera microphone, on by default). The 13B's intake mouth moved 96 mm, its outlet 158: from the distances alone, 0.2-0.3 dB quieter in the 3/4 view, up to 0.5 from the front; its timbre was not measured. The other engines: 0.04 dB at most in the front, side and 3/4 views. The charge pipes pushed the exhaust view's camera back (up to -0.96 dB, Audi): kept out of its frame, 0.08 at most is left.
 - `--ui-bench`, 1600 x 900, GTX 1660 SUPER, 1-2 s a scene, one run each: 60 fps, real-time factor 0.993-1.004 on 12 engines at idle. New column `view_gpu_ms`: idle 0.4-2.1 ms; LS3 at 6,600 rpm, X-ray, 4.9, with shadows 8.3; Merlin idle, solid, 1.6 and 3.7. The card's time before this work was not measured.
 - Charge pipes, bent as relaxed chains: ripples, then 0.61 diameters at the tightest once drawn taut. As straights and arcs over the free way: 1.01-1.44 on the four turbo engines, 0 mm in the engine or the exhaust. On fitted turbos, 11 of 11 have one; the two 689 twins have no room for a cooler and get the pipe alone. The scene's build: 168 ms on the 2JZ, 53 on the K20A.
 - A motorcycle's exhaust is turned after its layout: its new flanges stayed behind, 132 mm off on the Hayabusa, and no test saw it. `EngineLab.EngineModel3D` now does, and fails without the fix.
-- Not done: the LS3 is still drawn with four overhead cams (no field says pushrod), the 2JZ's two clashes and the EJ25's asymmetry stand. A turbo engine's airbox stays between its charge pipe and its throttle, where its file puts it. Not tried: another graphics card. Not listened to.
+- Not done: the LS3 is still drawn with four overhead cams (no field says pushrod), the 2JZ's two clashes and the EJ25's asymmetry stand. Not tried: another graphics card. Not run: the full ctest. Not listened to.
 
 ## 2026-12-26 — 0.17.0: the new rev limiter and the remade pops, first run together
 

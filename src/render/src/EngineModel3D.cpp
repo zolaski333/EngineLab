@@ -2961,6 +2961,7 @@ void EngineModel3D::computeBounds() {
     const SceneBounds empty { { 1.0e9F, 1.0e9F, 1.0e9F }, { -1.0e9F, -1.0e9F, -1.0e9F } };
     bounds_ = empty;
     systemBounds_ = empty;
+    exhaustViewBounds_ = empty;
     const auto grow = [](SceneBounds& bounds, Vec3 p) {
         bounds.minimum = { std::min(bounds.minimum.x, p.x), std::min(bounds.minimum.y, p.y), std::min(bounds.minimum.z, p.z) };
         bounds.maximum = { std::max(bounds.maximum.x, p.x), std::max(bounds.maximum.y, p.y), std::max(bounds.maximum.z, p.z) };
@@ -2968,9 +2969,11 @@ void EngineModel3D::computeBounds() {
     for (const auto& instance : instances) {
         if (parts_[instance.part].material == SceneMaterial::flame) continue;
         const auto near = instance.part >= farParts_.size() || !farParts_[instance.part];
+        const auto charge = instance.part == chargeParts_[0] || instance.part == chargeParts_[1];
         for (const auto& vertex : parts_[instance.part].mesh.vertices) {
             const auto p = instance.transform.transformPoint(vertex.position);
             grow(systemBounds_, p);
+            if (!charge) grow(exhaustViewBounds_, p);
             if (near) grow(bounds_, p);
         }
     }

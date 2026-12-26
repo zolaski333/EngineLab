@@ -625,6 +625,23 @@ void checkChargePiping(const EngineModel3D& model) {
             && length(piping.pipes.back().centreline.back() - duct.openEnd) < 0.5F;
     });
     require(joined, name + ": the charge arrives at the intake's mouth");
+    // The microphones stand at the camera: pipes that are only drawn do not
+    // move the exhaust view.
+    SceneBounds frame { { 1.0e9F, 1.0e9F, 1.0e9F }, { -1.0e9F, -1.0e9F, -1.0e9F } };
+    std::vector<SceneInstance> posed;
+    model.pose({}, posed);
+    for (const auto& instance : posed) {
+        if (instance.part == model.chargeParts()[0] || instance.part == model.chargeParts()[1]
+            || model.parts()[instance.part].material == SceneMaterial::flame)
+            continue;
+        for (const auto& vertex : model.parts()[instance.part].mesh.vertices) {
+            const auto p = instance.transform.transformPoint(vertex.position);
+            frame.minimum = { std::min(frame.minimum.x, p.x), std::min(frame.minimum.y, p.y), std::min(frame.minimum.z, p.z) };
+            frame.maximum = { std::max(frame.maximum.x, p.x), std::max(frame.maximum.y, p.y), std::max(frame.maximum.z, p.z) };
+        }
+    }
+    require(std::abs(frame.diagonal() - model.exhaustViewBounds().diagonal()) < 0.5F,
+            name + ": the charge pipes do not move the exhaust view");
     for (const auto& pipe : piping.pipes) {
         const auto widest = *std::max_element(pipe.radii.begin(), pipe.radii.end());
         float inEngine = 0.0F, inExhaust = 0.0F;

@@ -1693,7 +1693,7 @@ EngineViewport::Orbit EngineViewport::presetOrbit(int view) const {
         direction = { side, 0.5F, 0.3F };
     }
     direction = render::normalise(direction);
-    const auto& bounds = view == 3 ? scene_->systemBounds() : scene_->bounds();
+    const auto& bounds = view == 3 ? scene_->exhaustViewBounds() : scene_->bounds();
     Orbit orbit;
     orbit.target = bounds.centre();
     orbit.pitch = std::asin(direction.y);

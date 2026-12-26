@@ -29,7 +29,8 @@ file formats, always with an in-memory migration).
 ### Fixed
 
 - The 13B's ducts no longer float beside its housings: its ports go through
-  them. The outlines no longer break into bright dashes, and the intake
+  them. With the microphone on the camera its sound follows its openings,
+  0.2-0.3 dB quieter in the 3/4 view. The outlines no longer break into bright dashes, and the intake
   tubes' edges no longer show a sawtooth.
 
 ## [0.17.0] — 2026-12-26
