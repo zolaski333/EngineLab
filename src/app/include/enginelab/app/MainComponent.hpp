@@ -176,6 +176,7 @@ private:
     void showEcuTuner();
     /** The running engine's tuner, made when first shown. */
     EcuTunerComponent& ecuTuner();
+    void lockEcuTuner();
     /** Another store runs: a tuner for it, where the last one was. */
     void replaceEcuTuner();
     /** Docks the tuner under the engine view or in its place, or puts it

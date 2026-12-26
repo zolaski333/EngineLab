@@ -5,6 +5,14 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-26 — ECU tuner rework, step 4: what an edit does to the held torque
+
+- K20A and 2JZ at 4,000 rpm, LS3 at 3,000, Hayabusa at 8,000, held at full throttle, spark map republished every 7 s simulated: three times unchanged, then +0.5, -3, +3 degrees. One run each, `HoldTorqueComparison`'s gain read 5 s after the edit.
+- A held engine warms: its torque falls by itself, 2.3 N.m of 201 on the K20A in 8 s. Compared with the torque just before, an edit that changes nothing read up to -0.49 % (2JZ). Carrying the trend on unchanged overshot (+0.34 %); dying out over 4 s, the first null edit reads +0.09 to +0.14 %, the second and third at most 0.07 %. Hence the 0.2 % under which the tuner calls nothing a gain.
+- -3 then +3 degrees: 2JZ -8.2, +7.8 N.m; LS3 -4.8, +7.3 (still moving 7 s after: the walls); K20A +0.9, -1.0; Hayabusa -0.5, +0.5. Half a degree is under the threshold on all but the 2JZ (+1.1).
+- App, K20A held at 2,500 rpm, real keys: two cells to 10 degrees, -5.0 N.m, then 26, +2.1, sum -2.8; the run is listed *tuning*; a sweep locks the tables. Found there: step 3 left pieces of the old cell's outline on the screen, corrected; the operating point hid the number of the cell being tuned, it now goes round it. `--ui-bench` as in step 3, message thread: docked 115 and 147 ms a second, own window 153 (228 before step 3's kept drawing), one build in a sweep 122 and 191: that is the bench's spread; 60 fps, real-time factor 1.00.
+- A hold used to end at 60 s; it does not now, seen held past a minute. `EngineLab.HoldTuning`, `EcuTuner`, `AppLayout`: ten pieces taken out one at a time, each fails its test. Not tried: a diesel, a two-stroke, another speed in the app. Not run: the full ctest.
+
 ## 2026-12-26 — ECU tuner rework, step 3: tabs, the relief beside the table, the value applied
 
 - `--ui-bench`, K20A at 20 % throttle, 1440 x 860, 5-7 s warm then 6-8 s, one run each. Message thread, ms of CPU a second: drawn again at every frame, the relief took the docked tuner from 107 to 258 and the tuner alone from 152 to 260. Its drawing kept until something it shows changes, and only the trace, the dot and the speed repainted as the engine moves: 107 and 137. View 60 fps, real-time factor 1.00.

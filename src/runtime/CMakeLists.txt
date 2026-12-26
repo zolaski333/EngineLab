@@ -9,6 +9,7 @@ add_library(EngineLabRuntime STATIC
     src/DynoEstimator.cpp
     src/DynoQualityGate.cpp
     src/DynoRunArchive.cpp
+    src/HoldTorqueComparison.cpp
     src/DataLogger.cpp
     src/DataLogReader.cpp
     src/RealtimeCapacityProbe.cpp

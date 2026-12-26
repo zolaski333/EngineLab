@@ -144,6 +144,38 @@ juce::String groupedInteger(double value) {
     return rounded < 0 ? "-" + grouped : grouped;
 }
 
+HeldTorqueText heldTorqueText(const EngineState& state, const UnitFormat& units) {
+    HeldTorqueText text;
+    if (!state.dynoActive || state.dynoMode != DynoMode::hold) return text;
+    const auto& tuning = state.dynoTuning;
+    const auto separator = utf8(" \xc2\xb7 ");
+    text.line = groupedInteger(state.dynoTargetRpm) + " rpm held" + separator;
+    const auto signedTorque = [&units](double torqueNm) {
+        const auto value = units.value(units::Quantity::torque, torqueNm, 1);
+        return value.startsWithChar('-') ? utf8("\xe2\x88\x92") + value.substring(1)
+                                         : (value.containsAnyOf("123456789") ? "+" : "") + value;
+    };
+    if (!tuning.torqueSettled) {
+        text.line << (tuning.editCount == 0 ? "measuring the torque" : "measuring the edit");
+        return text;
+    }
+    text.line << units.text(units::Quantity::torque, tuning.torqueNm, 1);
+    if (!tuning.gainKnown) return text;
+    text.lastGain = signedTorque(tuning.lastGainNm) + " " + units.symbol(units::Quantity::torque);
+    text.line << separator << "last edit " << signedTorque(tuning.lastGainNm);
+    if (std::abs(tuning.totalGainNm - tuning.lastGainNm) >= 0.05)
+        text.line << separator << "all edits " << signedTorque(tuning.totalGainNm);
+    // Less than the held torque itself wanders is neither.
+    constexpr double wanderShare = 0.002;
+    if (std::abs(tuning.lastGainNm) >= wanderShare * std::abs(tuning.torqueNm))
+        text.direction = tuning.lastGainNm > 0.0 ? 1 : -1;
+    return text;
+}
+
+bool dynoTakesEdits(const EngineState& state, bool holdRequested) noexcept {
+    return state.dynoActive ? state.dynoMode == DynoMode::hold : holdRequested;
+}
+
 juce::String engineSpecLine(const EngineConfig& config) {
     const auto separator = utf8("  \xc2\xb7  ");
     const auto inductionAndFuel = [&config, &separator] {

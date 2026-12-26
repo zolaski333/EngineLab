@@ -136,6 +136,10 @@ EcuTunerComponent::EcuTunerComponent(
     nowLabel_.setColour(juce::Label::textColourId, ui::colours::text);
     nowLabel_.setFont(juce::FontOptions(13.5F));
     nowLabel_.setMinimumHorizontalScale(0.85F);
+    dynoLabel_.setFont(juce::FontOptions(13.5F, juce::Font::bold));
+    dynoLabel_.setMinimumHorizontalScale(0.85F);
+    dynoLabel_.setJustificationType(juce::Justification::centredRight);
+    addChildComponent(dynoLabel_);
     const std::array<juce::Component*, 21> components {
         &tabs_, &loadButton_, &saveButton_, &moreButton_, &statusLabel_, &nowLabel_,
         &descriptionLabel_, &stepDownButton_, &stepUpButton_, &percentDownButton_, &percentUpButton_,
@@ -195,7 +199,7 @@ juce::Rectangle<int> EcuTunerComponent::traceArea() const {
     for (const auto& [rpm, load] : trace_) {
         const auto point = traceAt(rpm, load);
         if (!point) return {};
-        const auto dot = juce::Rectangle<float>(16.0F, 16.0F).withCentre(*point);
+        const auto dot = juce::Rectangle<float>(30.0F, 30.0F).withCentre(*point);
         area = area.isEmpty() ? dot : area.getUnion(dot);
     }
     return area.getSmallestIntegerContainer();
@@ -262,6 +266,7 @@ void EcuTunerComponent::updateAppliedText(bool now) {
     const auto time = juce::Time::getMillisecondCounter();
     if (!now && time - appliedAtMs_ < 200U) return;
     appliedAtMs_ = time;
+    updateDynoText();
     auto text = explainApplied ? utf8(explainApplied(selectedCalibrationId().toStdString())) : juce::String {};
     // In the narrow form it shares its place with the description, and with
     // the comparison's summary.
@@ -270,6 +275,26 @@ void EcuTunerComponent::updateAppliedText(bool now) {
     if (text == nowLabel_.getText()) return;
     nowLabel_.setText(text, juce::dontSendNotification);
     nowLabel_.setTooltip(text);
+}
+
+void EcuTunerComponent::updateDynoText() {
+    const auto line = describeDyno ? describeDyno() : DynoLine {};
+    dynoLabel_.setColour(juce::Label::textColourId, line.colour);
+    if (line.text == dynoLabel_.getText()) return;
+    dynoLabel_.setText(line.text, juce::dontSendNotification);
+    dynoLabel_.setTooltip(line.text);
+    placeAppliedLine();
+}
+
+void EcuTunerComponent::placeAppliedLine() {
+    auto row = appliedRow_;
+    const auto text = dynoLabel_.getText();
+    dynoLabel_.setVisible(text.isNotEmpty());
+    if (dynoLabel_.isVisible()) {
+        const auto wanted = juce::GlyphArrangement::getStringWidthInt(dynoLabel_.getFont(), text) + 12;
+        dynoLabel_.setBounds(row.removeFromRight(std::min(wanted, row.getWidth() * 3 / 5)));
+    }
+    nowLabel_.setBounds(row);
 }
 
 void EcuTunerComponent::setFuel(const std::string& name, double stoichiometricAirFuelRatio, bool diesel) {
@@ -362,8 +387,8 @@ void EcuTunerComponent::setSessionLocked(bool locked) {
         for (auto& label : *labels) label->setEditable(false, false, false);
     updateToolState();
     statusLabel_.setText(locked
-        ? utf8("Dyno session · revision ") + juce::String(baseRevision_)
-            + utf8(" PINNED · EDITING LOCKED")
+        ? utf8("Dyno sweep · revision ") + juce::String(baseRevision_)
+            + utf8(" pinned, editing locked")
         : "Revision " + juce::String(baseRevision_) + utf8("  ·  live mode"),
         juce::dontSendNotification);
 }
@@ -743,8 +768,9 @@ void EcuTunerComponent::updateActiveCellHighlight() {
     for (std::size_t index = 0; index < valueEditors_.size(); ++index) {
         const auto colour = index == active ? ui::colours::accent : ui::colours::lineHover;
         auto& editor = *valueEditors_[index];
-        if (editor.findColour(juce::TextEditor::outlineColourId) != colour)
-            editor.setColour(juce::TextEditor::outlineColourId, colour);
+        if (editor.findColour(juce::TextEditor::outlineColourId) == colour) continue;
+        editor.setColour(juce::TextEditor::outlineColourId, colour);
+        editor.repaint();
     }
 }
 
@@ -1474,7 +1500,15 @@ void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
     }
     if (!traceShown_ || trace_.empty()) return;
     // The last seconds of the operating point, fading with age, and where
-    // it is now: read where the ECU reads the map, between the cells.
+    // it is now: read where the ECU reads the map, between the cells. Both go
+    // round the numbers: on the dyno they stand on the very cell being tuned.
+    const auto marked = traceArea();
+    for (std::size_t index = 0; index < cells; ++index) {
+        const auto& editor = *valueEditors_[index];
+        if (!marked.intersects(editor.getBounds())) continue;
+        for (const auto& text : editor.getTextBounds({ 0, editor.getTotalNumChars() }))
+            graphics.excludeClipRegion(text + editor.getPosition());
+    }
     std::optional<juce::Point<float>> previous;
     for (std::size_t index = 0; index < trace_.size(); ++index) {
         const auto point = traceAt(trace_[index].first, trace_[index].second);
@@ -1486,10 +1520,10 @@ void EcuTunerComponent::paintOverChildren(juce::Graphics& graphics) {
         }
         previous = point;
     }
-    const auto now = juce::Rectangle<float>(12.0F, 12.0F).withCentre(*previous);
-    graphics.setColour(ui::colours::accent);
-    graphics.fillEllipse(now);
+    const auto now = juce::Rectangle<float>(24.0F, 24.0F).withCentre(*previous);
     graphics.setColour(juce::Colours::white);
+    graphics.drawEllipse(now, 3.5F);
+    graphics.setColour(ui::colours::accent);
     graphics.drawEllipse(now, 2.0F);
 }
 
@@ -1908,7 +1942,8 @@ void EcuTunerComponent::layOutHeader() {
     fromLeft(viewButton_, 104, 6);
     fromLeft(rowsButton_, 72, 0);
     // What the ECU does with the map, then what the map is.
-    nowLabel_.setBounds(8, 74, getWidth() - 8 - 166, 20);
+    appliedRow_ = { 8, 74, getWidth() - 8 - 166, 20 };
+    placeAppliedLine();
     descriptionLabel_.setVisible(true);
     descriptionLabel_.setBounds(8, 95, getWidth() - 20, 18);
 }
@@ -1933,7 +1968,8 @@ void EcuTunerComponent::layOutCompactHeader() {
     fromRight(viewButton_, 92);
     fromRight(rowsButton_, 68);
     layOutSwitches(row, 360);
-    nowLabel_.setBounds(row.withLeft(2));
+    appliedRow_ = row.withLeft(2);
+    placeAppliedLine();
     descriptionLabel_.setVisible(metrics().viewTop > 57);
     descriptionLabel_.setBounds(2, 55, getWidth() - 8, 18);
 }

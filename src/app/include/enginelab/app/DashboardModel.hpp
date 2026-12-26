@@ -131,6 +131,21 @@ namespace ui {
 [[nodiscard]] juce::String engineSpecLine(const EngineConfig&);
 /** Integer with a thin space every three digits ("10 000"). */
 [[nodiscard]] juce::String groupedInteger(double value);
+
+/** The dyno holding a speed, in words: the torque there and what the ECU
+ *  edits made since did to it. Empty when it holds none. */
+struct HeldTorqueText final {
+    /** "4 000 rpm held · 187.4 N·m · last edit +2.1 · all edits +3.4" */
+    juce::String line;
+    /** "+2.1 N·m", or empty while the edit is measured. */
+    juce::String lastGain;
+    /** The last edit's: 1 gained, -1 lost, 0 neither or not known. */
+    int direction { 0 };
+};
+[[nodiscard]] HeldTorqueText heldTorqueText(const EngineState&, const UnitFormat&);
+/** Whether the run going takes ECU edits: a held speed does, a sweep does not,
+    whatever mode has been asked for the next one since. */
+[[nodiscard]] bool dynoTakesEdits(const EngineState&, bool holdRequested) noexcept;
 } // namespace ui
 
 } // namespace enginelab

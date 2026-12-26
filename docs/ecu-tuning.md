@@ -411,7 +411,7 @@ the grid's edges, and becomes the selection. One value pasted on a larger
 selection fills it. On a page of single values a block's first column goes
 down the rows. Each paste is one live edit and one undo step
 (`calibration::copyCells`, `cellBlockToText`, `cellBlockFromText`,
-`pasteCells`). A locked tuner (a dyno run) pastes nothing.
+`pasteCells`). A locked tuner (a dyno sweep) pastes nothing.
 
 ### CSV
 
@@ -545,6 +545,40 @@ previous revision and reloads the editor from the active source.
 This publishing does not replace the runtime: engine speed, temperatures,
 combustion cycle, fuel film and transmission carry on without a reset.
 
+## Tuning on the dyno
+
+A dyno sweep keeps the tables it began with, so that its curve is one set of
+tables', and the tuner is locked. A **held speed** (`H`, then `D`) takes the
+edits: the engine runs at full throttle at one speed, the brake holds it, and
+each edit reaches the ECU at the next simulation step. The line over the map
+then says what it did, for example *4 000 rpm held · 187.4 N·m · last edit
++2.1 · all edits +3.4*, green for a gain, amber for a loss, white when the
+difference is under what the torque wanders by itself (0.2 %).
+
+- The torque is averaged from one second after an edit, when the gas and the
+  knock control have settled, and shown a second later. The edit's gain is
+  frozen three seconds into that average.
+- An engine just started still warms up, and its torque falls by itself, as
+  much as a small edit moves it. The gain is therefore read against where the
+  torque was going, not where it was. For the finest edits, let it warm for
+  half a minute first.
+- A large edit (ten degrees of spark) goes on moving the torque slowly after
+  its gain is frozen, as the walls find their new temperature: there the sum
+  of the gains is good to about 1 % of the torque.
+- Edits faster than that are compared together, with the last settled torque.
+- *All edits* adds the gains up. Moving the speed (`G` and the wheel) starts
+  the comparison again.
+- Only the full-load row is under the engine there, so an edit elsewhere in
+  the map changes nothing: the ring shows where it runs.
+- A held speed lasts until you end it. Its run is marked **tuning** in the
+  saved runs and carries `#tuning_edits` in its CSV; its single point is the
+  last tables' (`#calibration_revision`).
+- Other cams cannot be fitted while it runs, and the live trims stay locked.
+
+`EngineRuntime::takeTunedCalibration` pins the new revision and breaks the
+measuring window, as a moved speed does; `HoldTorqueComparison` compares;
+`EngineLab.HoldTuning` checks both on a held LS3.
+
 ## Loading, saving and watching
 
 **LOAD** accepts a `.ecu.json` or `.json` file of at most 2 MiB, validates it
@@ -655,9 +689,11 @@ the ECU is clicked, a number typed fills the selection, a drag selects;
 one keyboard for both; (3) the clarity, done: tabs by
 theme, the 3-D relief beside the table with the same selection, unused load
 rows folded, the applied value and why it differs from the map's; (4) editing
-while the dyno holds a speed, with the torque gained or lost, such runs marked
+while the dyno holds a speed, done: the torque gained or lost, such runs marked
 as tuning runs.
 
+- the dyno holds a speed at full throttle only: the part-load rows cannot be
+  tuned on it;
 - the operating point's trace is the last 90 moves, not a datalog played
   back (the datalog viewer plots a log apart), and there is no table auto-tune;
 - no wastegate duty table: the boost target drives the controller, whose

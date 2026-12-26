@@ -331,6 +331,15 @@ enginelab_set_warnings(EngineLabDynoHoldTests)
 add_test(NAME EngineLab.DynoHold COMMAND EngineLabDynoHoldTests)
 set_tests_properties(EngineLab.DynoHold PROPERTIES TIMEOUT 300)
 
+add_executable(EngineLabHoldTuningTests HoldTuningTests.cpp)
+target_link_libraries(EngineLabHoldTuningTests PRIVATE
+    EngineLab::Foundation EngineLab::Calibration EngineLab::Ecu EngineLab::Catalog EngineLab::Runtime)
+target_compile_definitions(EngineLabHoldTuningTests PRIVATE
+    ENGINELAB_CATALOG_ROOT="${CMAKE_SOURCE_DIR}")
+enginelab_set_warnings(EngineLabHoldTuningTests)
+add_test(NAME EngineLab.HoldTuning COMMAND EngineLabHoldTuningTests)
+set_tests_properties(EngineLab.HoldTuning PROPERTIES TIMEOUT 300)
+
 add_executable(EngineLabEcuCalibrationIntegrationTests EcuCalibrationIntegrationTests.cpp)
 target_link_libraries(EngineLabEcuCalibrationIntegrationTests PRIVATE
     EngineLab::Foundation EngineLab::Calibration EngineLab::Ecu)

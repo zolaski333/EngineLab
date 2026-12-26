@@ -8,6 +8,7 @@
 #include <enginelab/app/AccuracySheetWindow.hpp>
 #include <enginelab/app/ActionMap.hpp>
 #include <enginelab/app/DashboardModel.hpp>
+#include <enginelab/app/DynoPanel.hpp>
 #include <enginelab/app/DataLogViewerWindow.hpp>
 #include <enginelab/app/OffByDefaultWindow.hpp>
 #include <enginelab/app/ListeningRoomSettings.hpp>
@@ -447,6 +448,57 @@ void checkReadouts(const enginelab::EngineCatalogLoadResult& catalog) {
     snapshot(strip, "readouts-1100.png");
 }
 
+// The dyno holding a speed: what the ECU edits did to its torque, in words,
+// and the run they leave marked among the others.
+void checkHeldTorque(const enginelab::EngineCatalogLoadResult& catalog) {
+    const auto model = std::make_unique<enginelab::DashboardModel>(catalog.entries.front().config);
+    auto& state = model->state;
+    const auto held = [&] { return enginelab::ui::heldTorqueText(state, model->units); };
+    state.dynoTargetRpm = 4'000.0;
+    require(held().line.isEmpty(), "off the dyno there is nothing to say");
+    state.dynoActive = true;
+    state.dynoMode = enginelab::DynoMode::continuousRamp;
+    require(held().line.isEmpty(), "a sweep takes no edit");
+    require(!enginelab::ui::dynoTakesEdits(state, true), "even with a hold asked for the next run");
+    state.dynoMode = enginelab::DynoMode::hold;
+    require(held().line.contains("measuring the torque"), "a held torque is waited for");
+    auto& tuning = state.dynoTuning;
+    tuning.torqueSettled = true;
+    tuning.torqueNm = 200.0;
+    require(held().line.contains("200.0") && !held().line.contains("edit"), "then shown, with no edit to speak of");
+    tuning.editCount = 1;
+    tuning.gainKnown = true;
+    tuning.lastGainNm = tuning.totalGainNm = 2.5;
+    require(held().line.contains("last edit +2.5") && !held().line.contains("all edits") && held().direction == 1,
+            "one edit has one gain");
+    tuning.editCount = 2;
+    tuning.lastGainNm = -4.0;
+    tuning.totalGainNm = -1.5;
+    require(held().line.contains(juce::String::fromUTF8("last edit \xe2\x88\x92" "4.0"))
+                && held().line.contains(juce::String::fromUTF8("all edits \xe2\x88\x92" "1.5")) && held().direction == -1,
+            "a second one has its own and the sum");
+    tuning.lastGainNm = 0.1;
+    require(held().direction == 0, "less than the torque wanders is neither gained nor lost");
+    tuning.lastGainNm = -4.0;
+    enginelab::DynoRun run;
+    run.id = 1;
+    run.engineName = "Tuned";
+    run.status = enginelab::DynoRunStatus::completed;
+    enginelab::DynoPoint point;
+    point.rpm = 4'000.0;
+    point.torqueNm = point.correctedTorqueNm = 196.0;
+    point.powerKw = point.correctedPowerKw = 82.1;
+    run.points = { point };
+    run.peakCorrectedPowerKw = 82.1;
+    model->archivedRuns = { run, run };
+    model->archivedRuns.back().id = 2;
+    model->archivedRuns.back().tuningEditCount = 2;
+    enginelab::ui::DynoPanel panel(*model, [] { return false; });
+    panel.setSize(360, 700);
+    panel.syncRuns();
+    snapshot(panel, "dyno-tuning.png");
+}
+
 // The datalog viewer: its geometry at the smallest and larger windows, with
 // none, some and every channel plotted; the real component on a logger's
 // CSV (default channels, the cursor's readout, a malformed file's report);
@@ -854,6 +906,7 @@ int main() {
     checkTelemetry(catalog);
     checkLayoutSummary(catalog);
     checkReadouts(catalog);
+    checkHeldTorque(catalog);
     checkEnginePlate(catalog);
     checkOffByDefaultWindow();
     checkAccuracySheet(catalog);

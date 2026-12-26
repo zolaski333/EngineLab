@@ -16,6 +16,7 @@
 #include <enginelab/runtime/DynoEstimator.hpp>
 #include <enginelab/runtime/DynoQualityGate.hpp>
 #include <enginelab/runtime/DynoRunArchive.hpp>
+#include <enginelab/runtime/HoldTorqueComparison.hpp>
 #include <enginelab/runtime/PassByRun.hpp>
 #include <enginelab/runtime/RealtimeLoadGovernor.hpp>
 #include <algorithm>
@@ -552,6 +553,8 @@ public:
 private:
     void run(std::stop_token stopToken);
     void beginDynoSession();
+    /** A held speed takes the ECU's edits; a sweep keeps its tables. */
+    void takeTunedCalibration();
     void finishDynoSession(DynoRunStatus status,
                            DynoStopReason reason);
     void updateDriveline(double dtSeconds, const EngineState& engineState,
@@ -605,6 +608,8 @@ private:
     DynoAbsorberController dynoAbsorber_;
     DynoAbsorberOutput dynoAbsorberOutput_;
     DynoEstimator dynoEstimator_;
+    HoldTorqueComparison dynoTuning_;
+    std::uint64_t dynoCalibrationRevision_ { 0 };
     DynoQualityGate dynoQualityGate_;
     DrivelineModel driveline_;
     DrivelineOutput drivelineOutput_;

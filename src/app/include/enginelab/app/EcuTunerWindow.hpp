@@ -170,6 +170,14 @@ public:
      *  why (explainAppliedValue). Asked five times a second at most. */
     std::function<std::string(const std::string& id)> explainApplied;
     [[nodiscard]] juce::String appliedText() const { return nowLabel_.getText(); }
+    /** What the dyno has to say of the edits, right of that line: the torque
+     *  held and what the last one did to it. Empty off the dyno. */
+    struct DynoLine final {
+        juce::String text;
+        juce::Colour colour;
+    };
+    std::function<DynoLine()> describeDyno;
+    [[nodiscard]] const juce::Label& dynoLabel() const noexcept { return dynoLabel_; }
     void setSessionLocked(bool locked);
     /** The fuel in the tank. A spark engine's target AFR map is stored in
      *  petrol AFR (lambda x 14.7); it is shown and typed in this fuel's own
@@ -363,6 +371,9 @@ private:
     /** Counts the rows the engine reaches; whether the shown ones changed. */
     bool updateShownRows();
     void updateAppliedText(bool now);
+    void updateDynoText();
+    /** The dyno's line, when it has one, takes the right of the applied value's. */
+    void placeAppliedLine();
     /** The part of the table the trace is drawn on. */
     [[nodiscard]] juce::Rectangle<int> traceArea() const;
     /** Where the engine's speed and load are written. */
@@ -449,6 +460,8 @@ private:
     bool allRowsShown_ { false };
     juce::TextButton rowsButton_;
     juce::Label nowLabel_;
+    juce::Label dynoLabel_;
+    juce::Rectangle<int> appliedRow_;
     std::uint32_t appliedAtMs_ { 0 };
     /** On a group page, the entry of each row (empty on a table's page). */
     std::vector<std::string> cellIds_;

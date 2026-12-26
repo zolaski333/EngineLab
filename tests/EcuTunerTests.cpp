@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -744,6 +745,64 @@ void checkKeptDrawing(const enginelab::EngineConfig& config) {
     changed("folding the rows");
 }
 
+// The engine right on a cell: its mark shows, and its number is read as if
+// the mark was not there.
+void checkNumberUnderMark(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    for (const auto docked : { false, true }) {
+        tuner.setDocked(docked);
+        tuner.setSize(docked ? 812 : 980, docked ? 339 : 620);
+        tuner.setOperatingPoint(table.xAxis.breakpoints[1], table.yAxis.breakpoints[2]);
+        tuner.setOperatingPoint(table.xAxis.breakpoints[3], table.yAxis.breakpoints[2]);
+        const auto& field = cell(tuner, 2 * table.xAxis.breakpoints.size() + 3);
+        const auto number = field.getTextBounds({ 0, field.getTotalNumChars() }).getBounds() + field.getPosition();
+        const auto picture = [&](bool marked, juce::Rectangle<int> area) {
+            tuner.setTraceShown(marked);
+            return tuner.createComponentSnapshot(area, true, 1.0F);
+        };
+        require(number.getWidth() > 10 && number.getHeight() > 8, "the cell shows a number");
+        require(pixelsApart(picture(false, number), picture(true, number)) == 0, "the number stays readable");
+        require(pixelsApart(picture(false, field.getBounds()), picture(true, field.getBounds())) > 40,
+                "and the mark shows round it");
+    }
+    snapshot(tuner, "ecu-mark-812x339.png");
+}
+
+/** What a component asks to have drawn again. */
+class RedrawnArea final : public juce::CachedComponentImage {
+public:
+    explicit RedrawnArea(juce::RectangleList<int>& area) : area_(area) {}
+    void paint(juce::Graphics&) override {}
+    bool invalidateAll() override { return true; }
+    bool invalidate(const juce::Rectangle<int>& area) override { area_.add(area); return true; }
+    void releaseResources() override {}
+
+private:
+    juce::RectangleList<int>& area_;
+};
+
+// The engine leaves a cell for another: both outlines are drawn again (a
+// piece of the old one stayed on the screen), and not the whole tuner.
+void checkOutlineRedrawn(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    const auto table = afrTable(*bench.store);
+    const auto& xs = table.xAxis.breakpoints;
+    const auto& ys = table.yAxis.breakpoints;
+    tuner.setVisible(true);
+    tuner.setTraceShown(false);
+    tuner.setOperatingPoint(xs[2], ys[1]);
+    juce::RectangleList<int> redrawn;
+    tuner.setCachedComponentImage(new RedrawnArea(redrawn));
+    tuner.setOperatingPoint(xs[4], ys[3]);
+    tuner.setCachedComponentImage(nullptr);
+    require(redrawn.containsRectangle(cell(tuner, xs.size() + 2).getBounds()), "the cell left is drawn again");
+    require(redrawn.containsRectangle(cell(tuner, 3 * xs.size() + 4).getBounds()), "and the cell reached");
+    require(!redrawn.containsRectangle(cell(tuner, 0).getBounds()), "and no other cell");
+}
+
 // The surface beside the cells holds the same selection: a click on it
 // selects the nearest cell, Shift the block to it.
 void checkRelief(const enginelab::EngineConfig& config) {
@@ -915,6 +974,51 @@ void checkAppliedLine(const enginelab::EngineConfig& config) {
     require(tuner.appliedText().contains("Compared"), "comparing, the summary is what it says");
 }
 
+// On the dyno, what the last edit did stands right of what the ECU applies,
+// at every size, and leaves with the run.
+void checkDynoLine(const enginelab::EngineConfig& config) {
+    Bench bench(config);
+    auto& tuner = *bench.tuner;
+    enginelab::EcuTunerComponent::DynoLine line;
+    tuner.explainApplied = [](const std::string&) { return std::string("Map 28.0, applied 24.0: knock control"); };
+    tuner.describeDyno = [&] { return line; };
+    const auto spark = std::string(calibration::keys::ignitionAdvance);
+    const auto applied = [&]() -> const juce::Label& {
+        for (auto* child : tuner.getChildren())
+            if (auto* label = dynamic_cast<juce::Label*>(child); label != nullptr && label->getText() == tuner.appliedText())
+                return *label;
+        require(false, "the applied value's line is there");
+        return tuner.dynoLabel();
+    };
+    for (const auto& [docked, width, height] : { std::tuple { false, 980, 620 }, std::tuple { true, 812, 339 },
+                                                 std::tuple { true, 652, 308 } }) {
+        tuner.setDocked(docked);
+        tuner.setSize(width, height);
+        line = {};
+        tuner.showPage(spark);
+        const auto alone = applied().getWidth();
+        require(!tuner.dynoLabel().isVisible(), "off the dyno the line has its whole place");
+        line = { "4000 rpm held, 187.4 Nm, last edit +2.1", juce::Colours::green };
+        tuner.showPage(spark);
+        require(tuner.dynoLabel().isVisible() && tuner.dynoLabel().getText() == line.text
+                    && tuner.dynoLabel().findColour(juce::Label::textColourId) == line.colour,
+                "on it, the last edit's gain is shown in its colour");
+        require(!tuner.dynoLabel().getBounds().intersects(applied().getBounds()) && applied().getWidth() >= 100,
+                "and leaves the applied value readable: " + std::to_string(applied().getWidth()) + " px");
+        for (auto* child : tuner.getChildren())
+            require(child == &tuner.dynoLabel() || !child->isVisible()
+                        || !child->getBounds().intersects(tuner.dynoLabel().getBounds()),
+                    "and covers no control at " + std::to_string(width));
+        line = {};
+        tuner.showPage(spark);
+        require(!tuner.dynoLabel().isVisible() && applied().getWidth() == alone, "the run over, it goes");
+    }
+    line = { "4000 rpm held, 187.4 Nm, last edit +2.1, all edits +3.4", juce::Colours::green };
+    tuner.setSize(812, 339);
+    tuner.showPage(spark);
+    snapshot(tuner, "ecu-dyno-812x339.png");
+}
+
 /** What a key typed in a cell's field does: the tuner's listener first, then
  *  the field, then the tuner around it. */
 bool pressInCell(enginelab::EcuTunerComponent& tuner, std::size_t index, const juce::KeyPress& pressed) {
@@ -1063,6 +1167,9 @@ int main() {
     checkFolding(ls3->config);
     checkAppliedLine(ls3->config);
     checkKeptDrawing(ls3->config);
+    checkDynoLine(ls3->config);
+    checkOutlineRedrawn(ls3->config);
+    checkNumberUnderMark(ls3->config);
     checkDockedKeys(ls3->config);
     for (const auto& entry : catalog.entries) checkPages(entry.config);
     for (const auto& entry : catalog.entries) checkDockedLayout(entry.config);

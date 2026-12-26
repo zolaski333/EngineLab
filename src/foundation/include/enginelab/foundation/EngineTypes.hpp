@@ -2132,6 +2132,19 @@ struct DynoSessionConfig final {
     double maximumDurationSeconds { 60.0 };
 };
 
+/** What the ECU edits made while the dyno holds a speed did to its torque
+ *  (HoldTorqueComparison). Torques are the corrected ones the dyno shows. */
+struct DynoTuningReadout final {
+    double torqueNm { 0.0 };
+    double lastGainNm { 0.0 };
+    double totalGainNm { 0.0 };
+    std::uint32_t editCount { 0 };
+    /** The engine has settled on the tables it runs. */
+    bool torqueSettled { false };
+    /** `lastGainNm` and `totalGainNm` are the last edit's. */
+    bool gainKnown { false };
+};
+
 /** What the ECU read in its spark and mixture maps for one command, and each
  *  correction between the map and what it applied (telemetry only). The
  *  command itself is `ignitionAdvanceDegrees` and `targetAirFuelRatio`:
@@ -2657,6 +2670,8 @@ struct EngineState final {
     double antiLagTargetTorqueNm { 0.0 };
     /** What the ECU read in its maps and what it took off them. */
     EcuMapReadout ecuMapReadout {};
+    /** Filled by the runtime while the dyno holds a speed. */
+    DynoTuningReadout dynoTuning {};
 };
 
 struct EcuCommand final {
@@ -2823,6 +2838,9 @@ struct DynoRun final {
     double peakPowerKw { 0.0 };
     double peakCorrectedTorqueNm { 0.0 };
     double peakCorrectedPowerKw { 0.0 };
+    /** ECU edits taken while the speed was held: a tuning run, whose point is
+     *  the last tables' (`calibrationRevision`). A sweep takes none. */
+    std::uint32_t tuningEditCount { 0 };
 };
 
 /** "manual", "sequential" or "dual_clutch", as in the engine files. */

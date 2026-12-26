@@ -32,6 +32,10 @@ file formats, always with an in-memory migration).
   folded away, a button shows them. A line over the map says what the ECU
   applies there and why it differs from the map: the engine's knock limit,
   knock control, a hot coolant, a gear change, nitrous, anti-lag, a fuel cut.
+- **ECU tuning on the dyno.** While the dyno holds a speed (`H`), the ECU
+  tables can be edited and the tuner says what each edit did to the torque,
+  and all of them together. Such a run is marked *tuning* among the saved
+  runs and in its CSV. A sweep still locks the tables.
 
 ### Changed
 
@@ -52,6 +56,8 @@ file formats, always with an in-memory migration).
 - **The ECU tuner's operating point** is where the ECU reads the map on a
   diesel and on a two-stroke too: it used to follow the manifold pressure,
   which is not their load, and marked the wrong cell.
+- **A held speed on the dyno** lasts until you end it: it stopped by itself
+  after 60 s.
 - **The throttle stays where you set it** (slider or preset button) when you
   click in another window: it used to shut, so an engine could not be held
   under load while its ECU maps were edited. A throttle held by a key still

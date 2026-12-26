@@ -128,7 +128,7 @@ runs, and the dyno drives the throttle itself.
   cylinders) to the lower of 0.95 × the limit and the limit − 300 rpm, where
   the limit is the lower of the redline and the rev limiter (or the rev
   limiter you set in the ECU tables, above or below the redline). A run stops
-  after 60 s at most.
+  after 60 s at most, but a held speed lasts until you end it.
 - `H` switches **hold** on and off: the brake holds one speed (2,500 rpm at
   first). Hold `G` and turn the wheel to move it by 100 rpm.
 
@@ -141,8 +141,10 @@ AFR, lambda, volumetric efficiency, flows, BSFC, pressures, temperatures,
 spark advance and the corrected figures. A run the brake could not hold ends
 with *Stopped · brake could not hold…* in amber.
 
-While a run is going, changing the engine, its exhaust, its fuel, the ECU
-tables (the tuner shows *PINNED · EDITING LOCKED*) or an A/B switch is refused.
+While a run is going, changing the engine, its exhaust, its fuel or an A/B
+switch is refused, and so are the ECU tables during a sweep. A held speed takes
+[their edits](#the-ecu-tuner); its run is then marked *tuning* in the list and
+`#tuning_edits` in the CSV.
 
 ## Drive
 
@@ -349,7 +351,7 @@ it under the 3-D engine (drag the bar between them); **ECU** gives it the whole
 place; **Detach** puts it in a window of its own. `Ctrl+T` steps through the
 three layouts, and the choice is kept.
 
-![The ECU tuner on its anti-lag page](guide/window-ecu.png)
+![The ECU tuner on its spark page: the table, its relief and the operating point](guide/window-ecu.png)
 
 - One tab a theme: *Spark* (on a diesel, *Injection*), *Mixture*, *Boost*
   (turbo), then pages of single settings: *Limits* (rev limiter, launch,
@@ -377,7 +379,11 @@ three layouts, and the choice is kept.
   at most); after either, the file is watched and an outside edit is taken
   within a tenth of a second. **More** has the rest: reload, CSV, what a moved
   breakpoint does, the trace.
-- Locked during a dyno run.
+- **Tune on the dyno**: press `H` (hold), start the dyno, and edit. The line
+  over the map says what the last edit did to the torque, and all of them
+  together: green gained, amber lost. Give it two seconds after an edit. The
+  dyno holds full throttle, so work on the cells around the ring.
+  During a sweep the tables are locked.
 
 The left column's *Calibration trims* add an AFR trim (−3 to +3; on a diesel,
 a smoke-limit trim from 0 to 15) and a spark trim on top of the tables.

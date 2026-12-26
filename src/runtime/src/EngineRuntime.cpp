@@ -140,6 +140,13 @@ constexpr double dynoCellFanAirSpeedMps = 12.0;
     return result;
 }
 
+[[nodiscard]] double atmosphericCorrection(const EngineConfig& config) noexcept {
+    return std::clamp(
+        (99.0 / config.ambientPressureKpa)
+            * std::sqrt((config.ambientTemperatureC + 273.15) / 298.15),
+        0.80, 1.20);
+}
+
 [[nodiscard]] DynoPoint makeDynoPoint(
     const EngineConfig& config, const DynoWindowEstimate& estimate,
     double coordinateRpm, bool fixedBin) noexcept {
@@ -156,10 +163,7 @@ constexpr double dynoCellFanAirSpeedMps = 12.0;
     point.coolantTemperatureC = estimate.meanTelemetry.coolantTemperatureC;
     point.exhaustTemperatureC = estimate.meanTelemetry.exhaustTemperatureC;
     point.ignitionAdvanceDegrees = estimate.meanTelemetry.ignitionAdvanceDegrees;
-    point.atmosphericCorrectionFactor = std::clamp(
-        (99.0 / config.ambientPressureKpa)
-            * std::sqrt((config.ambientTemperatureC + 273.15) / 298.15),
-        0.80, 1.20);
+    point.atmosphericCorrectionFactor = atmosphericCorrection(config);
     point.correctedTorqueNm = point.torqueNm
         * point.atmosphericCorrectionFactor;
     point.correctedPowerKw = fixedBin
@@ -1080,6 +1084,7 @@ void EngineRuntime::beginDynoSession() {
         currentRun_.sessionConfig = activeDynoConfig_;
         currentRun_.status = DynoRunStatus::running;
         currentRun_.calibrationRevision = calibrationRevision;
+        dynoCalibrationRevision_ = calibrationRevision;
         currentRun_.startedAtSimulationSeconds =
             simulator_.state().simulationTimeSeconds;
         const auto expectedPointCount = static_cast<std::size_t>(std::ceil(
@@ -1114,6 +1119,7 @@ void EngineRuntime::beginDynoSession() {
     dynoAbsorberOutput_ = {};
     dynoEstimator_ = DynoEstimator(
         activeDynoConfig_.rollingWindowSeconds);
+    dynoTuning_ = {};
     previousRampEstimate_.reset();
     lastCompletedBrakeCycleTorqueNm_ = 0.0;
     latestDynoQualityReasons_ = DynoQualityReason::notPrepared;
@@ -1134,6 +1140,21 @@ void EngineRuntime::beginDynoSession() {
     dynoActive_ = true;
     dynoRunStatus_.store(DynoRunStatus::running,
                          std::memory_order_release);
+}
+
+void EngineRuntime::takeTunedCalibration() {
+    if (!dynoActive_ || activeDynoConfig_.mode != DynoMode::hold
+        || ecu_.calibrationStore()->snapshot()->revision() == dynoCalibrationRevision_)
+        return;
+    dynoCalibrationRevision_ = ecu_.pinCalibrationSnapshot();
+    dynoTuning_.edited();
+    // As a moved setpoint does: no window spans two sets of tables.
+    dynoEstimator_.breakContinuity();
+    previousRampEstimate_.reset();
+    dynoCycleTainted_ = true;
+    dynoGateAllowsProgress_ = false;
+    const std::scoped_lock lock(dynoMutex_);
+    currentRun_.tuningEditCount = dynoTuning_.readout().editCount;
 }
 
 void EngineRuntime::finishDynoSession(
@@ -1285,6 +1306,7 @@ void EngineRuntime::run(std::stop_token stopToken) {
             }
             dynoSessionActive_.store(false, std::memory_order_release);
         }
+        takeTunedCalibration();
         const auto isPaused = paused_.load(std::memory_order_relaxed) && !dynoActive_;
         const auto simulationScale = dynoActive_
             ? 1.0 : std::clamp(timeScale_.load(std::memory_order_relaxed), 0.0, 8.0);
@@ -1449,6 +1471,7 @@ void EngineRuntime::run(std::stop_token stopToken) {
                         dynoHoldRpm_.load(std::memory_order_relaxed),
                         holdSlewRpmPerSecond * baseStep.count());
                     if (std::abs(dynoTargetRpm_ - previousTargetRpm) > 1.0e-9) {
+                        dynoTuning_.restart();
                         dynoEstimator_.breakContinuity();
                         previousRampEstimate_.reset();
                         dynoCycleTainted_ = true;
@@ -1502,6 +1525,7 @@ void EngineRuntime::run(std::stop_token stopToken) {
                     dynoAbsorber_.reset(dynoState.rpm, 0.0);
                     dynoAbsorberOutput_ = {};
                     dynoEstimator_.breakContinuity();
+                    dynoTuning_.interrupted();
                     previousRampEstimate_.reset();
                     hasCompletedBrakeCycleTorque_ = false;
                     dynoCycleTainted_ = true;
@@ -1797,6 +1821,7 @@ void EngineRuntime::run(std::stop_token stopToken) {
                 if (!point.valid) return;
                 if (replaceHoldPoint) {
                     currentRun_.points.resize(1);
+                    currentRun_.calibrationRevision = dynoCalibrationRevision_;
                     currentRun_.peakTorqueNm = point.torqueNm;
                     currentRun_.peakPowerKw = point.powerKw;
                     currentRun_.peakCorrectedTorqueNm = point.correctedTorqueNm;
@@ -1895,6 +1920,9 @@ void EngineRuntime::run(std::stop_token stopToken) {
                     continue;
                 }
 
+                if (holding)
+                    dynoTuning_.push(cycle.meanTorqueNm * atmosphericCorrection(config_),
+                                     cycle.durationSeconds);
                 const auto estimate = update.estimate;
                 if (estimate.quality != DynoEstimateQuality::ready
                     || estimate.capacityLimited) {
@@ -2110,6 +2138,8 @@ void EngineRuntime::run(std::stop_token stopToken) {
                 dynoAbsorberOutput_.saturatedHigh;
             frame.state.dynoQualityReasons =
                 static_cast<std::uint32_t>(latestDynoQualityReasons_);
+            frame.state.dynoTuning = dynoActive_ && displayedDynoMode == DynoMode::hold
+                ? dynoTuning_.readout() : DynoTuningReadout {};
             const auto& dynoEstimate = dynoEstimator_.estimate();
             frame.state.dynoMeasurementReady =
                 dynoEstimate.quality == DynoEstimateQuality::ready
@@ -2160,8 +2190,9 @@ void EngineRuntime::run(std::stop_token stopToken) {
             finishDynoSession(
                 DynoRunStatus::timedOut,
                 DynoStopReason::startupTimeout);
-        } else if (dynoActive_
+        } else if (dynoActive_ && activeDynoConfig_.mode != DynoMode::hold
                    && dynoElapsed >= maximumDynoDurationSeconds) {
+            // A held speed lasts until its operator ends it.
             dynoRequestedRunning_.store(false, std::memory_order_release);
             finishDynoSession(
                 DynoRunStatus::timedOut,

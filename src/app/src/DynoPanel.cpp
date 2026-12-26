@@ -247,11 +247,14 @@ void RunList::paint(juce::Graphics& g) {
         g.setColour(colours::muted);
         g.drawText(model_.units.text(units::Quantity::power, power, 1), content.removeFromRight(70.0F),
                    juce::Justification::centredRight, false);
-        if (run.status != DynoRunStatus::completed) {
-            g.setColour(colours::warn);
+        // A tuning run's point is the last of several sets of tables.
+        const auto tuning = run.tuningEditCount > 0;
+        if (tuning || run.status != DynoRunStatus::completed) {
+            const auto status = run.status != DynoRunStatus::completed;
+            g.setColour(status ? colours::warn : colours::intake);
             g.setFont(uiFont(12.0F, true));
-            g.drawText(juce::String(dynoStatusLabel(run.status)).toLowerCase(), content.removeFromRight(70.0F),
-                       juce::Justification::centredRight, false);
+            g.drawText(status ? juce::String(dynoStatusLabel(run.status)).toLowerCase() : juce::String("tuning"),
+                       content.removeFromRight(70.0F), juce::Justification::centredRight, false);
         }
         g.setColour(visible ? colours::text : colours::faint);
         g.setFont(uiFont(14.0F, selected));
@@ -341,12 +344,17 @@ void DynoPanel::paint(juce::Graphics& g) {
     auto statusColour = colours::muted;
     if (state.dynoActive) {
         statusColour = state.dynoPreparing || state.dynoPhase == DynoPhase::recovery ? colours::warn : colours::ok;
+        const auto held = heldTorqueText(state, model_.units);
         status = state.dynoPhase == DynoPhase::recovery
             ? utf8("Recovering \xe2\x86\x92 ") + groupedInteger(state.dynoTargetRpm) + " rpm"
             : (state.dynoPreparing
                 ? utf8("Preparing \xe2\x86\x92 ") + groupedInteger(state.dynoTargetRpm) + " rpm"
-                : "Measuring " + groupedInteger(state.dynoTargetRpm) + utf8(" rpm \xc2\xb7 ")
-                    + fixed(state.dynoProgress * 100.0, 0) + " %");
+                : (state.dynoTuning.editCount > 0
+                    ? "Tuning at " + groupedInteger(state.dynoTargetRpm) + utf8(" rpm \xc2\xb7 ")
+                        + (held.lastGain.isEmpty() ? juce::String("measuring") : held.lastGain)
+                    : "Measuring " + groupedInteger(state.dynoTargetRpm) + utf8(" rpm \xc2\xb7 ")
+                        + fixed(state.dynoProgress * 100.0, 0) + " %"));
+        if (held.direction < 0) statusColour = colours::warn;
     } else if (state.dynoPhase == DynoPhase::terminal && !model_.archivedRuns.empty()
                && model_.archivedRuns.back().stopReason == DynoStopReason::controllerFailure) {
         // The run the brake kept stalling (or could not settle again) ended

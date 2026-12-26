@@ -16,9 +16,9 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-25**: 0.16.0 released. Under way: the ECU tuner rework, four
-steps, the owner tries each before the next (the list: `docs/ecu-tuning.md`,
-last section). Held out: the two-stage intake runner (S28,
+**State 2026-12-26**: 0.16.0 released. The ECU tuner rework's four steps are
+done on `claude/ecu-refonte`, unmerged: the owner tries them (the list:
+`docs/ecu-tuning.md`, last section). Held out: the two-stage intake runner (S28,
 `claude/hungry-burnell-06ae8e`: its switched curve still reads under both
 fixed paths, journal). A release is the owner's call. Old experiments are
 `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.

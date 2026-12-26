@@ -1034,6 +1034,14 @@ void MainComponent::showEcuTuner() {
     ecuTunerWindow_->show(tuner);
 }
 
+void MainComponent::lockEcuTuner() {
+    // A sweep is measured on one set of tables; a held speed takes edits, but
+    // not other cams.
+    const auto running = runtime_->dynoRunning();
+    ecuTuner_->setSessionLocked(running && !ui::dynoTakesEdits(model_.state, runtime_->dynoHoldEnabled()));
+    ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke && !running);
+}
+
 EcuTunerComponent& MainComponent::ecuTuner() {
     if (!ecuTuner_) {
         ecuTuner_ = std::make_unique<EcuTunerComponent>(runtime_->calibrationStore());
@@ -1048,6 +1056,14 @@ EcuTunerComponent& MainComponent::ecuTuner() {
         ecuTuner_->explainApplied = [this](const std::string& id) {
             return explainAppliedValue(id, config_, model_.state);
         };
+        ecuTuner_->describeDyno = [this]() -> EcuTunerComponent::DynoLine {
+            if (!runtime_ || !runtime_->dynoRunning()) return {};
+            if (!ui::dynoTakesEdits(model_.state, runtime_->dynoHoldEnabled()))
+                return { "To edit on the dyno, hold one speed (H) instead of a sweep", ui::colours::warn };
+            const auto held = ui::heldTorqueText(model_.state, model_.units);
+            return { held.line, held.direction > 0 ? ui::colours::ok
+                : (held.direction < 0 ? ui::colours::warn : ui::colours::text) };
+        };
         ecuTuner_->onFitVtecCams = [this] { fitVtecCamsToEngine(); };
         ecuTuner_->onEngineKey = [this](const juce::KeyPress& key) { return keyPressed(key); };
         ecuTuner_->onEngineKeyState = [this](bool isKeyDown) { return keyStateChanged(isKeyDown); };
@@ -1059,8 +1075,7 @@ EcuTunerComponent& MainComponent::ecuTuner() {
     }
     ecuTuner_->setFuel(config_.fuelProperties.name, config_.fuelProperties.stoichiometricAirFuelRatio,
                        config_.fuel == FuelType::diesel);
-    ecuTuner_->setSessionLocked(runtime_->dynoRunning());
-    ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
+    lockEcuTuner();
     return *ecuTuner_;
 }
 
@@ -1864,6 +1879,7 @@ void MainComponent::exportDynoCsv() {
         << "#mode;" << ui::dynoModeToken(run->sessionConfig.mode) << '\n'
         << "#calibration_revision;"
         << juce::String(static_cast<juce::int64>(run->calibrationRevision)) << '\n'
+        << "#tuning_edits;" << juce::String(static_cast<juce::int64>(run->tuningEditCount)) << '\n'
         << "#started_simulation_s;"
         << juce::String(run->startedAtSimulationSeconds, 6) << '\n'
         << "#ended_simulation_s;"
@@ -2508,7 +2524,6 @@ void MainComponent::timerCallback() {
     model_.units.ambientPressureKpa = config_.ambientPressureKpa;
     syncEquipmentTables();
     if (ecuTuner_) {
-        ecuTuner_->setVtecFittable(config_.cycle != EngineCycle::twoStroke);
         // The load the ECU read its maps at: a diesel's and a two-stroke's
         // are not their manifold pressure.
         ecuTuner_->setOperatingPoint(model_.state.rpm, model_.state.ecuMapReadout.load);
@@ -2530,7 +2545,7 @@ void MainComponent::timerCallback() {
     refreshAudioView();
     collectFinishedRuns();
     const auto running = model_.dynoRunning;
-    if (ecuTuner_) ecuTuner_->setSessionLocked(running);
+    if (ecuTuner_) lockEcuTuner();
     if (fuelWindow_ && fuelWindow_->isVisible()) {
         fuelWindow_->setLocked(running);
         fuelWindow_->setConfig(config_);
