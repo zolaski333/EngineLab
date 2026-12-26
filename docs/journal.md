@@ -12,6 +12,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - Now they may pop in one slot of 1/120 s in three, scattered by a hash; the cuts per cylinder are untouched. K20A 36.3 %, LS3 35.7 %, CP3 9.8 %, 2JZ 4.7 % and EJ25 3.7 % (3 and 2 bursts). Every other slot gave 75 %. `EngineLab.AfterfirePops` fails without it (99.8 %).
 - Peaks of full scale, before / now: K20A 0.67 / 0.90, LS3 0.49 / 0.77, CP3 0.999 both. The two turbo engines pop less than the 2JZ did: not explained. Not listened to.
 - In the application the new limiter's cuts lit FAULT, *Unstable combustion* and a rich mixture (K20A at 20 % throttle, free): no longer reported while the limiter cuts (`EngineLab.VehicleDynamics`).
+- Full ctest at -j 4 on the merged code: 153/153 in 1,952 s. In the application: the dual clutch, manual and scooter boxes on the K20A, the tuner docked under one. Real time 1.00. Not tried: driving through the gears, a turbo, a diesel or a two-stroke with the tuner.
 
 ## 2026-12-26 — ECU tuner rework, step 4: what an edit does to the held torque
 
