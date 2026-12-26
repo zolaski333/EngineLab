@@ -1322,7 +1322,13 @@ void EngineModel3D::buildDucts() {
         for (auto& piece : pieces) {
             if (piece.mesh.empty()) continue;
             const auto intake = piece.kind != DuctKind::exhaustComponent && piece.kind != DuctKind::exhaustFeeder;
-            const auto material = !intake ? SceneMaterial::exhaustPipe
+            const auto shell = piece.kind == DuctKind::exhaustComponent
+                    && (piece.componentType == ExhaustComponentType::muffler
+                        || piece.componentType == ExhaustComponentType::resonator)
+                ? SceneMaterial::silencer
+                : piece.kind == DuctKind::exhaustComponent && piece.componentType == ExhaustComponentType::catalyst
+                ? SceneMaterial::catalyst : SceneMaterial::exhaustPipe;
+            const auto material = !intake ? shell
                 : piece.kind == DuctKind::intakeThrottle ? SceneMaterial::forged : SceneMaterial::intakeFlow;
             const auto part = addPart(std::move(piece.mesh), material, intake ? layerIntake : layerExhaust);
             parts_[part].stations = stationsAlong(parts_[part].mesh, piece.centreline);
@@ -1330,7 +1336,8 @@ void EngineModel3D::buildDucts() {
             farParts_[part] = !piece.nearEngine;
             std::uint16_t detail = 0xFFFFU;
             if (!piece.detail.empty()) {
-                detail = addPart(std::move(piece.detail), SceneMaterial::castDetail, intake ? layerIntake : layerExhaust);
+                detail = addPart(std::move(piece.detail), intake ? SceneMaterial::castDetail : SceneMaterial::exhaustDetail,
+                                 intake ? layerIntake : layerExhaust);
                 farParts_.resize(parts_.size(), !piece.nearEngine);
             }
             ducts_.push_back({ piece.kind, piece.pathId, piece.elementId, piece.componentType, part,

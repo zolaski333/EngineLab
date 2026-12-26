@@ -414,6 +414,22 @@ void checkDucts(const EngineModel3D& model) {
         for (const auto& point : duct.centreline)
             require(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z),
                     name + ": duct centrelines are finite");
+        // What is fixed on a duct is drawn on it (a motorcycle's flanges and
+        // welds were left behind when its exhaust was turned to the rear).
+        if (duct.detailPart == 0xFFFFU) continue;
+        SceneBounds body { { 1.0e9F, 1.0e9F, 1.0e9F }, { -1.0e9F, -1.0e9F, -1.0e9F } };
+        for (const auto& vertex : model.parts()[duct.part].mesh.vertices) {
+            const auto p = vertex.position;
+            body.minimum = { std::min(body.minimum.x, p.x), std::min(body.minimum.y, p.y), std::min(body.minimum.z, p.z) };
+            body.maximum = { std::max(body.maximum.x, p.x), std::max(body.maximum.y, p.y), std::max(body.maximum.z, p.z) };
+        }
+        float astray = 0.0F;
+        for (const auto& vertex : model.parts()[duct.detailPart].mesh.vertices) {
+            const auto p = vertex.position;
+            astray = std::max({ astray, body.minimum.x - p.x, p.x - body.maximum.x, body.minimum.y - p.y,
+                                p.y - body.maximum.y, body.minimum.z - p.z, p.z - body.maximum.z });
+        }
+        require(astray < 45.0F, name + ": a duct's fittings are drawn on it (" + std::to_string(astray) + " mm off)");
     }
 
     // Every component of every exhaust graph is drawn once.

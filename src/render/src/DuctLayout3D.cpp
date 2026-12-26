@@ -870,6 +870,115 @@ void mirrorSlots(const PathLayout& seatLayout, const Node& seat, const PathLayou
     twin.slotOf = slots;
 }
 
+/** What is welded, pressed or bolted on a component drawn along `points`:
+    a flange where it leaves its port (`flanged`), a bead at its other ends;
+    a collector's rim; a silencer's rolled seams and its hanger, a resonator's
+    seams and pressed bands, a catalyst's ribs, bolted flanges and sensor
+    boss. `cone`: how much of a body's length each of its end cones takes. */
+void addExhaustDetail(Mesh& mesh, ExhaustComponentType type, const std::vector<Vec3>& points,
+                      const std::vector<float>& radii, float cone, bool flanged) {
+    if (points.size() < 2U || radii.size() != points.size()) return;
+    const auto total = polylineLength(points);
+    if (total < 4.0F) return;
+    /** The centreline at a share of its length: place, way and radius. */
+    struct Station final {
+        Vec3 place;
+        Vec3 way;
+        float radius {};
+    };
+    const auto at = [&](float share) {
+        auto left = std::clamp(share, 0.0F, 1.0F) * total;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const auto span = length(points[i] - points[i - 1U]);
+            if (left <= span || i + 1U == points.size()) {
+                const auto t = span > 1.0e-4F ? std::clamp(left / span, 0.0F, 1.0F) : 0.0F;
+                return Station { lerp(points[i - 1U], points[i], t), normalise(points[i] - points[i - 1U]),
+                                 radii[i - 1U] + (radii[i] - radii[i - 1U]) * t };
+            }
+            left -= span;
+        }
+        return Station { points.back(), zAxis, radii.back() };
+    };
+    const auto ring = [&](float share, float tube, float proud = 0.0F) {
+        const auto s = at(share);
+        appendTorus(mesh, Mat4::frameAlongY(s.place, s.way), s.radius + proud, tube, segmentsFor(2.0F * s.radius), 6);
+    };
+    const auto bead = [](float radius) { return std::clamp(0.06F * radius, 0.8F, 2.2F); };
+    const auto upTo = [](Vec3 way) {
+        auto up = -downAxis - way * dot(-downAxis, way);
+        return length(up) > 0.2F ? normalise(up) : normalise(cross(way, Vec3 { 1.0F, 0.0F, 0.0F }));
+    };
+    /** A round flange, bolted. */
+    const auto plate = [&](float share) {
+        const auto s = at(share);
+        const auto radius = 1.32F * s.radius + 6.0F;
+        const auto frame = Mat4::frameAlongY(s.place, s.way) * Mat4::translation({ 0.0F, -4.0F, 0.0F });
+        appendCylinder(mesh, frame, radius, radius, 8.0F, 32);
+        for (int k = 0; k < 3; ++k) {
+            const auto angle = 2.0F * pi * (static_cast<float>(k) + 0.25F) / 3.0F;
+            const auto reach = 0.5F * (radius + s.radius);
+            appendCylinder(mesh, frame * Mat4::translation({ reach * std::cos(angle), -4.0F, reach * std::sin(angle) }), 4.5F,
+                           4.5F, 16.0F, 6);
+        }
+    };
+    const auto body = type == ExhaustComponentType::muffler || type == ExhaustComponentType::resonator
+        || type == ExhaustComponentType::catalyst;
+    if (type == ExhaustComponentType::merge) {
+        ring(0.0F, std::clamp(0.05F * radii.front(), 1.2F, 3.0F));
+        ring(1.0F, bead(radii.back()));
+        return;
+    }
+    if (body && cone > 0.0F) {
+        const auto widest = at(0.5F).radius;
+        const auto seam = std::clamp(0.03F * widest, 1.2F, 3.0F);
+        if (type == ExhaustComponentType::catalyst) {
+            plate(0.0F);
+            plate(1.0F);
+            for (const auto share : { 0.3F, 0.5F, 0.7F }) ring(cone + (1.0F - 2.0F * cone) * share, 1.5F * seam);
+            // The oxygen sensor, in its boss on the inlet cone.
+            const auto s = at(0.6F * cone);
+            const auto up = upTo(s.way);
+            const auto foot = s.place + up * (0.9F * s.radius);
+            appendCylinder(mesh, Mat4::frameAlongY(foot, up), 10.0F, 10.0F, 10.0F + 0.1F * s.radius, 16);
+            appendCylinder(mesh, Mat4::frameAlongY(foot + up * (10.0F + 0.1F * s.radius), up), 7.0F, 6.0F, 20.0F, 6);
+        } else {
+            ring(cone, seam);
+            ring(1.0F - cone, seam);
+            ring(0.0F, bead(radii.front()));
+            ring(1.0F, bead(radii.back()));
+            if (type == ExhaustComponentType::resonator)
+                for (const auto share : { 0.44F, 0.56F }) ring(cone + (1.0F - 2.0F * cone) * share, seam);
+            else {
+                // Its hanger: a bent rod welded on top.
+                const auto s = at(0.5F);
+                const auto up = upTo(s.way);
+                const auto rod = std::clamp(0.05F * s.radius, 3.0F, 6.0F), half = 0.35F * s.radius;
+                const auto low = s.place + up * (0.97F * s.radius), high = s.place + up * (s.radius + 4.0F * rod);
+                appendTube(mesh, smoothCurve({ low - s.way * (1.4F * half), high - s.way * half, high + s.way * half,
+                                               low + s.way * (1.4F * half) }, 6),
+                           { rod }, 8);
+            }
+        }
+        return;
+    }
+    if (flanged) {
+        // Studs above and below, clear of the next port's.
+        const auto s = at(0.0F);
+        const auto up = upTo(s.way);
+        const auto across = cross(s.way, up);
+        const Vec2 half { s.radius + 5.0F, s.radius + 13.0F };
+        const auto frame = Mat4::basis(up, across, cross(up, across), s.place + s.way * 4.0F);
+        appendRoundedExtrusion(mesh, frame,
+                               roundedOutline({ { -half.y, -half.x }, { half.y, -half.x }, { half.y, half.x }, { -half.y, half.x } },
+                                              0.8F * s.radius, 6),
+                               8.0F, 1.2F, 2);
+        for (const auto side : { -1.0F, 1.0F })
+            appendCylinder(mesh, Mat4::frameAlongY(s.place + up * (side * (s.radius + 6.0F)) + s.way * 8.0F, s.way), 5.0F, 5.0F,
+                           5.0F, 6);
+    } else ring(0.0F, bead(radii.front()));
+    if (type != ExhaustComponentType::outlet) ring(1.0F, bead(radii.back()));
+}
+
 /** Shapes a component along `points`. `portDiameter`: the bore of the port a
     pipe starts on, its flange end then flaring from it to the pipe's own
     over a diameter and a half (owner 2026-11-30: the port and its primary
@@ -880,6 +989,7 @@ void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points
     const auto start = 0.5F * node.diameter, end = 0.5F * node.outletDiameter, body = 0.5F * node.body;
     std::vector<float> radii;
     bool capStart = false;
+    float bodyCone = 0.0F;
     if (c.type == ExhaustComponentType::pipe || c.type == ExhaustComponentType::outlet || node.body <= node.diameter * 1.02F) {
         if (c.type == ExhaustComponentType::merge) {
             // A collector: a wide mouth over the feeders, narrowing to its pipe.
@@ -900,6 +1010,7 @@ void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points
         }
     } else {
         const auto cone = std::clamp(0.8F * (body - std::min(start, end)) / std::max(1.0F, node.drawLength), 0.04F, 0.3F);
+        bodyCone = cone;
         const auto mouth = c.type == ExhaustComponentType::merge ? std::max(body, node.mouth) : start;
         capStart = c.type == ExhaustComponentType::merge;
         radii = radiiAlong(points, [&](float t) {
@@ -919,6 +1030,7 @@ void shapeComponent(DuctPiece& piece, const Node& node, std::vector<Vec3> points
         piece.openEnd = tip;
         piece.openAxis = axis;
     }
+    addExhaustDetail(piece.detail, c.type, points, radii, bodyCone, portDiameter > 0.0F);
     piece.centreline = std::move(points);
     piece.radii = std::move(radii);
 }
@@ -2917,7 +3029,20 @@ std::vector<DuctPiece> layoutExhaustOnce(const EngineConfig& config, const std::
     if (corridor.active) mirrorRoutes(routes, obstacles, blocks);
     for (std::size_t r = 0; r < pending.size(); ++r) {
         auto& item = pending[r];
-        shapeComponent(item.piece, layouts[item.layout].nodes[item.node], std::move(routes[r].points), item.portDiameter);
+        const auto& nodes = layouts[item.layout].nodes;
+        const auto& node = nodes[item.node];
+        shapeComponent(item.piece, node, std::move(routes[r].points), item.portDiameter);
+        // Into a collector: the sleeve of its mouth the pipe is welded in.
+        const auto& line = item.piece.centreline;
+        if (node.outs.size() == 1U && nodes[node.outs.front()].component->type == ExhaustComponentType::merge
+            && line.size() >= 2U) {
+            const auto back = normalise(line[line.size() - 2U] - line.back());
+            const auto radius = item.piece.radii.back(), run = 0.8F * radius;
+            appendCylinder(item.piece.detail, Mat4::frameAlongY(line.back(), back), radius + 1.8F, radius + 1.8F, run, 24,
+                           false, false);
+            appendTorus(item.piece.detail, Mat4::frameAlongY(line.back() + back * run, back), radius + 0.6F,
+                        std::clamp(0.06F * radius, 0.8F, 2.2F), 24, 6);
+        }
         pieces.push_back(std::move(item.piece));
     }
     // A rotor's passage: its port through the housing, from the face to the
@@ -3075,10 +3200,11 @@ std::vector<DuctPiece> layoutExhaust(const EngineConfig& config, const std::vect
     auto pieces = layoutLocal(config, localPorts, boreMm, localAvoid, localSolids, turbos, corridor);
     if (!turned) return pieces;
     for (auto& piece : pieces) {
-        for (auto& vertex : piece.mesh.vertices) {
-            vertex.position = toWorld(vertex.position);
-            vertex.normal = toWorld(vertex.normal);
-        }
+        for (auto* mesh : { &piece.mesh, &piece.detail })
+            for (auto& vertex : mesh->vertices) {
+                vertex.position = toWorld(vertex.position);
+                vertex.normal = toWorld(vertex.normal);
+            }
         for (auto& point : piece.centreline) point = toWorld(point);
         piece.openEnd = toWorld(piece.openEnd);
         piece.openAxis = toWorld(piece.openAxis);

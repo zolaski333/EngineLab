@@ -40,8 +40,15 @@ enum class SceneMaterial : std::uint8_t {
     /** Ribs, fins, flanges and bolts cast or fixed on the shells: drawn in the
         solid view only, where they would hide the mechanism in X-ray. */
     castDetail,
+    /** A silencer's or a resonator's shell: brushed stainless. */
+    silencer,
+    /** A catalyst's shell, darkened by its heat. */
+    catalyst,
+    /** Flanges, welds and seams of the exhaust: hidden in the gas-flow layer,
+        which colours the pipes under them. */
+    exhaustDetail,
 };
-inline constexpr std::size_t sceneMaterialCount = 16;
+inline constexpr std::size_t sceneMaterialCount = 19;
 
 /** Bits for the view layers (All / Combustion / Mechanical / Gas flow). */
 enum SceneLayer : std::uint8_t {

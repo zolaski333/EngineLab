@@ -343,6 +343,9 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
     { 0x37383a, 0.00F, 0.75F, 1.0F },   // rubber
     { 0x4a5058, 0.30F, 0.42F, 0.13F },  // cover shell
     { 0x8a8e93, 0.20F, 0.55F, 1.0F },   // cast detail
+    { 0xbdbdbb, 0.75F, 0.30F, 1.0F },   // silencer
+    { 0x7d7680, 0.65F, 0.36F, 1.0F },   // catalyst
+    { 0x83766d, 0.60F, 0.42F, 1.0F },   // exhaust detail
 } };
 
 [[nodiscard]] Vec3 linearColour(std::uint32_t srgb) noexcept {
@@ -381,7 +384,9 @@ constexpr std::array<MaterialLook, render::sceneMaterialCount> looks { {
     if (material == SceneMaterial::castDetail && (frame.xray || frame.layer == SceneLayerMode::gasFlow)) return 0;
     if (isShell(material) || material == SceneMaterial::turboHousing) return frame.xray ? 4 : 1;
     if (material == SceneMaterial::intakeFlow || material == SceneMaterial::spray) return 3;
-    if (material == SceneMaterial::exhaustPipe) return 1;
+    if (material == SceneMaterial::exhaustDetail) return frame.layer == SceneLayerMode::gasFlow ? 0 : 1;
+    if (material == SceneMaterial::exhaustPipe || material == SceneMaterial::silencer || material == SceneMaterial::catalyst)
+        return 1;
     // The gas-flow layer fades the metal so the ducts read through it.
     return frame.layer == SceneLayerMode::gasFlow ? 2 : 1;
 }
