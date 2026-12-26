@@ -89,6 +89,9 @@ struct DuctPiece final {
     float foldedMm {};
     /** For throttle bodies: each bore, its plate or slide. */
     std::vector<ThrottleBore> bores {};
+    /** Lid, clips, ribs and flanges fixed on it, apart from its own shape
+        (whose volume is the authored one). */
+    Mesh detail {};
 };
 
 /**
@@ -216,6 +219,62 @@ struct ExhaustFrame final {
                                                    const std::vector<EngineSolid>& solids = {},
                                                    std::vector<TurboPlacement>* turbos = nullptr,
                                                    const ExhaustFrame& frame = {});
+
+/** Where the compressed air leaves a placed turbo's compressor: the mouth of
+    its outlet, the unit direction out of it, and its radius. */
+struct CompressorOutlet final {
+    Vec3 mouth;
+    Vec3 direction;
+    float radius {};
+};
+[[nodiscard]] CompressorOutlet compressorOutlet(const TurboPlacement& turbo);
+
+/**
+ * The pipes from the turbochargers to the engine's intake, and the charge-air
+ * cooler they pass through when the configuration has one. Drawn only: the
+ * simulator holds the charge as one volume (chargeVolumeLitres), so no length
+ * or volume is authored for these pipes.
+ */
+struct ChargePiping final {
+    struct Pipe final {
+        /** From where the air leaves to where it arrives. */
+        std::vector<Vec3> centreline;
+        std::vector<float> radii;
+    };
+    std::vector<Pipe> pipes;
+    /** The cooler: its core's centre and half sizes along `lateral`, `up` and
+        `forward`, its tanks at both lateral ends. */
+    bool cooler {};
+    Vec3 coolerCentre;
+    Vec3 coolerHalf;
+    Vec3 lateral { 1.0F, 0.0F, 0.0F };
+    Vec3 up { 0.0F, 1.0F, 0.0F };
+    Vec3 forward { 0.0F, 0.0F, -1.0F };
+    float tankWidth {};
+};
+
+/** A mouth the charge arrives at: an intake path's opening, out along `axis`. */
+struct ChargeMouth final {
+    Vec3 mouth;
+    Vec3 axis;
+    float radius {};
+};
+
+/**
+ * Routes the charge from every placed turbo of `turbos` to every mouth, round
+ * `solids` and `tubes` (which stay where they are: the exhaust is laid out
+ * first), through a cooler ahead of the engine (away from `rear`) when
+ * `cooler` is set. Empty when one of the pipes finds no way.
+ */
+[[nodiscard]] ChargePiping layoutChargePiping(const std::vector<TurboPlacement>& turbos,
+                                              const std::vector<ChargeMouth>& mouths, bool cooler, Vec3 rear,
+                                              float boreMm, const std::vector<EngineSolid>& solids,
+                                              std::vector<RouteTube> tubes);
+
+/** What holds the charge (the pipes and the cooler's tanks) into `air`; the
+    hoses and clamps at their joints and the cooler's finned core into
+    `fittings`. */
+void appendChargePiping(Mesh& air, Mesh& fittings, const ChargePiping& piping);
 
 /** The solids a placed turbo occupies (turbine housing centre, bearing
     housing, compressor), for the router and the route check. */

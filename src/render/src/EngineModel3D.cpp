@@ -1328,10 +1328,15 @@ void EngineModel3D::buildDucts() {
             parts_[part].stations = stationsAlong(parts_[part].mesh, piece.centreline);
             if (farParts_.size() < parts_.size()) farParts_.resize(parts_.size(), false);
             farParts_[part] = !piece.nearEngine;
+            std::uint16_t detail = 0xFFFFU;
+            if (!piece.detail.empty()) {
+                detail = addPart(std::move(piece.detail), SceneMaterial::castDetail, intake ? layerIntake : layerExhaust);
+                farParts_.resize(parts_.size(), !piece.nearEngine);
+            }
             ducts_.push_back({ piece.kind, piece.pathId, piece.elementId, piece.componentType, part,
                                std::move(piece.centreline), piece.authoredLengthMm, std::move(piece.radii),
                                piece.opensToAtmosphere, piece.openEnd, piece.openAxis, piece.foldedMm,
-                               std::move(piece.bores) });
+                               std::move(piece.bores), detail });
             if (piece.kind == DuctKind::intakeRunner)
                 for (std::size_t i = 0; i < cylinders_.size(); ++i)
                     if (config_.cylinders[i].id == piece.elementId) cylinders_[i].runnerPart = part;
@@ -1343,6 +1348,7 @@ void EngineModel3D::buildDucts() {
     // (plenum, throttle bodies, airbox) as solids.
     std::vector<RouteTube> intakeTubes;
     auto avoid = solids_;
+    std::vector<EngineSolid> intakeBoxes;
     for (const auto& duct : ducts_) {
         if (duct.radii.size() == duct.centreline.size() && duct.centreline.size() >= 2U) {
             intakeTubes.push_back({ duct.centreline, duct.radii });
@@ -1357,10 +1363,12 @@ void EngineModel3D::buildDucts() {
             high = { std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z) };
         }
         avoid.push_back(boxBetween(low, high));
+        intakeBoxes.push_back(avoid.back());
     }
     add(layoutExhaust(config_, exhaustPorts_, bore, intakeTubes, avoid, &turbos_,
                       ExhaustFrame { rear_, engineSolids_, radialLike_ }));
     buildTurbo();
+    buildChargePiping(intakeBoxes);
 
     // A plume at every outlet, lit only by an afterfire.
     const auto ductCount = ducts_.size();
@@ -1408,6 +1416,43 @@ void EngineModel3D::buildTurbo() {
             addPart(std::move(compressorWheel), SceneMaterial::steel, layerIntake) });
         for (const auto& solid : turboSolids(turbo)) solids_.push_back(solid);
     }
+}
+
+void EngineModel3D::buildChargePiping(const std::vector<EngineSolid>& intakeBoxes) {
+    chargePiping_ = {};
+    chargeParts_ = { 0xFFFFU, 0xFFFFU };
+    if (turbos_.empty()) return;
+    std::vector<ChargeMouth> mouths;
+    std::vector<RouteTube> tubes;
+    float bore = 0.0F;
+    for (const auto& cylinder : cylinders_) bore = std::max(bore, cylinder.bore);
+    for (const auto& duct : ducts_) {
+        const auto tube = duct.radii.size() == duct.centreline.size() && duct.centreline.size() >= 2U;
+        if (tube) tubes.push_back({ duct.centreline, duct.radii });
+        if (!duct.opensToAtmosphere || duct.kind == DuctKind::exhaustComponent) continue;
+        // Several bare throttles have no one mouth to join.
+        if (duct.kind == DuctKind::intakeThrottle && duct.bores.size() != 1U) continue;
+        auto radius = 0.5F * static_cast<float>(config_.intake.throttleDiameterMm);
+        if (tube) radius = duct.radii.front();
+        else if (!duct.bores.empty()) radius = 0.62F * duct.bores.front().diameterMm;
+        mouths.push_back({ duct.openEnd, duct.openAxis, std::max(5.0F, radius) });
+    }
+    auto solids = solids_;
+    solids.insert(solids.end(), intakeBoxes.begin(), intakeBoxes.end());
+    const auto cooled = config_.forcedInduction.intercoolerEffectiveness > 0.0;
+    chargePiping_ = layoutChargePiping(turbos_, mouths, cooled, rear_, bore, solids, tubes);
+    // No way through a cooler ahead of it (a motorcycle's intake can be on
+    // the far side of its pipes): straight to the intake.
+    if (cooled && chargePiping_.pipes.empty())
+        chargePiping_ = layoutChargePiping(turbos_, mouths, false, rear_, bore, solids, tubes);
+    if (chargePiping_.pipes.empty()) return;
+    Mesh air, fittings;
+    appendChargePiping(air, fittings, chargePiping_);
+    farParts_.resize(parts_.size(), false);
+    chargeParts_ = { addPart(std::move(air), SceneMaterial::intakeFlow, layerIntake),
+                     addPart(std::move(fittings), SceneMaterial::forged, layerIntake) };
+    // Out of the engine framing, as the exhaust's far end is.
+    farParts_.resize(parts_.size(), true);
 }
 
 void EngineModel3D::buildSupercharger() {
@@ -1897,7 +1942,7 @@ PartIdentity EngineModel3D::identify(std::uint16_t part) const noexcept {
         if (part == c.vtecPinPart) return { PartRole::camshaft, cylinder, -1 };
     }
     for (std::size_t d = 0; d < ducts_.size(); ++d)
-        if (ducts_[d].part == part) {
+        if (ducts_[d].part == part || (ducts_[d].detailPart == part && part != 0xFFFFU)) {
             int cylinder = -1;
             if (ducts_[d].kind == DuctKind::intakeRunner)
                 for (std::size_t i = 0; i < config_.cylinders.size(); ++i)
@@ -1909,6 +1954,7 @@ PartIdentity EngineModel3D::identify(std::uint16_t part) const noexcept {
     for (std::size_t index = 0; index < turboParts_.size(); ++index)
         if (std::find(turboParts_[index].begin(), turboParts_[index].end(), part) != turboParts_[index].end())
             return { PartRole::turbo, -1, -1, static_cast<int>(index) };
+    if (part != 0xFFFFU && (part == chargeParts_[0] || part == chargeParts_[1])) return { PartRole::turbo, -1, -1, 0 };
     if (std::find(superchargerParts_.begin(), superchargerParts_.end(), part) != superchargerParts_.end())
         return { PartRole::supercharger, -1, -1 };
     if (std::find(gearboxParts_.begin(), gearboxParts_.end(), part) != gearboxParts_.end())
@@ -2658,13 +2704,12 @@ void EngineModel3D::buildControls() {
             // Where Turbo3D draws the compressor's outlet, the valve on top
             // of it near its end: flange, body, dome and its vacuum nipple,
             // the piston inside.
-            const auto ring = 1.45F * turbo.compressorWheelRadius;
-            const auto tube = turbo.compressorOuterRadius - ring;
+            const auto outlet = compressorOutlet(turbo);
+            const auto tube = outlet.radius / 0.9F;
             auto up = yAxis - axis * dot(yAxis, axis);
             up = length(up) > 0.3F ? normalise(up) : turbo.radial;
-            const auto tangent = normalise(cross(axis, up));
-            const auto start = turbo.compressorCentre + up * ring - tangent * tube;
-            const auto mount = start + tangent * (0.7F * (1.4F * turbo.compressorWheelRadius + tube)) + up * (0.8F * tube);
+            const auto run = 1.4F * turbo.compressorWheelRadius + tube;
+            const auto mount = outlet.mouth - outlet.direction * (0.3F * run) + up * (0.8F * tube);
             Mesh body;
             appendCylinder(body, Mat4::frameAlongY(mount, up), 0.56F * tube, 0.56F * tube, 0.1F * tube, 24);
             appendCylinder(body, Mat4::frameAlongY(mount, up), 0.42F * tube, 0.42F * tube, 1.0F * tube, 24);

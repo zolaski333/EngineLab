@@ -1,5 +1,6 @@
 #include <enginelab/render/DuctLayout3D.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -7,6 +8,19 @@ namespace enginelab::render {
 namespace {
 constexpr float pi = std::numbers::pi_v<float>;
 } // namespace
+
+CompressorOutlet compressorOutlet(const TurboPlacement& turbo) {
+    // It leaves the volute tangentially, over the shaft and outwards: a
+    // pipe towards the engine would have to turn back at once.
+    const auto axis = turbo.axis;
+    auto up = Vec3 { 0.0F, 1.0F, 0.0F } - axis * dot(Vec3 { 0.0F, 1.0F, 0.0F }, axis);
+    up = length(up) > 0.3F ? normalise(up) : turbo.radial;
+    auto tangent = normalise(cross(axis, up));
+    if (dot(tangent, turbo.compressorCentre) < 0.0F) tangent = -tangent;
+    const auto ring = 1.45F * turbo.compressorWheelRadius;
+    return { turbo.compressorCentre + up * ring + tangent * (1.4F * turbo.compressorWheelRadius), tangent,
+             0.9F * (turbo.compressorOuterRadius - ring) };
+}
 
 void appendTurboHousings(Mesh& turbine, Mesh& compressor, const TurboPlacement& turbo) {
     if (!turbo.placed || turbo.scroll.size() < 2U) return;
@@ -40,12 +54,49 @@ void appendTurboHousings(Mesh& turbine, Mesh& compressor, const TurboPlacement& 
     appendCylinder(compressor, Mat4::frameAlongY(turbo.compressorCentre, -axis), ring, rk + 3.0F, 0.5F * wk, 36, false,
                    false);
     appendCylinder(compressor, Mat4::frameAlongY(front, -axis), rk + 3.0F, rk + 5.0F, 0.9F * rk, 36, false, false);
-    // The outlet leaves the volute tangentially, upwards where it can.
-    auto up = Vec3 { 0.0F, 1.0F, 0.0F } - axis * dot(Vec3 { 0.0F, 1.0F, 0.0F }, axis);
-    up = length(up) > 0.3F ? normalise(up) : turbo.radial;
-    const auto tangent = normalise(cross(axis, up));
-    appendCylinder(compressor, Mat4::frameAlongY(turbo.compressorCentre + up * ring - tangent * tube, tangent), 0.9F * tube,
-                   0.9F * tube, 1.4F * rk + tube, 20, false, true);
+    // The outlet leaves the volute tangentially.
+    const auto outlet = compressorOutlet(turbo);
+    const auto run = 1.4F * rk + tube;
+    appendCylinder(compressor, Mat4::frameAlongY(outlet.mouth - outlet.direction * run, outlet.direction), outlet.radius,
+                   outlet.radius, run, 20, false, true);
+}
+
+void appendChargePiping(Mesh& air, Mesh& fittings, const ChargePiping& piping) {
+    for (const auto& pipe : piping.pipes) {
+        if (pipe.centreline.size() < 2U) continue;
+        appendTube(air, pipe.centreline, pipe.radii, 24);
+        // A hose over each joint, held by two clamps.
+        const auto joint = [&](Vec3 end, Vec3 inwards, float radius) {
+            const auto run = 1.3F * radius;
+            appendCylinder(fittings, Mat4::frameAlongY(end - inwards * (0.3F * radius), inwards), radius + 3.0F, radius + 3.0F,
+                           run, 24);
+            for (const auto at : { 0.2F, 0.8F })
+                appendTorus(fittings, Mat4::frameAlongY(end + inwards * (at * run - 0.3F * radius), inwards), radius + 3.5F,
+                            1.8F, 24, 6);
+        };
+        joint(pipe.centreline.front(), normalise(pipe.centreline[1] - pipe.centreline[0]), pipe.radii.front());
+        joint(pipe.centreline.back(), normalise(pipe.centreline[pipe.centreline.size() - 2U] - pipe.centreline.back()),
+              pipe.radii.back());
+    }
+    if (!piping.cooler) return;
+    // The core: flat tubes across, fins recessed between them, a tank at
+    // each end.
+    const auto half = piping.coolerHalf;
+    const auto at = [&](Vec3 local) {
+        return piping.coolerCentre + piping.lateral * local.x + piping.up * local.y + piping.forward * local.z;
+    };
+    const auto frame = [&](Vec3 local) {
+        return Mat4::basis(piping.lateral, piping.up, cross(piping.lateral, piping.up), at(local));
+    };
+    appendBox(fittings, frame({}), { 2.0F * half.x, 1.96F * half.y, 1.7F * half.z });
+    const auto rows = std::clamp(static_cast<int>(2.0F * half.y / 16.0F), 5, 24);
+    const auto pitch = 2.0F * half.y / static_cast<float>(rows);
+    for (int row = 0; row <= rows; ++row)
+        appendBox(fittings, frame({ 0.0F, -half.y + pitch * static_cast<float>(row), 0.0F }),
+                  { 2.0F * half.x, 0.34F * pitch, 2.0F * half.z });
+    for (const auto side : { -1.0F, 1.0F })
+        appendRoundedBox(air, frame({ side * (half.x + 0.5F * piping.tankWidth), 0.0F, 0.0F }),
+                         { piping.tankWidth, 2.0F * half.y + 0.4F * pitch, 2.3F * half.z }, 0.7F * half.z);
 }
 
 void appendSuperchargerHousing(Mesh& mesh, const SuperchargerPlacement& supercharger) {

@@ -3144,9 +3144,60 @@ struct IntakeRunner final {
     float plenumDiameter {};
 };
 
-/** Box `size` (local x, y, z) placed by an orthonormal frame. */
+/** Moulded or cast box of the volume of `size` (local x, y, z), placed by an
+    orthonormal frame: its edges are rounded, and it is drawn larger by what
+    the rounding takes off. */
 void addBox(DuctPiece& piece, Vec3 x, Vec3 y, Vec3 z, Vec3 centre, Vec3 size) {
-    appendBox(piece.mesh, Mat4::basis(x, y, z, centre), size);
+    const auto radius = std::min(18.0F, 0.2F * std::min({ size.x, size.y, size.z }));
+    const auto a = size.x - 2.0F * radius, b = size.y - 2.0F * radius, c = size.z - 2.0F * radius;
+    const auto rounded = a * b * c + 2.0F * radius * (a * b + b * c + c * a) + pi * radius * radius * (a + b + c)
+        + 4.0F / 3.0F * pi * radius * radius * radius;
+    const auto grow = std::cbrt(size.x * size.y * size.z / std::max(1.0F, rounded));
+    appendRoundedBox(piece.mesh, Mat4::basis(x, y, z, centre), size * grow, radius * grow, 4);
+}
+
+/** An airbox's lid, on a box `size` as addBox places it: the joint round it
+    near the top (local +y), the clips holding it and the ribs across it. */
+void addLid(Mesh& mesh, Vec3 x, Vec3 y, Vec3 z, Vec3 centre, Vec3 size) {
+    const auto proud = 3.0F;
+    const auto corner = std::min(18.0F, 0.2F * std::min({ size.x, size.y, size.z })) + proud;
+    // The joint lies in the box's local x-z plane: its outline runs along x
+    // and -z, so that the prism's axis is +y.
+    const auto joint = centre + y * (0.22F * size.y);
+    const Vec2 half { 0.5F * size.x + proud, 0.5F * size.z + proud };
+    const auto outline = roundedOutline({ { -half.x, -half.y }, { half.x, -half.y }, { half.x, half.y }, { -half.x, half.y } },
+                                        corner, 4);
+    appendRoundedExtrusion(mesh, Mat4::basis(x, -z, y, joint), outline, 6.0F, 1.5F, 2);
+    const auto clip = [&](Vec3 place, Vec3 out, Vec3 along) {
+        appendRoundedBox(mesh, Mat4::basis(along, y, cross(along, y), place + out * (proud + 1.0F)),
+                         { 16.0F, 26.0F, 6.0F }, 2.0F, 2);
+    };
+    const auto clips = [&](Vec3 out, Vec3 along, float reach, float span) {
+        const auto count = std::clamp(static_cast<int>(span / 130.0F) + 1, 1, 4);
+        for (int k = 0; k < count; ++k)
+            clip(joint + out * reach + along * (span * ((static_cast<float>(k) + 0.5F) / static_cast<float>(count) - 0.5F)),
+                 out, along);
+    };
+    for (const auto side : { -1.0F, 1.0F }) {
+        clips(x * side, z, 0.5F * size.x, size.z);
+        clips(z * side, x, 0.5F * size.z, size.x);
+    }
+}
+
+/** Ribs round a plenum of `size` across its length (local z), and the flanges
+    of its two ends. */
+void addPlenumRibs(Mesh& mesh, Vec3 x, Vec3 y, Vec3 z, Vec3 centre, Vec3 size) {
+    const auto corner = std::min(18.0F, 0.2F * std::min({ size.x, size.y, size.z }));
+    const auto rib = [&](float at, float proud, float width) {
+        const Vec2 half { 0.5F * size.x + proud, 0.5F * size.y + proud };
+        appendRoundedExtrusion(mesh, Mat4::basis(x, y, z, centre + z * at),
+                               roundedOutline({ { -half.x, -half.y }, { half.x, -half.y }, { half.x, half.y }, { -half.x, half.y } },
+                                              corner + proud, 4),
+                               width, std::min(1.2F, 0.3F * width), 2);
+    };
+    const auto count = std::clamp(static_cast<int>(size.z / 70.0F), 1, 8);
+    for (int k = 0; k < count; ++k)
+        rib(size.z * ((static_cast<float>(k) + 0.5F) / static_cast<float>(count) - 0.5F), 2.5F, 4.0F);
 }
 
 /** A supercharger upstream of a single throttle whose mouth is `mouth`,
@@ -3307,8 +3358,14 @@ void appendUpstream(std::vector<DuctPiece>& pieces, std::uint32_t pathId, const 
         for (const auto mouth : mouths) {
             appendCylinder(bodies.mesh, Mat4::frameAlongY(mouth, direction), 0.56F * throttle, 0.56F * throttle,
                            0.25F * throttle, 28, false, false);
-            appendCylinder(bodies.mesh, Mat4::frameAlongY(mouth + direction * (0.25F * throttle), direction),
-                           0.85F * throttle, 0.62F * throttle, 1.4F * throttle, 28, true, true);
+            const auto element = Mat4::frameAlongY(mouth + direction * (0.25F * throttle), direction);
+            const auto folds = std::clamp(static_cast<int>(throttle), 28, 60);
+            appendPleatedCone(bodies.mesh, element, 0.85F * throttle, 0.62F * throttle, 1.4F * throttle, folds,
+                              0.07F * throttle);
+            // Its moulded base and end cap.
+            appendCylinder(bodies.mesh, element, 0.86F * throttle, 0.86F * throttle, 0.14F * throttle, 32);
+            appendCylinder(bodies.mesh, element * Mat4::translation({ 0.0F, 1.27F * throttle, 0.0F }), 0.65F * throttle,
+                           0.62F * throttle, 0.13F * throttle, 32);
         }
     } else if (!charged && airbox <= 0.0F && ductLength <= 1.0F && lip > 1.05F * throttle) {
         // Open throttle mouths: a velocity stack on each.
@@ -3333,6 +3390,7 @@ void appendUpstream(std::vector<DuctPiece>& pieces, std::uint32_t pathId, const 
         const auto width = std::max(1.6F * throttle, std::sqrt(airbox / depth));
         const auto height = airbox / (depth * width);
         addBox(box, x, direction, z, mouthCentre + direction * (0.5F * height), { width, height, depth });
+        addLid(box.detail, x, direction, z, mouthCentre + direction * (0.5F * height), { width, height, depth });
         box.centreline = { mouthCentre, mouthCentre + direction * height };
         inlet = mouthCentre + direction * height;
         pieces.push_back(std::move(box));
@@ -3347,7 +3405,10 @@ void appendUpstream(std::vector<DuctPiece>& pieces, std::uint32_t pathId, const 
         duct.centreline = resample({ mouth, inlet }, 12.0F);
         duct.radii.assign(duct.centreline.size(), 0.5F * ductDiameter);
         appendTube(duct.mesh, duct.centreline, duct.radii, segmentsFor(ductDiameter));
-        if (bellmouth > 1.05F * ductDiameter)
+        // A turbocharger's charge pipe joins the duct (layoutChargePiping):
+        // no trumpet there.
+        const auto piped = forced.enabled && forced.type == ForcedInductionType::turbocharger;
+        if (bellmouth > 1.05F * ductDiameter && !piped)
             appendCylinder(duct.mesh, Mat4::frameAlongY(mouth, direction), 0.5F * ductDiameter, 0.5F * bellmouth,
                            0.35F * ductDiameter, segmentsFor(bellmouth), false, false);
         pieces.push_back(std::move(duct));
@@ -3759,6 +3820,7 @@ std::vector<DuctPiece> layoutTwoStrokeIntake(const EngineConfig& config, const s
     box.kind = DuctKind::intakeAirbox;
     box.pathId = mouths.front().pathId;
     addBox(box, acrossAxis, out, sideAxis, centre, { spanA, height, spanS });
+    addLid(box.detail, acrossAxis, out, sideAxis, centre, { spanA, height, spanS });
     box.opensToAtmosphere = true;
     box.openEnd = centre + out * (0.5F * height);
     box.openAxis = out;
@@ -4037,6 +4099,7 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
                 const auto boxCentre = Vec3 { centre.x, centre.y, 0.5F * (zMin + zMax) } + out * (reach + 0.5F * height)
                     + lateral * (0.5F * (latMin + latMax));
                 addBox(box, lateral, out, zAxis, boxCentre, { width, height, depth });
+                addPlenumRibs(box.detail, lateral, out, zAxis, boxCentre, { width, height, depth });
                 EngineSolid solid;
                 solid.centre = boxCentre;
                 solid.axes[0] = lateral;
@@ -4198,6 +4261,202 @@ std::vector<DuctPiece> layoutIntake(const EngineConfig& config, const std::vecto
         piece.radii = std::move(radii);
     }
     return pieces;
+}
+
+ChargePiping layoutChargePiping(const std::vector<TurboPlacement>& turbos, const std::vector<ChargeMouth>& mouths,
+                                bool cooler, Vec3 rear, float boreMm, const std::vector<EngineSolid>& solids,
+                                std::vector<RouteTube> tubes) {
+    ChargePiping result;
+    std::vector<CompressorOutlet> outlets;
+    for (const auto& turbo : turbos)
+        if (turbo.placed) outlets.push_back(compressorOutlet(turbo));
+    if (outlets.empty() || mouths.empty()) return result;
+    float widest = 0.0F;
+    for (const auto& outlet : outlets) widest = std::max(widest, outlet.radius);
+    for (const auto& mouth : mouths) widest = std::max(widest, mouth.radius);
+
+    auto blocks = solids;
+    const auto forward = normalise(-rear);
+    const Vec3 up { 0.0F, 1.0F, 0.0F };
+    const auto lateral = normalise(cross(up, forward));
+    /** One end of a pipe: where, the way the air goes there, how wide. */
+    struct End final {
+        Vec3 place;
+        Vec3 direction;
+        float radius {};
+    };
+    std::vector<End> coolerIn, coolerOut;
+    if (cooler) {
+        // Ahead of everything standing in its window, across the engine, its
+        // tanks' necks looking back at it; as large as a road one next to
+        // the bore (nothing is authored but its effectiveness).
+        Vec3 low { 1.0e9F, 1.0e9F, 1.0e9F }, high { -1.0e9F, -1.0e9F, -1.0e9F };
+        boundsOf(solids, {}, low, high);
+        result.cooler = true;
+        result.forward = forward;
+        result.up = up;
+        result.lateral = lateral;
+        result.tankWidth = 2.6F * widest;
+        const auto necks = static_cast<float>(std::max(outlets.size(), mouths.size()));
+        result.coolerHalf = { 2.4F * boreMm, std::max(1.1F * boreMm, 1.3F * widest * necks), 0.38F * boreMm };
+        const auto middle = (low + high) * 0.5F;
+        const auto reach = Vec3 { result.coolerHalf.x + result.tankWidth + 2.0F * widest,
+                                  result.coolerHalf.y + 2.0F * widest, 0.0F };
+        float front = -1.0e9F;
+        const auto standing = [&](Vec3 centre, Vec3 half) {
+            const auto size = [&](Vec3 axis) {
+                return std::abs(axis.x) * half.x + std::abs(axis.y) * half.y + std::abs(axis.z) * half.z;
+            };
+            const auto from = centre - middle;
+            if (std::abs(dot(from, lateral)) > reach.x + size(lateral) || std::abs(dot(from, up)) > reach.y + size(up)) return;
+            front = std::max(front, dot(centre, forward) + size(forward));
+        };
+        for (const auto& solid : solids) standing(solid.centre, solidHalfExtent(solid));
+        for (const auto& tube : tubes)
+            for (std::size_t i = 0; i < tube.points.size() && i < tube.radii.size(); ++i)
+                standing(tube.points[i], { tube.radii[i], tube.radii[i], tube.radii[i] });
+        for (const auto& mouth : mouths) front = std::max(front, dot(mouth.mouth, forward));
+        // One intake: its pipe leaves the top of its tank and bends back
+        // once. Several leave its back one above the other, and need the
+        // room of two bends each.
+        const auto top = mouths.size() == 1U;
+        const auto depth = front + (top ? 5.5F : 8.0F) * widest + result.coolerHalf.z;
+        result.coolerCentre = middle + forward * (depth - dot(middle, forward));
+        // Low enough for that bend under the intake's mouth.
+        if (top)
+            result.coolerCentre.y = std::min(result.coolerCentre.y,
+                                             mouths.front().mouth.y - result.coolerHalf.y - 6.5F * widest);
+        // The hot side is the turbos'.
+        float side = 0.0F;
+        for (const auto& outlet : outlets) side += dot(outlet.mouth - middle, lateral);
+        side = side < 0.0F ? -1.0F : 1.0F;
+        const auto neck = [&](float at, std::size_t index, std::size_t count) {
+            const auto offset = (static_cast<float>(index) + 0.5F) / static_cast<float>(count) - 0.5F;
+            return result.coolerCentre + lateral * (at * (result.coolerHalf.x + 0.5F * result.tankWidth))
+                + up * (offset * 2.0F * result.coolerHalf.y) - forward * (1.15F * result.coolerHalf.z);
+        };
+        for (std::size_t t = 0; t < outlets.size(); ++t)
+            coolerIn.push_back({ neck(side, t, outlets.size()), forward, outlets[t].radius });
+        for (std::size_t m = 0; m < mouths.size(); ++m)
+            coolerOut.push_back({ neck(-side, m, mouths.size()), -forward, mouths[m].radius });
+        if (top)
+            coolerOut.front() = { result.coolerCentre
+                                      - lateral * (side * (result.coolerHalf.x + 0.5F * result.tankWidth))
+                                      + up * (result.coolerHalf.y + 3.0F),
+                                  up, mouths.front().radius };
+        EngineSolid body;
+        body.centre = result.coolerCentre;
+        body.axes[0] = lateral;
+        body.axes[1] = up;
+        body.axes[2] = cross(lateral, up);
+        body.half = { result.coolerHalf.x + result.tankWidth, result.coolerHalf.y + 3.0F, 1.15F * result.coolerHalf.z };
+        blocks.push_back(body);
+    }
+
+    Vec3 low { 1.0e9F, 1.0e9F, 1.0e9F }, high { -1.0e9F, -1.0e9F, -1.0e9F };
+    boundsOf(blocks, {}, low, high);
+    for (const auto& mouth : mouths) boundsOf({}, { { { mouth.mouth }, { mouth.radius } } }, low, high);
+    const auto margin = 4.0F * widest + 60.0F;
+    low = low - Vec3 { margin, margin, margin };
+    high = high + Vec3 { margin, margin, margin };
+    const RouteSettings routing;
+    const auto route = [&](const End& from, const End& to) {
+        const auto radius = std::max(from.radius, to.radius);
+        // The tubes ending at the pipe's own ends are joined, not avoided.
+        std::vector<RouteTube> held;
+        for (const auto& tube : tubes) {
+            const auto joined = [&](Vec3 end) {
+                return !tube.points.empty()
+                    && (length(tube.points.front() - end) < 1.0F || length(tube.points.back() - end) < 1.0F);
+            };
+            if (!joined(from.place) && !joined(to.place)) held.push_back(tube);
+        }
+        // Straights and bends, as such a pipe is made: out of each end far
+        // enough for a bend of 1.4 diameters, and between them the
+        // straightest free way. An arc cuts its corner on the obstacle's
+        // side, so the way is first looked for further off. The first try
+        // that stays clear with proper bends; else the clear one that bends
+        // the least tightly.
+        constexpr float bend = 1.4F;
+        const auto wide = 2.0F * bend * radius;
+        std::vector<Vec3> points;
+        float widestBend = 0.0F;
+        for (const auto off : { 0.4F, 0.2F, 0.0F }) {
+            if (widestBend >= 1.0F) break;
+            const auto clearance = radius + routing.gapMm + 5.0F + off * wide;
+            const FreeSpace space(low, high, std::max(20.0F, radius), blocks, tubes, clearance);
+            for (const auto run : { 1.7F, 1.2F, 2.6F }) {
+                const auto runA = 0.6F * from.radius + run * 2.0F * bend * from.radius;
+                const auto runB = 0.6F * to.radius + run * 2.0F * bend * to.radius;
+                const auto a = from.place + from.direction * runA, b = to.place - to.direction * runB;
+                const auto escape = std::max(120.0F, 4.0F * clearance);
+                const auto way = space.path(space.reach(a, from.direction, escape), a, b, to.direction, escape);
+                if (way.empty()) continue;
+                std::vector<Vec3> corners { from.place };
+                for (const auto& point : way)
+                    if (length(point - corners.back()) > 1.0F) corners.push_back(point);
+                corners.push_back(to.place);
+                // A corner the way does without is dropped.
+                for (std::size_t i = 2; i + 2U < corners.size();)
+                    if (space.clear(corners[i - 1U], corners[i + 1U])) corners.erase(corners.begin() + static_cast<std::ptrdiff_t>(i));
+                    else ++i;
+                const auto line = evenly(bent(corners, wide, 0.6F * from.radius, 0.6F * to.radius), 8.0F);
+                if (tubeSunk(line, radius, blocks, true)) continue;
+                const auto touches = std::any_of(line.begin(), line.end(), [&](Vec3 point) {
+                    return std::any_of(held.begin(), held.end(),
+                                       [&](const RouteTube& tube) { return tubeOverlapExceeds(point, radius, tube, grazeMm(radius)); });
+                });
+                if (touches) continue;
+                // Its tightest bend over a diameter of arc, in diameters of
+                // the nearer end.
+                float tightest = 1.0e9F;
+                for (std::size_t i = 1; i + 1U < line.size(); ++i) {
+                    const auto diameter = 2.0F * (2U * i < line.size() ? from.radius : to.radius);
+                    float arc = 0.0F, turn = 0.0F;
+                    for (auto k = i; k + 1U < line.size() && arc < diameter; ++k) {
+                        const auto in = normalise(line[k] - line[k - 1U]), out = normalise(line[k + 1U] - line[k]);
+                        turn += std::acos(std::clamp(dot(in, out), -1.0F, 1.0F));
+                        arc += length(line[k + 1U] - line[k]);
+                    }
+                    if (arc >= diameter) tightest = std::min(tightest, arc / std::max(1.0e-3F, turn) / diameter);
+                }
+                if (tightest <= widestBend) continue;
+                widestBend = tightest;
+                points = line;
+                if (widestBend >= 1.0F) break;
+            }
+        }
+        if (points.size() < 2U) return false;
+        ChargePiping::Pipe drawn;
+        drawn.radii.reserve(points.size());
+        const auto total = std::max(1.0F, polylineLength(points));
+        float arc = 0.0F;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            if (i > 0) arc += length(points[i] - points[i - 1U]);
+            // The taper is in the middle third: the joints are straight.
+            const auto t = std::clamp(3.0F * arc / total - 1.0F, 0.0F, 1.0F);
+            drawn.radii.push_back(from.radius + (to.radius - from.radius) * t);
+        }
+        drawn.centreline = std::move(points);
+        tubes.push_back({ drawn.centreline, drawn.radii });
+        result.pipes.push_back(std::move(drawn));
+        return true;
+    };
+    std::vector<std::pair<End, End>> wanted;
+    const auto compressor = [&](std::size_t t) { return End { outlets[t].mouth, outlets[t].direction, outlets[t].radius }; };
+    const auto intake = [&](std::size_t m) { return End { mouths[m].mouth, -mouths[m].axis, mouths[m].radius }; };
+    if (cooler) {
+        for (std::size_t t = 0; t < outlets.size(); ++t) wanted.emplace_back(compressor(t), coolerIn[t]);
+        for (std::size_t m = 0; m < mouths.size(); ++m) wanted.emplace_back(coolerOut[m], intake(m));
+    } else {
+        // One charge: every turbo and every mouth is on a pipe, two pipes
+        // meeting where there are more of one than of the other.
+        for (std::size_t k = 0; k < std::max(outlets.size(), mouths.size()); ++k)
+            wanted.emplace_back(compressor(k % outlets.size()), intake(k % mouths.size()));
+    }
+    for (const auto& [from, to] : wanted)
+        if (!route(from, to)) return {};
+    return result;
 }
 
 } // namespace enginelab::render

@@ -28,6 +28,11 @@ struct Vec2 final {
 /** Cylinder or cone along local +Y, from y = 0 to y = height, placed by `frame`. */
 void appendCylinder(Mesh&, const Mat4& frame, float bottomRadius, float topRadius, float height,
                     int segments, bool capBottom = true, bool capTop = true);
+/** The pleated wall of a cone along local +Y (an air filter's element), from
+    y = 0 to y = height, its folds between the given radii and `depth` of them
+    inside. Open at both ends. */
+void appendPleatedCone(Mesh&, const Mat4& frame, float bottomRadius, float topRadius, float height, int pleats,
+                       float depth);
 /** Axis-aligned box centred on the frame origin. */
 void appendBox(Mesh&, const Mat4& frame, Vec3 size);
 /** Ring around local +Y, in the local XZ plane. */

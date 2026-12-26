@@ -73,6 +73,26 @@ void appendCylinder(Mesh& mesh, const Mat4& frame, float bottomRadius, float top
     if (capTop && topRadius > 0.0F) appendDisc(mesh, frame, height, topRadius, segments, 1.0F);
 }
 
+void appendPleatedCone(Mesh& mesh, const Mat4& frame, float bottomRadius, float topRadius, float height, int pleats,
+                       float depth) {
+    pleats = std::max(3, pleats);
+    const auto count = 2 * pleats;
+    const auto corner = [&](int i, float radius, float y) {
+        const auto a = angleOf(i % count, count);
+        const auto r = i % 2 == 0 ? radius : radius - depth;
+        return Vec3 { r * std::cos(a), y, r * std::sin(a) };
+    };
+    for (int i = 0; i < count; ++i) {
+        const auto b0 = corner(i, bottomRadius, 0.0F), b1 = corner(i + 1, bottomRadius, 0.0F);
+        const auto t0 = corner(i, topRadius, height), t1 = corner(i + 1, topRadius, height);
+        auto normal = cross(t0 - b0, b1 - b0);
+        if (dot(normal, b0 + b1) < 0.0F) normal = -normal;
+        const auto a = addVertex(mesh, frame, b0, normal), b = addVertex(mesh, frame, t0, normal);
+        const auto c = addVertex(mesh, frame, t1, normal), d = addVertex(mesh, frame, b1, normal);
+        addQuad(mesh, a, b, c, d);
+    }
+}
+
 void appendBox(Mesh& mesh, const Mat4& frame, Vec3 size) {
     const auto h = size * 0.5F;
     const std::array<Vec3, 6> normals {{ { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }};

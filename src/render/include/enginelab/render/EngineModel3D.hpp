@@ -173,6 +173,8 @@ struct SceneDuct final {
     float foldedMm {};
     /** DuctPiece::bores: a throttle body's plates or slides. */
     std::vector<ThrottleBore> bores {};
+    /** DuctPiece::detail as a part of its own; 0xFFFF without any. */
+    std::uint16_t detailPart { 0xFFFFU };
 };
 
 /** What a part is, for the part inspector. */
@@ -355,6 +357,11 @@ public:
         a few degrees at rest (a plate is set off square so it cannot jam in
         its bore), 90 wide open. */
     [[nodiscard]] static float throttlePlateRadians(double throttle) noexcept;
+    /** The turbos' charge pipes and cooler as drawn, empty without a turbo
+        (or without a way for them), and their parts: what holds the charge,
+        then the hoses and the cooler's core. */
+    [[nodiscard]] const ChargePiping& chargePiping() const noexcept { return chargePiping_; }
+    [[nodiscard]] const std::array<std::uint16_t, 2>& chargeParts() const noexcept { return chargeParts_; }
     /** The supercharger as drawn; `placed` is false without one. Its solid is
         in solids(), after the engine's. */
     [[nodiscard]] const SuperchargerPlacement& supercharger() const noexcept { return supercharger_; }
@@ -553,6 +560,9 @@ private:
     void addHeadShell(Mesh, SceneMaterial);
     void buildDucts();
     void buildTurbo();
+    /** The charge pipes, round everything laid out so far: `intakeBoxes` are
+        the plenum's, the airbox's and the throttle bodies'. */
+    void buildChargePiping(const std::vector<EngineSolid>& intakeBoxes);
     void buildSupercharger();
     /** Without `draw`, only its solids (before the ducts); with it, its parts. */
     void buildGearbox(bool draw);
@@ -597,6 +607,8 @@ private:
     /** Per turbo: turbine housing, compressor housing, turbine wheel,
         compressor wheel. */
     std::vector<std::array<std::uint16_t, 4>> turboParts_;
+    ChargePiping chargePiping_;
+    std::array<std::uint16_t, 2> chargeParts_ { 0xFFFFU, 0xFFFFU };
     SuperchargerPlacement supercharger_;
     /** Housing (with the charge pipe) and impeller. */
     std::array<std::uint16_t, 2> superchargerParts_ { 0xFFFFU, 0xFFFFU };

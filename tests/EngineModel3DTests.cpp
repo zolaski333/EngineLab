@@ -569,7 +569,9 @@ void checkTurbo(const EngineModel3D& model) {
         // Its wastegate flap and blow-off valve, their bodies and the
         // wastegate's rod belong to it but are drawn with their controls.
         const auto control = model.controlPiece(static_cast<std::uint16_t>(part));
-        if (model.identify(static_cast<std::uint16_t>(part)).role == PartRole::turbo && !control) ++turbines;
+        if (model.identify(static_cast<std::uint16_t>(part)).role == PartRole::turbo && !control
+            && part != model.chargeParts()[0] && part != model.chargeParts()[1])
+            ++turbines;
         if (a.m == b.m) continue;
         ++moved;
         require(model.identify(static_cast<std::uint16_t>(part)).role == PartRole::turbo,
@@ -584,6 +586,60 @@ void checkTurbo(const EngineModel3D& model) {
         require(std::abs(dot(spun, rest)) < 1.0e-3F, name + ": a quarter turn of the shaft turns the wheel a quarter");
     }
     require(moved == 2 && turbines == 4, name + ": two wheels turn, in two housings");
+}
+
+/** The charge is drawn from the compressor to the intake's mouth, through a
+    cooler when there is one, clear of the engine and of the exhaust. */
+void checkChargePiping(const EngineModel3D& model) {
+    const auto& name = model.config().name;
+    const auto& piping = model.chargePiping();
+    if (!model.turbo().placed) {
+        require(piping.pipes.empty() && model.chargeParts()[0] == 0xFFFFU, name + ": no charge pipe without a turbo");
+        return;
+    }
+    const auto cooled = model.config().forcedInduction.intercoolerEffectiveness > 0.0;
+    require(piping.pipes.size() == (cooled ? 2U : 1U) && model.chargeParts()[1] < model.parts().size(),
+            name + ": the charge pipes are drawn");
+    require(piping.cooler == cooled, name + ": a charge-air cooler is drawn when one is configured, and only then");
+    const auto outlet = compressorOutlet(model.turbo());
+    require(length(piping.pipes.front().centreline.front() - outlet.mouth) < 0.5F,
+            name + ": the charge leaves at the compressor's outlet");
+    const auto joined = std::any_of(model.ducts().begin(), model.ducts().end(), [&](const SceneDuct& duct) {
+        return duct.opensToAtmosphere && duct.kind != DuctKind::exhaustComponent
+            && length(piping.pipes.back().centreline.back() - duct.openEnd) < 0.5F;
+    });
+    require(joined, name + ": the charge arrives at the intake's mouth");
+    for (const auto& pipe : piping.pipes) {
+        const auto widest = *std::max_element(pipe.radii.begin(), pipe.radii.end());
+        float inEngine = 0.0F, inExhaust = 0.0F;
+        for (std::size_t i = 0; i < pipe.centreline.size(); ++i) {
+            const auto point = pipe.centreline[i];
+            if (length(point - pipe.centreline.front()) < 2.0F * widest || length(point - pipe.centreline.back()) < 2.0F * widest)
+                continue;
+            for (const auto& solid : model.solids())
+                inEngine = std::max(inEngine, pipe.radii[i] - signedDistance(solid, point));
+            for (const auto& duct : model.ducts())
+                if (duct.kind == DuctKind::exhaustComponent && duct.radii.size() == duct.centreline.size())
+                    inExhaust = std::max(inExhaust, tubeContact(point, pipe.radii[i], duct.centreline, &duct.radii).depth);
+        }
+        // Its tightest bend, over a diameter of arc, in diameters there.
+        float tightest = 1.0e9F;
+        for (std::size_t i = 1; i + 1U < pipe.centreline.size(); ++i) {
+            const auto diameter = 2.0F * pipe.radii[i];
+            float arc = 0.0F, turn = 0.0F;
+            for (std::size_t k = i; k + 1U < pipe.centreline.size() && arc < diameter; ++k) {
+                const auto in = pipe.centreline[k] - pipe.centreline[k - 1U], out = pipe.centreline[k + 1U] - pipe.centreline[k];
+                turn += std::acos(std::clamp(dot(normalise(in), normalise(out)), -1.0F, 1.0F));
+                arc += length(out);
+            }
+            if (arc >= diameter) tightest = std::min(tightest, arc / std::max(1.0e-3F, turn) / diameter);
+        }
+        std::cout << name << ": charge pipe " << polylineLength(pipe.centreline) << " mm, tightest bend " << tightest
+                  << " diameters, " << inEngine << " / " << inExhaust << " mm in the engine / the exhaust\n";
+        require(tightest > 0.9F, name + ": a charge pipe bends as a pipe does (" + std::to_string(tightest) + " diameters)");
+        require(inEngine < 6.0F, name + ": a charge pipe stays out of the engine (" + std::to_string(inEngine) + " mm in)");
+        require(inExhaust < 6.0F, name + ": a charge pipe stays off the exhaust (" + std::to_string(inExhaust) + " mm in)");
+    }
 }
 
 int gearboxesDrawn = 0;
@@ -1219,6 +1275,7 @@ void checkEngine(const EngineConfig& config) {
     if (!plausibility.plausible()) ++implausibleEngines;
     checkStations(model);
     checkTurbo(model);
+    checkChargePiping(model);
     checkSupercharger(model);
     checkGearbox(model);
     checkGasFieldBinding(model);
@@ -3013,7 +3070,7 @@ int main(int argc, char** argv) {
     // units: below); the LS3's X-pipe and the Big
     // Twin's two pipes have no collector, so the turbine sits at the outlets
     // and is not drawn.
-    auto turbosFitted = 0, turbosFittedDrawn = 0;
+    auto turbosFitted = 0, turbosFittedDrawn = 0, turbosPiped = 0;
     for (const auto& entry : catalogue.entries) {
         // A two-stroke refuses forced induction (validation; TurboFit).
         if (entry.config.forcedInduction.enabled || entry.config.cycle == EngineCycle::twoStroke) continue;
@@ -3024,11 +3081,24 @@ int main(int argc, char** argv) {
             continue;
         }
         ++turbosFittedDrawn;
+        // Its charge pipes too, unless the intake is several bare throttles
+        // (no one mouth to join) or no way round the engine is found.
+        if (fitted.chargePiping().pipes.empty())
+            std::cout << "EngineModel3D: a fitted turbo's charge pipe is not drawn on " << entry.config.name << '\n';
+        else ++turbosPiped;
+        auto cooled = fitted.config();
+        cooled.forcedInduction.intercoolerEffectiveness = 0.7;
+        const EngineModel3D through(cooled);
+        require(through.chargePiping().pipes.empty() == fitted.chargePiping().pipes.empty(),
+                entry.config.name + ": a cooler does not take the charge pipes away");
+        if (!through.chargePiping().cooler)
+            std::cout << "EngineModel3D: no room for a charge-air cooler on " << entry.config.name << '\n';
         if (entry.config.exhaustPaths.size() == 1U) checkTurbo(fitted);
     }
     require(turbosFitted >= 10 && turbosFittedDrawn >= turbosFitted - 2,
             "a fitted turbo is drawn on all but two of the engines without one (" + std::to_string(turbosFittedDrawn)
                 + " of " + std::to_string(turbosFitted) + ")");
+    std::cout << "EngineModel3D: charge pipes on " << turbosPiped << " of " << turbosFittedDrawn << " fitted turbos\n";
     // Two turbochargers on the Aircooled's two banks: each unit sits on its
     // own bank's collector, where the simulator puts its turbine, and both
     // are drawn and clickable. With one unit, one turbo.

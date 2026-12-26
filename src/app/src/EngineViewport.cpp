@@ -2925,7 +2925,8 @@ void EngineViewport::updateInspector() {
                                          + millimetres(model_.units, forced.turbineExducerDiameterMm));
         note = "The turbine is a face of the exhaust network at the collector (at the outlets on a path without "
                "one): what follows it is its cold side, and its shaft is driven by the pressure and flow across "
-               "it. The compressor raises the intake pressure; the charge piping is not drawn.";
+               "it. The compressor raises the intake pressure; the charge pipes are drawn only, the "
+               "simulator holding the charge as one volume.";
         if (configEditor_) {
             edit = PartInspector::Edit {};
             edit->key = std::uint64_t { 3 } << 60U;
