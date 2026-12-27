@@ -1,7 +1,7 @@
 // Launch control (two-step): standing in gear under throttle, the ECU's limiter
 // cuts at the calibration's launch speed; rolling, or with it at zero, the
-// normal rev limit applies. By its retard type it keeps every firing instead,
-// lit late behind a plate held part shut.
+// normal rev limit applies. By its retard type it lights the engine late behind a
+// plate held part shut instead, a share of the firings unlit.
 
 #include <enginelab/calibration/EcuCalibration.hpp>
 #include <enginelab/calibration/EcuCalibrationKeys.hpp>
@@ -38,8 +38,9 @@ void publishLaunchRpm(SimpleEcuModel& ecu, double rpm) {
     publishScalar(ecu, calibration::keys::launchLimit, rpm);
 }
 
-/** Launch control by retard: on its speed every firing is kept, lit well after
- *  top dead centre, the plate part shut; the limiter only stands behind it. */
+/** Launch control by retard: on its speed the engine is lit well after top dead
+ *  centre, the plate part shut and a share of the firings unlit; the limiter
+ *  only stands behind it. */
 void checkRetardType() {
     auto config = makeDefaultInlineFour();
     SimpleEcuModel ecu;
@@ -70,18 +71,23 @@ void checkRetardType() {
     };
 
     const auto cut = settled(config, 4'000.0);
+    require(cut.sparkCutFraction == 0.0, "the cut type is the limiter's own (control)");
     require(cut.launchControlRpm == 4'000.0, "the ECU tells the gearbox its launch speed");
     require(!cut.sparkEnabled || cut.alternatingSparkCutActive, "the cut type cuts at the launch speed (control)");
 
     publishScalar(ecu, calibration::keys::launchType, 1.0);
     const auto free = settled(config, 2'500.0);
-    require(free.ignitionAdvanceDegrees > 5.0 && free.effectiveThrottle == 1.0,
+    require(free.ignitionAdvanceDegrees > 5.0 && free.effectiveThrottle == 1.0 && free.sparkCutFraction == 0.0,
         "well under the launch speed the engine pulls on its map, the plate as the pedal asks");
     const auto held = settled(config, 4'000.0);
     std::cout << "retard at the launch speed: " << held.ignitionAdvanceDegrees << " deg, plate "
               << held.effectiveThrottle << '\n';
     require(held.sparkEnabled && held.fuelEnabled && !held.alternatingSparkCutActive && !held.softRevLimiterActive,
-        "the retard type keeps every firing");
+        "the retard type leaves the limiter's cuts alone");
+    require(held.sparkCutFraction > 0.30 && held.sparkCutFraction < 0.37, "it leaves one firing in three unlit");
+    require(settled(config, 4'050.0).sparkCutFraction > held.sparkCutFraction
+            && settled(config, 3'950.0).sparkCutFraction < held.sparkCutFraction,
+        "more over the launch speed, fewer under it");
     require(held.ignitionAdvanceDegrees < -10.0
             && held.ignitionAdvanceDegrees >= -calibration::ecuLimits::launchSparkAtdcDegrees,
         "and lights them late, past the map's own floor");
@@ -95,12 +101,13 @@ void checkRetardType() {
 
     static_cast<void>(settled(config, 4'000.0));
     const auto taken = settled(config, 3'300.0);
-    require(taken.effectiveThrottle == 1.0 && taken.ignitionAdvanceDegrees > 5.0,
+    require(taken.effectiveThrottle == 1.0 && taken.ignitionAdvanceDegrees > 5.0 && taken.sparkCutFraction == 0.0,
         "pulled down by the clutch, the engine gets all its torque back");
     static_cast<void>(settled(config, 4'000.0));
     state.vehicleSpeedMps = 3.0;
     const auto rolling = settled(config, 4'000.0);
-    require(rolling.effectiveThrottle == 1.0 && rolling.ignitionAdvanceDegrees > 5.0, "rolling, it lets go");
+    require(rolling.effectiveThrottle == 1.0 && rolling.ignitionAdvanceDegrees > 5.0
+            && rolling.sparkCutFraction == 0.0, "rolling, it lets go");
     state.vehicleSpeedMps = 0.0;
 
     // Anti-lag armed in launch mode brings its own late spark and needs the
@@ -108,6 +115,8 @@ void checkRetardType() {
     auto turbo = config;
     turbo.forcedInduction.enabled = true;
     turbo.forcedInduction.type = ForcedInductionType::turbocharger;
+    static_cast<void>(settled(turbo, 2'500.0));
+    require(settled(turbo, 4'000.0).sparkCutFraction > 0.62, "a turbo engine leaves two in three unlit");
     auto draft = calibration::makeDefaultEcuCalibration(turbo);
     const auto put = [&draft](std::string_view key, double value) {
         const auto* found = draft.find(key);

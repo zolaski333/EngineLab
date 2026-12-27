@@ -20,7 +20,8 @@ file formats, always with an in-memory migration).
   brake go. These gearboxes used to load the engine far below its launch speed.
 - **Two types of launch control** (*Equipment* and the ECU tuner's *Limits*,
   `limits.launch_type`): *Cut*, the limiter's hard stammer as before and still
-  the default, or *Retard*, every firing kept and lit late.
+  the default, or *Retard*, a deep growl: lit late, with some firings left to
+  burn in the exhaust, which spins a turbo up before the car leaves.
 
 ### Changed
 

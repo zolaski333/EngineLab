@@ -5,6 +5,17 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — launch by retard: a share of the firings unlit, burning in the exhaust
+
+- Same rig as the entry below (dual clutch, 4 s on the line, then the brake let go), a scratch harness not kept. The share cut on the I5 at 3,500 rpm, nothing burning in the exhaust: 0 / 25 / 40 / 55 % give -46.3 / -40.9 / -39.5 / -40.5 dB; the turbo's shaft 33,400 to 39,600 rpm.
+- The cut charges burning in the exhaust, by anti-lag's reaction model: 40 / 55 / 70 / 85 % give -38.0 / -35.2 / -31.8 / -29.0 dB, 43,200 / 49,900 / 74,100 / 121,200 rpm. A share that does not move hunts: spread 119 rpm at 70 %, the plate slower than the boost it makes.
+- Kept: one in three, two in three on a turbo, moved by 1.2 of the firings per 500 rpm of error; spread 23 rpm on the I5. Three in four instead gives 71,000 rpm for 64,000, and 53 km/h for 50.6: not kept, too few firings left for a note (a choice, not heard).
+- Every firing lit, then kept version, then *Cut*. I5: -46.3 / -32.5 / -38.6 dB, 44.1 / 50.8 / 50.0 km/h 2 s after the brake. 2JZ: -40.6 / -34.5 / -39.6 dB, 43.8 / 52.3 / 49.0. K20 (4,500 rpm): -36.2 / -34.1 / -37.3 dB, 39.9 / 39.9 / 40.0.
+- Shaft, every firing lit then kept version: I5 33,400 to 66,200 rpm, 2JZ 44,600 to 78,600. Manifold 62-84 kPa on a 3,500 rpm line (EJ25, I5, 2JZ), 122 and 137 on a 5,500 rpm one (2JZ, I5).
+- 13 engines, 1,500 to 7,000 rpm: held within 1 %, spread 15-39 rpm, highest overshoot 275 (Hayabusa).
+- Turbine inlet 1,120-1,210 C, no limit on it. A step alone, by cuts then by retard, of real time: 2JZ 0.47 / 0.64 at 3,500 rpm, 0.63 / 0.70 at 5,500, Hayabusa 0.58 / 0.64, 13B 0.57 / 0.59.
+- 22 related tests run, not the full ctest. **Not listened to**; not tried in the application.
+
 ## 2026-12-27 — a user's report: the dual clutch's upshift stammers, no launch control on an automatic
 
 - `ShiftTransientHarness --style dual_clutch --dct-cut 0|0.76|1 --trace`, 0.17.0's code, first upshift at 86 % of redline. At the default 0.76 about three firings in four are lost, from 25-30 ms after the shift; a cut cylinder keeps ~30 of ~107 mg (port film) and misfires.

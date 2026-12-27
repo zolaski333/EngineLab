@@ -1008,7 +1008,8 @@ public:
           type_(juce::StringArray { "Cut", "Retard" }) {
         type_.setOptionTooltip(0, utf8("Cut: the limiter cuts the spark and the fuel at the launch speed, a hard "
                                        "stammer."));
-        type_.setOptionTooltip(1, utf8("Retard: every firing is kept and lit late, a steady deep note. With "
+        type_.setOptionTooltip(1, utf8("Retard: the engine is lit late and some firings burn in the exhaust, a "
+                                       "deep growl that also spins a turbo up. With "
                                        "anti-lag armed in launch mode, launch control cuts instead."));
         type_.onChange = [this](int index) {
             if (locked_ || !store_) return;

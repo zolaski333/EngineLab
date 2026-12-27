@@ -18,7 +18,7 @@ The set created with each engine contains:
 | `idle.target_rpm` | scalar | idle speed the idle governor holds (not on a carburettor) |
 | `limits.rev_rpm` | scalar | rev limiter threshold |
 | `limits.launch_rpm` | scalar | launch control (two-step) rev limit; 0 = off |
-| `limits.launch_type` | scalar | how launch control holds the engine: 0 = the limiter's cuts (default), 1 = a late spark, every firing kept (not on a diesel) |
+| `limits.launch_type` | scalar | how launch control holds the engine: 0 = the limiter's cuts (default), 1 = a late spark and a share of the firings burning in the exhaust (not on a diesel) |
 | `knock.retard_deg_per_intensity` | scalar | knock control gain (spark-ignition only) |
 | `boost.target_gauge_kpa` | curve by engine speed | boost the wastegate controller holds (turbocharged only) |
 | `limits.overboost_kpa` | scalar | overboost cut: margin past the boost target where the fuel is cut; 0 = off, the default (turbocharged only) |
@@ -82,14 +82,20 @@ the brake: brake and throttle together hold the launch speed with the clutch
 open, and letting the brake go starts the car.
 
 `limits.launch_type` at 1 holds the engine by a late spark instead, as an
-electronic throttle's ECU can: no firing is cut. The spark goes from the map's
+electronic throttle's ECU can. The spark goes from the map's
 advance down to 30° after top dead centre as the engine reaches the launch
 speed, and the throttle plate closes until the engine sits there; the limiter
 stays as a backstop, its band starting 180 rpm above. More than 650 rpm under
 the launch speed (less on a slow engine) the engine gets its map and its plate
 back. The controller's gains and the 30° are choices, not a maker's figures.
-The plate ends at 5-11 % (28-47 kPa in the manifold): a turbo builds no boost
-this way, anti-lag's *Launch* mode does (journal 2026-12-27).
+One firing in three goes unlit on the launch speed, two in three on a
+turbocharged engine (choices too), more above it and fewer below (0.12 for
+50 rpm); each cylinder takes its turn. Their charges burn in
+the exhaust as anti-lag's do, with no exhaust temperature limit (the turbine
+inlet reads 1,120-1,210 C): the 2JZ's shaft stands at 78,600 rpm on a 3,500 rpm
+line where it stood at 44,600 with every firing lit. The manifold still holds
+60-85 kPa there, 120-140 kPa from a 5,500 rpm line; anti-lag's *Launch* mode
+builds more (journal 2026-12-27).
 With anti-lag armed in *Launch* mode, which brings its own late spark, launch
 control cuts whatever this setting says.
 

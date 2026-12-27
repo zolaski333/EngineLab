@@ -352,7 +352,7 @@ these parts runs and sounds as before.
 | Throttles | one for the engine, one per cylinder on the plenum, one in each runner (four-stroke); how fast the plate moves: *Default, 0.1 s*, *Own lags* (opening and closing, in seconds), *Instant* | taken live |
 | VTEC | *Fit VTEC cams* (not on a two-stroke) | *VTEC on / off*, engagement speed, hysteresis, minimum throttle |
 | Anti-lag | turbocharged petrol only | *Rally* or *Launch*; on/off here or in Drive |
-| Launch control | set a launch speed (0 = off); *Cut* (a hard stammer) or *Retard* (every firing kept, lit late; not on a diesel) | holds that speed standing in gear under throttle; without a clutch pedal (dual clutch, automated manual, CVT), hold the brake and the throttle, then let the brake go |
+| Launch control | set a launch speed (0 = off); *Cut* (a hard stammer) or *Retard* (a deep growl: lit late, some firings burning in the exhaust, which spins a turbo up; not on a diesel) | holds that speed standing in gear under throttle; without a clutch pedal (dual clutch, automated manual, CVT), hold the brake and the throttle, then let the brake go |
 
 ## The ECU tuner
 

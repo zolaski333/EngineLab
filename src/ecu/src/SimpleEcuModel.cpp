@@ -609,16 +609,20 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     if (controls.shiftSparkRetardDegrees > 0.0 && config.fuel != FuelType::diesel)
         mappedAdvance = std::max(mappedAdvance - controls.shiftSparkRetardDegrees,
                                  -calibration::ecuLimits::maximumShiftSparkAtdcDegrees);
-    // Launch control by retard, as an electronic throttle's ECU does it: every
-    // firing kept. The spark is the fast hand (from the map's advance under
-    // the launch speed to launchSparkAtdcDegrees over it), the plate the slow
-    // one: it closes until the engine sits on the launch speed with the spark
-    // near its latest, which makes the sound. The speed is read ahead by its
-    // rate, for the plate and the manifold's lag.
+    // Launch control by retard, as an electronic throttle's ECU does it. The
+    // spark is the fast hand (from the map's advance under the launch speed to
+    // launchSparkAtdcDegrees over it), the plate the slow one: it closes until
+    // the engine sits on the launch speed with the spark near its latest. The
+    // speed is read ahead by its rate, for the plate and the manifold's lag.
+    // A share of the firings goes unlit with their fuel, burning in the
+    // exhaust: those left need more air for the same torque, and the exhaust
+    // gets the heat. With every firing lit, the plate stood at 5-11 %, a turbo
+    // stayed slow and the I5 was 8 dB under its cuts (journal 2026-12-27).
     auto launchRetardHolding = launchRetards && !controls.starterEngaged && controls.ignitionEnabled
         && launchRetardHolding_.load(std::memory_order_relaxed);
     auto launchRetardAir = launchRetardAir_.load(std::memory_order_relaxed);
     auto launchRetardDegrees = 0.0;
+    auto launchCutShare = 0.0;
     if (launchRetards && !controls.starterEngaged && controls.ignitionEnabled) {
         constexpr double leadSeconds = 0.10;
         constexpr double holdingAirShare = 0.12;   // the plate's first guess
@@ -628,6 +632,12 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         // free engine, and a fixed rate drove it shut and open again, the
         // spark swinging over 50 deg with it (journal 2026-12-27).
         constexpr double airGainPerSecond = 1.5;
+        // The share cut on the speed, more for a turbo, which it spins up; it
+        // moves with the error, faster than the manifold: fixed, the I5
+        // hunted (spread 119 rpm at 0.7, 22 so).
+        constexpr double turboCutShare = 2.0 / 3.0;
+        constexpr double naturalCutShare = 1.0 / 3.0;
+        constexpr double cutSharePerBand = 1.2;
         const auto band = 500.0 * launchBandScale;
         const auto shortfall = (std::min(revLimit, launchRpm) - state.rpm - idleRpmRatePerSecond * leadSeconds) / band;
         if (!launchRetardHolding && shortfall <= 1.0) {
@@ -644,6 +654,11 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
             const auto sparkShare = std::clamp(holdingSparkShare + shortfall, 0.0, 1.0);
             const auto held = std::lerp(-calibration::ecuLimits::launchSparkAtdcDegrees, mappedAdvance, sparkShare);
             launchRetardDegrees = std::max(0.0, mappedAdvance - held);
+            const auto turbocharged = config.forcedInduction.enabled
+                && config.forcedInduction.type == ForcedInductionType::turbocharger;
+            launchCutShare = std::clamp(
+                (turbocharged ? turboCutShare : naturalCutShare) - cutSharePerBand * shortfall,
+                0.0, calibration::ecuLimits::antiLagMaximumCutFraction);
         }
     }
     if (!launchRetardHolding) launchRetardAir = 1.0;
@@ -1013,6 +1028,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     if (launchRetardHolding) {
         command.ignitionAdvanceDegrees = mappedAdvance - launchRetardDegrees;
         command.effectiveThrottle *= launchRetardAir;
+        command.sparkCutFraction = launchCutShare;
         // The plate moves all the time: no settled mixture to learn from.
         command.lambdaLearningAllowed = false;
     }

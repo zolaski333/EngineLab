@@ -368,6 +368,9 @@ void checkPilotedLaunch(enginelab::EngineConfig config, enginelab::ShiftStyle st
     double highRpm = 0.0;
     double highAdvance = -90.0;
     auto sparkCut = false;
+    double unlitShare = 0.0;
+    double shaftRpm = 0.0;
+    std::array<bool, 32> cylinderCut {};
     double lineSpeed = 0.0;
     for (int index = 0; index < holdSteps; ++index) {
         const auto tick = rig->step(1.0, 1.0, false, 1.0);
@@ -379,6 +382,13 @@ void checkPilotedLaunch(enginelab::EngineConfig config, enginelab::ShiftStyle st
         highRpm = std::max(highRpm, tick.state.rpm);
         highAdvance = std::max(highAdvance, tick.state.ignitionAdvanceDegrees);
         sparkCut = sparkCut || !tick.state.ecuSparkEnabled || tick.state.ecuAlternatingSparkCutActive;
+        shaftRpm += tick.state.forcedInductionShaftSpeedRpm / readSteps;
+        const auto count = std::min<std::size_t>(tick.state.cylinderStateCount, cylinderCut.size());
+        for (std::size_t cylinder = 0; cylinder < count; ++cylinder) {
+            if (!tick.state.cylinderStates[cylinder].misfiring) continue;
+            cylinderCut[cylinder] = true;
+            unlitShare += 1.0 / (static_cast<double>(count) * readSteps);
+        }
     }
     // The brake let go: the car leaves, and the clutch locks.
     double leftSeconds = -1.0;
@@ -395,14 +405,22 @@ void checkPilotedLaunch(enginelab::EngineConfig config, enginelab::ShiftStyle st
             lockedSeconds = seconds;
     }
     std::printf("  %-34s %-16s %s: held %5.0f rpm (%5.0f-%5.0f), %5.1f deg; 5 km/h after %.2f s, locked after"
-                " %.2f s, lowest %5.0f rpm\n",
+                " %.2f s, lowest %5.0f rpm; unlit %.2f, turbo %6.0f rpm\n",
         config.name.c_str(), enginelab::shiftStyleName(style), type > 0.5 ? "retard" : "cut", meanRpm, lowRpm,
-        highRpm, meanAdvance, leftSeconds, lockedSeconds, bogRpm);
+        highRpm, meanAdvance, leftSeconds, lockedSeconds, bogRpm, unlitShare, shaftRpm);
     require(std::abs(meanRpm - launchRpm) < 0.10 * launchRpm,
         "brake and throttle on the line hold the engine at the launch speed");
     require(lineSpeed < 0.1, "the car stands while it is held");
     if (type > 0.5) {
-        require(!sparkCut, "held by its retard, no firing is cut");
+        require(!sparkCut, "held by its retard, the limiter cuts nothing");
+        // A third of the firings go unlit, two thirds on a turbo, in turn on
+        // every cylinder, and burn in the exhaust: they spin the turbo up.
+        const auto turbo = config.forcedInduction.enabled;
+        require(unlitShare > (turbo ? 0.45 : 0.15) && unlitShare < (turbo ? 0.85 : 0.55),
+            "a share of the firings goes unlit");
+        require(std::count(cylinderCut.begin(), cylinderCut.end(), true)
+                == static_cast<std::ptrdiff_t>(config.cylinders.size()), "on every cylinder in turn");
+        require(!turbo || shaftRpm > 75'000.0, "and a turbo is spun up on the line");
         require(meanAdvance < -10.0 && highAdvance < 0.0, "and the spark is late and stays so");
     } else {
         require(sparkCut, "held by its cuts, firings are cut (control)");
@@ -593,6 +611,7 @@ int main() {
                                   enginelab::ShiftStyle::cvt })
             checkPilotedLaunch(k20, style, 0.0);
         checkPilotedLaunch(k20, enginelab::ShiftStyle::dualClutch, 1.0);
+        checkPilotedLaunch(jz, enginelab::ShiftStyle::dualClutch, 1.0);
 
         // An automated manual: one clutch, worked by the gearbox. It
         // ignores the pedal and starts on its own clutch, as a dual clutch

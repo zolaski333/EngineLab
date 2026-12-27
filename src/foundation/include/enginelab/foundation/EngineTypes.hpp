@@ -2782,8 +2782,9 @@ struct EcuCommand final {
      *  cuts the spark of `sparkCutFraction` of the firings, fuel kept. */
     bool antiLagArmed { false };
     bool antiLagActive { false };
-    /** Share of firings, 0-1, whose spark is cut with the fuel kept; the
-     *  simulator spreads it over the cylinders in firing order. */
+    /** Share of firings, 0-1, whose spark is cut with the fuel kept (anti-lag,
+     *  launch control by retard); the simulator spreads it over the cylinders
+     *  in firing order and burns the charges in the exhaust. */
     double sparkCutFraction { 0.0 };
     /** The soft limiter's cut on top of one firing in two, once it has not
      *  held the engine: the share of the firings left that it cuts too. */

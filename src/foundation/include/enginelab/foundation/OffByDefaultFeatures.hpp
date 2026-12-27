@@ -209,8 +209,8 @@ inline constexpr std::array offByDefaultFeatures {
         "Standing in gear with the throttle past half, the engine is held at the launch speed until the car rolls, "
         "by the limiter's cuts or by a late spark; a gearbox without a clutch pedal launches off the brake.",
         "Design > Equipment > LAUNCH CONTROL, or Tune > ECU tuner > Limits",
-        "By its cuts, holds the K20's staging at 4,057 rpm for a 4,000 limit; by a late spark, within 1.3 % on 8 "
-        "engines, but a turbo builds no boost. Real time not measured.",
+        "By its cuts, holds the K20's staging at 4,057 rpm for a 4,000 limit; by a late spark, within 1 % on 13 "
+        "engines. By a late spark a step costs the 2JZ 0.65 of real time at 3,500 rpm, 0.48 by its cuts.",
         "journal 2026-11-13 and 2026-12-27", FeatureSwitch::ecuTable,
         { "limits.launch_rpm", "limits.launch_type", "" } },
     OffByDefaultFeature {

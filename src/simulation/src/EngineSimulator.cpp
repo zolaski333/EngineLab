@@ -4327,7 +4327,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // K20A's overrun ran at AFR 4, the LS3's at 4.8, 97 % of their
             // cycles misfired and nothing could light (journal 2026-12-24).
             const auto freshAirReference = !twoStroke
-                && (ecuCommand.antiLagActive || ecuCommand.overrunAfterfireActive)
+                && (ecuCommand.antiLagActive || ecuCommand.sparkCutFraction > 0.0
+                    || ecuCommand.overrunAfterfireActive)
                 && deliveredAirMgPerCycle_[cylinderIndex] > 0.0;
             const TrappedChargeReference chargeReference = twoStroke
                 ? TrappedChargeReference {
@@ -5135,8 +5136,10 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         static_cast<double>(rng) / static_cast<double>(0xffffffffU)
                         < overrunCutShare;
                 }
-                // Anti-lag's cut and the soft limiter's: ECU decisions, no draw.
-                if ((ecuCommand.antiLagActive || ecuCommand.alternatingSparkCutActive)
+                // Anti-lag's cut, launch control's and the soft limiter's: ECU
+                // decisions, no draw.
+                if ((ecuCommand.sparkCutFraction > 0.0 || ecuCommand.antiLagActive
+                        || ecuCommand.alternatingSparkCutActive)
                         && sparkCutThisCycle_[cylinderIndex])
                     cylinderMisfires_[cylinderIndex] = true;
                 if (cylinderMisfires_[cylinderIndex]) {
@@ -7047,11 +7050,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // across its alternating spark phases.
             // Anti-lag armed runs the reaction model too; working, it is
             // an afterfire window: its late flames and unlit charges burn in
-            // the manifold, before the turbine.
+            // the manifold, before the turbine. So do launch control's by
+            // retard, for as long as it cuts.
+            const auto cutChargesBurnInExhaust = ecuCommand.antiLagActive
+                || ecuCommand.sparkCutFraction > 0.0;
             const auto exhaustReactionModelEnabled =
                 afterfireRetainsFuel(config_.exhaustAfterfire.strategy)
                 || config_.ignition.limiterKeepsFuel
-                || ecuCommand.antiLagArmed;
+                || ecuCommand.antiLagArmed || cutChargesBurnInExhaust;
             // The soft limiter cuts one firing in two for as long as it holds.
             // Popped one and all, its charges run into one steady flame (K20A
             // and LS3 alight 98-99 % of the time): they pop in one slot of
@@ -7065,7 +7071,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 || (config_.ignition.limiterKeepsFuel
                     && ((ecuCommand.wetSparkCutActive && softLimiterFlameSlot)
                         || ecuCommand.hardRevLimiterActive))
-                || ecuCommand.antiLagActive;
+                || cutChargesBurnInExhaust;
             if (networkAdvance.completed
                 && exhaustReactionModelEnabled) {
                 // Named assignments are intentional. This public chemistry
@@ -7109,7 +7115,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // phi 1.85-2.0 before the turbine; journal 2026-11-14).
                 // The backfire's chemistry is closed and keeps it.
                 reactionConfig.richLimitWideningPerK =
-                    ecuCommand.antiLagArmed ? zabetakisRichLimitWideningPerK : 0.0;
+                    ecuCommand.antiLagArmed || cutChargesBurnInExhaust ? zabetakisRichLimitWideningPerK : 0.0;
                 reactionConfig.quenchTemperatureK =
                     config_.exhaustAfterfire.quenchTemperatureK;
                 reactionConfig.pocketMixingTimeSeconds =
@@ -7117,7 +7123,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // The front law is a pop's. Under load the cells go on
                 // oxidising the exhaust, and anti-lag burns in them.
                 reactionConfig.burnDurationSeconds =
-                    exhaustReactionOperatingState && !ecuCommand.antiLagActive
+                    exhaustReactionOperatingState && !cutChargesBurnInExhaust
                     ? config_.exhaustAfterfire.burnDurationSeconds : 0.0;
                 for (std::size_t index = 0; index < std::min(
                          config_.cylinders.size(), pendingUnburnedPockets_.size());

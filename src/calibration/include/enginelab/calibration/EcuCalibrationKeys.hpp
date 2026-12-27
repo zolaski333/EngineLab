@@ -17,8 +17,9 @@ inline constexpr std::string_view revLimit = "limits.rev_rpm";
 // under throttle. Zero: off.
 inline constexpr std::string_view launchLimit = "limits.launch_rpm";
 // How launch control holds that speed, on a spark engine: 0 cut (the limiter's
-// spark and fuel cuts), 1 retard (every firing kept, lit late). Absent (a
-// diesel, or tables saved before it): cut.
+// spark and fuel cuts), 1 retard (lit late, a share of the firings
+// left to burn in the exhaust). Absent (a diesel, or tables saved before it):
+// cut.
 inline constexpr std::string_view launchType = "limits.launch_type";
 // Turbocharged engines: the fuel is cut while the manifold's gauge pressure
 // runs this far past the boost target, and given back at half of it. Zero:

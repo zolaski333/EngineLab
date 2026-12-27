@@ -159,8 +159,9 @@ constexpr double seaLevelPressureKpa = 101.325;
 /** How launch control holds its speed; the limiter's cut unless chosen. */
 [[nodiscard]] ScalarCalibration launchTypeSetting() {
     return { metadata(std::string(keys::launchType), "Launch control type",
-                      "0 cut: the limiter cuts spark and fuel at the launch speed, a hard stammer. 1 retard: every "
-                      "firing is kept and lit late while the throttle plate is held part shut, a steady deep note. "
+                      "0 cut: the limiter cuts spark and fuel at the launch speed, a hard stammer. 1 retard: "
+                      "the engine is lit late behind a throttle plate held part shut, and one firing in three (two in "
+                      "three with a turbo, which it spins up) burns in the exhaust, a deep growl. "
                       "Anti-lag in launch mode brings its own late spark: launch control then cuts.",
                       CalibrationUnit::dimensionless, 0.0, 1.0, 0),
              0.0 };
