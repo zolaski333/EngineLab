@@ -3171,8 +3171,10 @@ void EngineViewport::updateInspector() {
             if (style == ShiftStyle::dualClutch) {
                 field("Upshift retard", transmission.dualClutchUpshiftRetardDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 0.0,
                       40.0, [](Box& box, double value) { box.dualClutchUpshiftRetardDegrees = value; });
-                // Only on an engine saved with it: at 0 % the upshift is today's.
-                if (transmission.dualClutchUpshiftCylinderCutFraction > 0.0)
+                // Only on an engine saved with it: at 0 % the upshift is
+                // today's, and the field stays so it can be undone.
+                if (transmission.dualClutchUpshiftCylinderCutFraction > 0.0) upshiftCutEngine_ = config.name;
+                if (upshiftCutEngine_ == config.name)
                     field("Upshift torque cut",
                           std::round(100.0 * transmission.dualClutchUpshiftCylinderCutFraction), " %", 0, 5.0, 1.0,
                           0.0, 100.0,
@@ -3268,7 +3270,7 @@ void EngineViewport::updateInspector() {
                 about << "Hand-over: how long one clutch takes over from the other. Upshift retard: how late the ECU "
                          "lights the engine meanwhile, every other firing left to burn in the exhaust (the growl of "
                          "an upshift); 0 turns both off. "
-                      << (transmission.dualClutchUpshiftCylinderCutFraction > 0.0
+                      << (upshiftCutEngine_ == config.name
                              ? "Upshift torque cut: the injections lost instead, from an older version; 0 % for "
                                "today's upshift. " : "");
             else if (sequential)
@@ -3314,6 +3316,14 @@ void EngineViewport::updateInspector() {
             partChoiceSelects_ = render::PartRole::gearbox;
             partChoice_ = [](EngineConfig& edited, int choice) {
                 auto& box = edited.transmission;
+                // Each kind starts with its own time, unless it was changed.
+                constexpr auto usual = TransmissionConfig {}.shiftDurationSeconds;
+                constexpr auto handOver = TransmissionConfig::dualClutchHandOverSeconds;
+                if (choice == 3 && box.shiftStyle != ShiftStyle::dualClutch && box.shiftDurationSeconds == usual)
+                    box.shiftDurationSeconds = handOver;
+                else if (choice != 3 && box.shiftStyle == ShiftStyle::dualClutch
+                         && box.shiftDurationSeconds == handOver)
+                    box.shiftDurationSeconds = usual;
                 box.shiftStyle = choice == 0 ? ShiftStyle::manual
                     : choice == 3 ? ShiftStyle::dualClutch
                     : choice == 4 || choice == 5 ? ShiftStyle::cvt

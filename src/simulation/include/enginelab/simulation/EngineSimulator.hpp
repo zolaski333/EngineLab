@@ -907,6 +907,8 @@ private:
     std::uint32_t alternateCutSparkCount_ {};
     /** Until when that cut's charges burn in the exhaust. */
     double alternateCutBurnUntilSeconds_ { -1.0 };
+    /** Those charges are all that burns in it: no flame at the outlets. */
+    bool exhaustBurnStaysInside_ { false };
     std::array<double, 32> portPulseInventoryCreditMoles_ {};
     std::array<double, 32> portPulsePrimeDeficitMoles_ {};
     std::array<double, 32> portPulseAvailableFraction_ {};

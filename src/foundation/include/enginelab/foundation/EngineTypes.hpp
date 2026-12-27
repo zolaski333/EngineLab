@@ -1062,7 +1062,11 @@ struct TransmissionConfig final {
     // Half-width of the clutch lock window in slip rpm: inside it the disc sticks
     // and carries torque up to capacity, outside it slips at capacity (kinetic).
     double clutchLockSpeedRpm { 35.0 };
+    /** How long a clutch shift takes, a dual clutch's hand-over included. */
     double shiftDurationSeconds { 0.18 };
+    /** What a gearbox made a dual clutch starts with instead: a stock Golf
+     * R's upshifts were measured at 100-120 ms (journal 2026-12-27). */
+    static constexpr double dualClutchHandOverSeconds { 0.11 };
     /** An automatic gearbox chooses the gear from the driver's pedal
      * (ShiftSchedule); the driver can switch it on and off while driving. */
     bool automaticShifting { false };

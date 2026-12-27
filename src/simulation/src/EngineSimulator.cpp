@@ -7107,6 +7107,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             const auto alternateCutBurns = !deliberateLateBurning
                 && state_.simulationTimeSeconds < alternateCutBurnUntilSeconds_;
             const auto cutChargesBurnInExhaust = deliberateLateBurning || alternateCutBurns;
+            // The view stands all the heat released in the pipes at their
+            // outlets. An upshift's charges burn 0.15-0.3 m from the valves,
+            // whole: no flame comes out of a road car (owner 2026-12-27).
+            // Held until the smoothed figure has died away.
+            const auto backfiresOn = afterfireRetainsFuel(config_.exhaustAfterfire.strategy)
+                || config_.ignition.limiterKeepsFuel;
+            exhaustBurnStaysInside_ = !backfiresOn && !deliberateLateBurning
+                && (alternateCutBurns || (exhaustBurnStaysInside_ && state_.exhaustAfterfireHeatReleaseKw > 0.01));
             const auto exhaustReactionModelEnabled =
                 afterfireRetainsFuel(config_.exhaustAfterfire.strategy)
                 || config_.ignition.limiterKeepsFuel
@@ -8800,9 +8808,9 @@ void EngineSimulator::captureGasField() noexcept {
     gasField_.simulationTimeSeconds = state_.simulationTimeSeconds;
     gasField_.ambientPressurePa = config_.ambientPressureKpa * 1'000.0;
     gasField_.ambientTemperatureK = config_.ambientTemperatureC + 273.15;
-    gasField_.afterfireHeatReleaseKw = state_.exhaustAfterfireHeatReleaseKw;
+    gasField_.afterfireHeatReleaseKw = exhaustBurnStaysInside_ ? 0.0 : state_.exhaustAfterfireHeatReleaseKw;
     for (std::size_t o = 0; o < gasField_.outlets.size() && o < exhaustOutletAfterfireKw_.size(); ++o)
-        gasField_.outlets[o].afterfireHeatReleaseKw = exhaustOutletAfterfireKw_[o];
+        gasField_.outlets[o].afterfireHeatReleaseKw = exhaustBurnStaysInside_ ? 0.0 : exhaustOutletAfterfireKw_[o];
 
     // Sample s sits at (s + 0.5) / sampleCount of the element's length: every
     // cell when it has few, evenly spread cells otherwise.
@@ -9121,6 +9129,7 @@ void EngineSimulator::reset() noexcept {
     limiterCycleWatched_.fill(false);
     alternateCutSparkCount_ = 0U;
     alternateCutBurnUntilSeconds_ = -1.0;
+    exhaustBurnStaysInside_ = false;
     lateFlames_.fill({});
     engineBrakeHeld_ = false;
     state_.engineBrakeCylinders = 0U;

@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — the dual clutch's hand-over time did nothing any more (owner, in the application)
+
+- `ShiftTransientHarness --style dual_clutch --hand-over-ms`, 1->2 at 86 % of redline. The clutch stayed pressed for the full torque the intervention had taken away. Slip over at 80 / 180 / 400 / 1,000 ms set: K20 42 / 66 / 134 / 291, I5 62 / 83 / 117 / 200, 2JZ 50 / 50 / 79 / 141.
+- Now the pressure keeps the slip on a line to zero. At 110 / 180 / 400 set: K20 104 / 175 / 405, I5 104 / 175 / 450, 2JZ 105 / 171 / 400. The shift also hung some 50 ms after the speeds met, its cuts with it.
+- So at 180 ms the sound lasts longer than the build taken by ear (50-87 ms) and the real Golf's (100-120): a gearbox made a dual clutch now starts at 110. Level over the slip there: K20 +5.8 dB, 2JZ +5.9, I5 -0.9 (were +3.9, +4.9, -1.8). Saved ones keep their time.
+- Long hand-overs lose drive: the I5 at 400 ms, under half its torque for 175 ms.
+- Flames without backfires: the view stood the upshift's burn (up to 140 kW on the K20) at the outlets. None now, unless backfires are on. Launch control by retard and anti-lag still flame.
+- 16 related tests run, not the full ctest; manual, sequential, automated manual and CVT drives bit-identical. Not listened to; the panel not tried by hand.
+
 ## 2026-12-27 — the dual clutch's upshift loses every other firing, in the product
 
 - The owner took the scratch build of the entry below by ear; it is now the default of every petrol dual clutch, with no strength setting. 1->2 at 85-86 % of redline, `ShiftTransientHarness --style dual_clutch`.

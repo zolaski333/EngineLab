@@ -703,6 +703,7 @@ int main(int argc, char** argv) {
     std::optional<enginelab::ShiftStyle> shiftStyle;
     std::optional<double> dualClutchCut;
     std::optional<double> dualClutchRetard;
+    std::optional<double> handOverMs;
     std::filesystem::path audioOutputDirectory;
     std::filesystem::path impulseResponsePath =
         std::filesystem::path(ENGINELAB_CATALOG_ROOT)
@@ -719,12 +720,13 @@ int main(int argc, char** argv) {
         else if (arg == "--trace") trace = true;
         else if (arg == "--dct-cut" && index + 1 < argc) dualClutchCut = std::stod(argv[++index]);
         else if (arg == "--dct-retard" && index + 1 < argc) dualClutchRetard = std::stod(argv[++index]);
+        else if (arg == "--hand-over-ms" && index + 1 < argc) handOverMs = std::stod(argv[++index]);
         else if (arg == "--style" && index + 1 < argc
                  && (shiftStyle = enginelab::parseShiftStyle(argv[index + 1]))) ++index;
         else { std::cerr << "usage: ShiftTransientHarness [--filter frag] [--rpm r]"
                             " [--fraction f] [--trace] [--audio-output dir]"
                             " [--ir file] [--style manual|sequential|dual_clutch]"
-                            " [--dct-cut 0-1] [--dct-retard 0-40]\n";
+                            " [--dct-cut 0-1] [--dct-retard 0-40] [--hand-over-ms t]\n";
                return EXIT_FAILURE; }
     }
     if (!audioOutputDirectory.empty())
@@ -786,6 +788,8 @@ int main(int argc, char** argv) {
             config.transmission.dualClutchUpshiftCylinderCutFraction = *dualClutchCut;
         if (dualClutchRetard)
             config.transmission.dualClutchUpshiftRetardDegrees = *dualClutchRetard;
+        if (handOverMs)
+            config.transmission.shiftDurationSeconds = *handOverMs / 1'000.0;
         enginelab::normaliseEngineConfig(config);
         const auto rpm = triggerRpm > 0.0 ? triggerRpm : config.redlineRpm * triggerFraction;
         ShiftMetrics m;

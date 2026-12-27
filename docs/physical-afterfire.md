@@ -184,6 +184,10 @@ cycle lights every pocket of its network (`igniteUnburnedPockets`,
 `everywhere`), and none in a pipe it does not join. That is a shortcut for the
 two gases meeting at the collector: the pockets it lights are 0.15-0.3 m down
 a neighbour's primary, 3-5 ms old (journal 2026-12-27).
+The 3-D view stands all the heat released in the pipes at the outlets, so it
+drew a large flame at the tailpipe for charges burnt near the engine: with
+backfires off, the gas field gives an upshift's burn as zero
+(`GasFieldSnapshot::afterfireHeatReleaseKw`); `EngineState` keeps the figure.
 
 ## Physical conditions
 

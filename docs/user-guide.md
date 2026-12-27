@@ -224,8 +224,8 @@ others restart it (speed and temperatures start over). The inspector's
 camera stays where you left it, even when the engine restarts.
 
 The gearbox shows only what its type has: a clutch time and a torque lift on a
-manual, the ignition cut on a quickshifter, the hand-over and its torque cut
-on a dual clutch. A CVT has its two end ratios and the engine speeds it holds
+manual, the ignition cut on a quickshifter, the hand-over and its spark
+retard on a dual clutch. A CVT has its two end ratios and the engine speeds it holds
 foot-light and flat out. A scooter's CVT has its rollers' mass (lighter ones
 let the engine rev higher), its rear spring and the speed its clutch bites at.
 The crankshaft has the starter's speed.

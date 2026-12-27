@@ -323,7 +323,7 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         resyncReferenceSlipRpm_ = 0.0;
         shiftAction_ = chooseShiftAction(clutchPedal);
         handOverReferenceSlipRadPerSecond_ = 0.0;
-        handOverCapacityNm_ = 0.0;
+        handOverTorqueNm_ = std::abs(engineDriveTorque);
         handOverProgress_ = 0.0;
         handOverLoaded_ = shiftTargetGear_ > shiftFromGear_ && engineDriveTorque > 0.0;
         automatedTorqueGone_ = !(transmission.shiftStyle == ShiftStyle::automatedManual
@@ -394,18 +394,30 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
             * 2.0 * std::numbers::pi / 60.0;
         const auto syncTorque = engineInertiaKgM2_ * handOverReferenceSlipRadPerSecond_
             / std::max(0.02, transmission.shiftDurationSeconds);
-        const auto neededCapacity = std::abs(engineDriveTorque) + syncTorque;
-        // A loaded upshift, until the driver lifts. Its own intervention takes
-        // the torque away, a cycle late in engineDriveTorque: a clutch that
-        // followed it down let go of the engine half-way, whose speed then
-        // stood still and rose again (I5, 0.91 to 0.61 of its capacity,
-        // journal 2026-12-27). It keeps what it took at the start.
         constexpr double liftedPedal = 0.05;
         if ((driverThrottle_ >= 0.0 ? driverThrottle_ : engineState.throttle) < liftedPedal)
             handOverLoaded_ = false;
-        handOverCapacityNm_ = handOverLoaded_ ? std::max(handOverCapacityNm_, neededCapacity) : neededCapacity;
+        auto capacityNm = std::abs(engineDriveTorque) + syncTorque;
+        if (handOverLoaded_) {
+            // A loaded upshift, until the driver lifts. Its own intervention
+            // takes the engine's torque away, a cycle late in
+            // engineDriveTorque: a clutch that followed that let go of the
+            // engine half-way, and one that kept the torque of the start
+            // pulled it down in a third of the time set (journal
+            // 2026-12-27). So the pressure keeps the slip on a straight line
+            // to zero over shiftDurationSeconds, as a gearbox with its two
+            // speed sensors can, and learns the torque from the error.
+            const auto duration = std::max(0.02, transmission.shiftDurationSeconds);
+            const auto plannedSlip = handOverReferenceSlipRadPerSecond_
+                * std::max(0.0, 1.0 - shiftElapsedSeconds_ / duration);
+            const auto responseSeconds = std::clamp(0.12 * duration, 0.015, 0.06);
+            const auto excess = engineInertiaKgM2_ * (slipOmega - plannedSlip);
+            handOverTorqueNm_ = std::clamp(handOverTorqueNm_ + excess * dt / (responseSeconds * responseSeconds),
+                                           0.0, std::max(1.0, transmission.maxClutchTorqueNm));
+            capacityNm = std::max(0.0, handOverTorqueNm_ + syncTorque + 2.0 * excess / responseSeconds);
+        }
         effectiveClutch = clutchPedal * std::clamp(
-            handOverCapacityNm_ / std::max(1.0, transmission.maxClutchTorqueNm), 0.0, 1.0);
+            capacityNm / std::max(1.0, transmission.maxClutchTorqueNm), 0.0, 1.0);
         shiftProgress = std::clamp(
             1.0 - std::abs(slipOmega) / handOverReferenceSlipRadPerSecond_, 0.0, 1.0);
         // The ECU retards the spark while the clutch pulls the engine down.
@@ -425,7 +437,10 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
             constexpr double spentRetardDegrees = 1.0;
             output.alternateFiringCut = !(savedCut > 0.0) && output.sparkRetardDegrees >= spentRetardDegrees;
         }
-        if (std::abs(slipOmega) <= lockBandOmega
+        // Half as wide again as the clutch's own band: once locked, a pulling
+        // engine sits at that band's edge, and the shift's cuts went on for
+        // some 50 ms after the speeds had met.
+        if (std::abs(slipOmega) <= 1.5 * lockBandOmega
                 || shiftElapsedSeconds_ >= 4.0 * transmission.shiftDurationSeconds) {
             effectiveClutch = clutchPedal;
             finishShift();

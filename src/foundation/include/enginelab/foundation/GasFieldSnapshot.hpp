@@ -75,7 +75,9 @@ struct GasFieldSnapshot final {
     double simulationTimeSeconds {};
     double ambientPressurePa {};
     double ambientTemperatureK {};
-    /** Afterfire heat release in the exhaust at the captured instant. */
+    /** Afterfire heat release in the exhaust at the captured instant, for the
+        outlets' flames: zero for a dual clutch's upshift with backfires off
+        (EngineState keeps the figure), which burns near the engine. */
     double afterfireHeatReleaseKw {};
     std::vector<GasFieldElement> elements;
     /** Every outlet of the physical exhaust, in the solver's order. */

@@ -141,7 +141,7 @@ private:
     double handOverReferenceSlipRadPerSecond_ { 0.0 };
     // The capacity its clutch holds, how far its speeds have met, and whether
     // the shift is under drive: each kept for the whole hand-over.
-    double handOverCapacityNm_ { 0.0 };
+    double handOverTorqueNm_ { 0.0 };
     double handOverProgress_ { 0.0 };
     bool handOverLoaded_ { false };
     // The dual-clutch launch clutch's pressure, and whether it has closed on

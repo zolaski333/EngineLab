@@ -1243,17 +1243,22 @@ edit, taken live.
   40°, taken off the mapped advance, past the map's -10° floor and down to
   40° after top dead centre) while the clutch pulls the engine down. The
   retard is held whole until 70 % of the speed gap is gone, then given back
-  with the same speed-matched release as a manual shift's torque cut, and the
-  clutch keeps the most torque it has carried until the end: following the
-  torque an injection cut had just taken away, it let the engine stand still
-  half-way (journal 2026-12-27). Until the retard is under 1° every other
+  with the same speed-matched release as a manual shift's torque cut. The
+  clutch keeps the slip on a straight line to zero over `shift_duration_s`,
+  learning the torque the engine still makes from its error: pressed for the
+  torque of the start, which the intervention takes away, it was done in a
+  third of the time set; following the averaged torque, it let the engine
+  stand still half-way (journal 2026-12-27). A clutch at its capacity still
+  takes longer (the 2JZ, under ~100 ms). The application gives a gearbox made
+  a dual clutch 110 ms (0.18 s is the other styles'). Until the retard is under 1° every other
   firing goes unlit with its fuel: the "DSG fart", whose strongest line is half
   the firing rate on the two Golf R and the S3 measured (journal 2026-12-27).
   The ECU asks (`EcuCommand::alternateFiringCutActive`; not on a diesel) and
   the simulator counts the engine's sparks as they come, so the turn holds on
   any cylinder count: on four cylinders the same two are lost, on five each in
   turn. The unlit charges burn in the exhaust as the pops do (`physical-afterfire.md`,
-  "A dual clutch's upshift"), until 0.15 s after the last cut. The firings
+  "A dual clutch's upshift"), until 0.15 s after the last cut; the 3-D view draws no
+  flame for them unless backfires are on. The firings
   kept are lit after top dead centre, where the chamber's turbulence decays
   (`FlamePhysicsModel::decayedTurbulenceShare`; its length scale, the chamber's
   height, half the bore at most, is a textbook form, not a measurement), and a

@@ -32,7 +32,8 @@ file formats, always with an in-memory migration).
   the engine now falls to the new gear in one go. An engine already saved
   keeps its own figures: for the new shift, set *Upshift retard* to 40° and
   *Upshift torque cut* to 0 % in its gearbox. The torque cut is no longer
-  offered on the others.
+  offered on the others. *Hand-over* sets how long it lasts, and a gearbox
+  made a dual clutch starts at 110 ms, as a stock Golf R's.
 - **The engine looks cast, not cut out of boxes** (*Solid* view): rounded
   blocks, heads and covers, ribs, cooling fins on the air-cooled engines,
   bolted timing covers and sumps.

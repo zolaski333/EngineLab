@@ -486,6 +486,9 @@ private:
     /** When the choice adds or removes parts (a turbo): the role to select
         once the engine is back, instead of the same part index. */
     std::optional<render::PartRole> partChoiceSelects_;
+    /** The engine, by name, whose dual clutch came with an injection cut: its
+        field stays at 0 %, so the old figure can be put back. */
+    std::string upshiftCutEngine_;
     /** Set by a part editor whose edit changes the parts (a gearbox given
      *  more gears): the part to select afterwards, by role. */
     std::optional<render::PartRole> partEditSelects_;
