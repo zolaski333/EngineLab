@@ -879,8 +879,8 @@ void EngineModel3D::buildStructure() {
     // routed round those.
     const auto airCooled = !config_.thermal.liquidCooled;
     Mesh heads, block, headDetail, blockDetail;
-    const auto hexHead = [](Mesh& mesh, Vec3 at, Vec3 out, float radius) {
-        appendCylinder(mesh, Mat4::frameAlongY(at, out), radius, radius, 1.1F * radius, 6, false, true);
+    const auto hexHead = [](Mesh& mesh, Vec3 at, Vec3 out, float hexRadius) {
+        appendCylinder(mesh, Mat4::frameAlongY(at, out), hexRadius, hexRadius, 1.1F * hexRadius, 6, false, true);
     };
     for (const auto& group : groups) {
         if (group.empty()) continue;
@@ -2282,8 +2282,6 @@ void EngineModel3D::buildValvetrain() {
             const auto zStart = driveZ + 0.04F * b;
             const auto zEnd = zMax + 0.40F * std::max(pitch_, 1.2F * bore) + 0.04F * b;
             Mesh cover;
-            const auto middle = deck + side * (0.5F * (low + high)) + axis * (0.5F * (bottom + top))
-                + zAxis * (0.5F * (zStart + zEnd));
             section.push_back({ low, bottom });
             section.push_back({ high, bottom });
             const auto along = cross(side, axis);
