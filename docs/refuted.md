@@ -175,6 +175,9 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
 - **Launch control by retard** (journal 2026-12-27): every firing kept: the
   plate stands at 5-11 %, a turbo stays slow, the I5 8 dB under its cuts. A
   fixed share of cut firings: it hunts (spread 119 rpm at 70 % on the I5).
+- **A louder dual-clutch upshift** (journal 2026-12-27): 25-50 % of the
+  firings unlit and burning in the exhaust, as launch control's: up to 2.8 dB
+  quieter on the I5, 0.8 on the K20, the same on the 2JZ, and uneven.
 - **Breathing**: the Big Twin's 3,500 rpm VE hump (+5.7 % of its +15.1 %)
   as its runner, primaries, intake closing or silencer (journal 2026-12-20:
   each x1.3 or -10 deg moves the peak at most 250 rpm, not as 1/L).

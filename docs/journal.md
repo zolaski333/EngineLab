@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — a louder dual-clutch "fart" from cut charges burning in the exhaust: not found
+
+- `ShiftTransientHarness --style dual_clutch`, 1->2 at 86 % of redline, a scratch build of the ECU and simulator (nothing kept): on top of the 40° retard, a share of the firings unlit with their fuel, in firing order, the exhaust reacting until 150 ms after the last cut.
+- Level over the slip, against the 0.28 s before the shift, at 0 / 25 / 33 / 50 % cut, burning as anti-lag's: I5 +0.7 / -0.3 / -0.4 / -2.1 dB, K20 +1.7 / +1.3 / +0.9 / +1.1, 2JZ +4.7 / +4.8 / +4.6 / +4.8. The envelope falls by up to 6 dB between firings (I5, 50 %): the stammer again.
+- It is not for want of burning: 133-253 mg burn on the I5, 26-101 on the K20, 4-67 on the 2JZ. A cut firing loses its own blowdown, and the flame in the pipe does not make it up. On the launch line the plate was nearly shut, so there was little to lose.
+- As pockets with a 3 ms front (the pops' profile): none of the I5's 5 pockets lights, swept out of the primary before its cylinder fires again; mixing in 5-10 ms in place of 40 burns 11-45 mg, no louder. On the K20 at 50 % one bang comes 80-110 ms after the shift's start (+9 dB).
+- At one in five the I5 always cuts the same cylinder.
+- Every firing kept, spark up to 60° after TDC in place of 40: I5 +1.0 dB for +0.7, slip over in 87 ms for 108; K20 +2.1 for +1.7, 75 for 79; 2JZ +4.8 for +4.7. At 75° the I5 and the K20 are quieter than at 40. Not kept yet: the owner's ear decides.
+- Not listened to; one shift per engine, one speed.
+
 ## 2026-12-27 — launch by retard: a share of the firings unlit, burning in the exhaust
 
 - Same rig as the entry below (dual clutch, 4 s on the line, then the brake let go), a scratch harness not kept. The share cut on the I5 at 3,500 rpm, nothing burning in the exhaust: 0 / 25 / 40 / 55 % give -46.3 / -40.9 / -39.5 / -40.5 dB; the turbo's shaft 33,400 to 39,600 rpm.
