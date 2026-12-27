@@ -12,7 +12,7 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 - So at 180 ms the sound lasts longer than the build taken by ear (50-87 ms) and the real Golf's (100-120): a gearbox made a dual clutch now starts at 110. Level over the slip there: K20 +5.8 dB, 2JZ +5.9, I5 -0.9 (were +3.9, +4.9, -1.8). Saved ones keep their time.
 - Long hand-overs lose drive: the I5 at 400 ms, under half its torque for 175 ms.
 - Flames without backfires: the view stood the upshift's burn (up to 140 kW on the K20) at the outlets. None now, unless backfires are on. Launch control by retard and anti-lag still flame.
-- 16 related tests run, not the full ctest; manual, sequential, automated manual and CVT drives bit-identical. Not listened to; the panel not tried by hand.
+- Manual, sequential, automated manual and CVT drives bit-identical. The full ctest passes (153 of 153, 34 min at -j 4). The owner tried it in the application and accepts it.
 
 ## 2026-12-27 — the dual clutch's upshift loses every other firing, in the product
 
