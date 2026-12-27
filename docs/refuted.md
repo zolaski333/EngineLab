@@ -176,8 +176,9 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
   plate stands at 5-11 %, a turbo stays slow, the I5 8 dB under its cuts. A
   fixed share of cut firings: it hunts (spread 119 rpm at 70 % on the I5).
 - **A louder dual-clutch upshift** (journal 2026-12-27): 25-50 % of the
-  firings unlit and burning in the exhaust, as launch control's: up to 2.8 dB
-  quieter on the I5, 0.8 on the K20, the same on the 2JZ, and uneven. Nor
+  firings unlit and burning in the exhaust as launch control's do, slowly: no
+  louder on the K20 or the 2JZ (the I5's cuts were out of turn: void). What
+  a real one does is lose every other firing, in turn. Nor
   does a realistic slow burn after TDC, still alight at exhaust opening
   (+0.1..0.3 dB): the flame law needs it for itself, not for this sound.
 - **Breathing**: the Big Twin's 3,500 rpm VE hump (+5.7 % of its +15.1 %)

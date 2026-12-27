@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — a real DSG "fart" measured: every other firing, not a louder one
+
+- Three videos the owner picked by ear, analysed as they played, nothing saved: Golf R Mk7 stock (8JuzjnWgCQI), S3 8V (8Pa8qNlYIss), a louder Golf R Mk7.5 (yFENQg7suMM). 70 ms windows; recorders with unknown gain control, so levels are the weak part.
+- Stock Golf, 5 shifts of 5: for 100-120 ms the strongest line falls from ~220 Hz (the firing rate) to 103 -> 73 Hz, half the firing rate, that rate itself 9-11 dB under it. Level +1 to +4 dB. The S3 shows the half-rate lines in most shifts, weaker; the loud Golf in its clearest ones.
+- So one firing in two is lost, regularly. Ours keeps every firing: half-rate line 22-38 dB under the firing rate.
+- Scratch build: every other firing unlit with its fuel, counted at the spark; its pocket lit by the next fired cylinder's blowdown wherever it is (0.15-0.3 m down a primary, 3-5 ms old), 3 ms front (the pops'); the decaying flame of the entry below. Half-rate line over the firing rate: I5 +3..+7 dB, K20 +1..+12, 2JZ +15..+17.
+- Level over the slip: K20 +1.7 -> +3.9 dB (+1.0 with the same cuts and nothing burning), 2JZ +4.7 -> +4.9, I5 +0.7 -> -1.2. Slip over 66 / 50 / 87 ms, against 100-120 on the Golf.
+- The I5's cut figures in the two "fart" entries below are void: counted per cylinder and cycle, its cuts fell X-XXX-X, not in turn (an odd cylinder count; the K20 is not affected, the 2JZ slips by one firing at the start).
+- Not listened to; lighting every resident pocket is a shortcut for contact in the collector; a real five-cylinder not measured; no code kept.
+
 ## 2026-12-27 — a charge lit after TDC burns too fast; not what the dual clutch's "fart" lacks
 
 - Owner: the upshift does not sound like a real one, and its strength must not be a dial. Scratch build, nothing kept.
