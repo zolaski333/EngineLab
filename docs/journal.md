@@ -5,6 +5,15 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — a charge lit after TDC burns too fast; not what the dual clutch's "fart" lacks
+
+- Owner: the upshift does not sound like a real one, and its strength must not be a dial. Scratch build, nothing kept.
+- The flame's turbulence is a constant times mean piston speed at every crank angle. I5, spark 2 deg BTDC to 40 ATDC: CA10-90 22 -> 19 deg, CA50 26 -> 71, all burnt before exhaust opening. Measured engines go the other way: MIT (SAE 2014-01-1366, search excerpt, paper not read) spark 7 BTDC to 17 ATDC moves CA50 36 -> 84, 2.0 deg per deg; ORNL (OSTI 1971044) sees heat release past exhaust opening.
+- Candidate: after TDC, du'/dt = -u'^2/(3L) + (u'/3) d(ln rho)/dt, u' 0.5 x piston speed at TDC, L the chamber's height (half the bore at most); textbook form from memory, nothing fitted. A one-zone copy of the flame model at 1,200 rpm: CA50 40 -> 87, against 40 -> 66 now. Over 18 guesses of the MIT engine's load, residual and compression: 1.6-2.7 deg per deg, now 1.05-1.07 (residual weighs most).
+- In the simulator, flames lit after TDC only: I5 CA50 98-108, 78-91 % burnt at exhaust opening; K20 59-64, 2JZ 83-97, 96-100 % burnt. Pressure there up to +10 %. Burning on past the opening adds 0.4 dB on the I5, none elsewhere.
+- Sound over the slip: I5 +0.7 -> +1.0 dB, K20 +1.7 -> +1.8, 2JZ +4.7 -> +4.8; slip over 108 -> 92 ms, 79 -> 75, 54. Below 120 Hz, +1 to +8 dB, bands 30 dB or more under the loudest.
+- So the flame law is wrong after TDC, and mending it does not make the sound. What does is not known: no recording of a real shift to measure. Not listened to; launch by retard and anti-lag use the same law, not run.
+
 ## 2026-12-27 — a louder dual-clutch "fart" from cut charges burning in the exhaust: not found
 
 - `ShiftTransientHarness --style dual_clutch`, 1->2 at 86 % of redline, a scratch build of the ECU and simulator (nothing kept): on top of the 40° retard, a share of the firings unlit with their fuel, in firing order, the exhaust reacting until 150 ms after the last cut.
