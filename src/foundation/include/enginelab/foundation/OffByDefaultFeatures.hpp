@@ -206,11 +206,13 @@ inline constexpr std::array offByDefaultFeatures {
     // ---- ECU tables ----
     OffByDefaultFeature {
         "Launch control",
-        "Standing in gear with the throttle past half, the limiter holds the launch speed until the car rolls.",
+        "Standing in gear with the throttle past half, the engine is held at the launch speed until the car rolls, "
+        "by the limiter's cuts or by a late spark; a gearbox without a clutch pedal launches off the brake.",
         "Design > Equipment > LAUNCH CONTROL, or Tune > ECU tuner > Limits",
-        "Holds the K20's staging at 4,057 rpm for a 4,000 limit; real time not measured.",
-        "journal 2026-11-13", FeatureSwitch::ecuTable,
-        { "limits.launch_rpm", "", "" } },
+        "By its cuts, holds the K20's staging at 4,057 rpm for a 4,000 limit; by a late spark, within 1.3 % on 8 "
+        "engines, but a turbo builds no boost. Real time not measured.",
+        "journal 2026-11-13 and 2026-12-27", FeatureSwitch::ecuTable,
+        { "limits.launch_rpm", "limits.launch_type", "" } },
     OffByDefaultFeature {
         "Overboost cut",
         "The fuel is cut while the boost runs this far past its target.",

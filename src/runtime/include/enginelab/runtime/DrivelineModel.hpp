@@ -115,7 +115,9 @@ private:
     /** A dual-clutch gearbox's own launch clutch, which replaces the pedal:
      * it creeps at idle, engages with the engine's speed up to a launch speed
      * that rises with the throttle, opens before the engine stalls and stays
-     * shut once in sync. */
+     * shut once in sync. With launch control fitted (`launchControlRpm`),
+     * the brake and the throttle together at a standstill hold it open, and
+     * letting the brake go closes it on the launch speed. */
     [[nodiscard]] double dualClutchLaunchPressure(const EngineState&, double brakePressure,
                                                   double dtSeconds) noexcept;
     /** The lowest gear between the request and the engaged one at which the
@@ -135,10 +137,18 @@ private:
     // The slip the oncoming clutch of a hand-over must take out, captured
     // when it takes the drive.
     double handOverReferenceSlipRadPerSecond_ { 0.0 };
+    // The capacity its clutch holds, how far its speeds have met, and whether
+    // the shift is under drive: each kept for the whole hand-over.
+    double handOverCapacityNm_ { 0.0 };
+    double handOverProgress_ { 0.0 };
+    bool handOverLoaded_ { false };
     // The dual-clutch launch clutch's pressure, and whether it has closed on
     // a synchronised engine (it then stays shut until the engine nears idle).
     double launchClutchPressure_ { 0.0 };
     bool launchClutchLocked_ { false };
+    // Launch control on a gearbox that works its own clutch: from the brake
+    // and throttle on the line until the clutch has locked.
+    bool launchControlStart_ { false };
     // A CVT's variator ratio (gearbox only, without the final drive).
     double variatorRatio_ { 0.0 };
     /** Overall ratio of each forward gear, for the automatic schedule. */

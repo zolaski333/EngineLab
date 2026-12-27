@@ -6,13 +6,18 @@
 // and one shift is measured on its result, not on its implementation:
 //  - a quickshifter upshift cuts the ignition for its cut length, keeps the
 //    drive gap well below a clutch shift's, and lands synchronised;
-//  - a dual-clutch upshift has no torque gap at all;
+//  - a dual-clutch upshift has no torque gap at all, keeps every firing and
+//    lets the engine fall in one go;
+//  - a gearbox that works its own clutch launches on launch control: brake and
+//    throttle hold the launch speed, letting the brake go starts the car;
 //  - an auto-blipped downshift brings the engine to the new gear's speed
 //    before the dogs engage, where a clutch downshift without it slips hard.
 // The references are the behaviour of the real devices (an ignition cut of a
 // few tens of ms, no gap for a dual clutch, a matched blip), not numbers read
 // back from this simulator.
 
+#include <enginelab/calibration/EcuCalibration.hpp>
+#include <enginelab/calibration/EcuCalibrationKeys.hpp>
 #include <enginelab/catalog/EngineCatalog.hpp>
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
@@ -31,9 +36,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 
 namespace {
 constexpr double stepSeconds = 1.0 / 240.0;
@@ -101,6 +109,23 @@ public:
         require(false, config_.name + " must reach the shift speed in first");
     }
 
+    /** The engine's own tables, launch control set: its speed, and by its
+     * cuts (0) or its retard (1). */
+    void fitLaunchControl(double rpm, double type) {
+        ecu_.initialiseCalibration(config_);
+        auto draft = enginelab::calibration::makeDraft(*ecu_.calibrationStore()->snapshot());
+        const auto put = [&draft](std::string_view key, double value) {
+            const auto* found = draft.find(key);
+            require(found != nullptr, "a petrol engine's tables carry launch control and its type");
+            auto entry = *found;
+            std::get<enginelab::calibration::ScalarCalibration>(entry).value = value;
+            draft.set(std::move(entry));
+        };
+        put(enginelab::calibration::keys::launchLimit, rpm);
+        put(enginelab::calibration::keys::launchType, type);
+        require(ecu_.calibrationStore()->publish(draft).published, "launch control must publish");
+    }
+
     enginelab::DrivelineModel& driveline() { return driveline_; }
     double rpm() const { return simulator_.state().rpm; }
     const enginelab::EngineConfig& config() const { return config_; }
@@ -135,6 +160,7 @@ struct UpshiftResult final {
     double lowestAdvance { 0.0 };     // lowest advance until synchronised
     int misfiredCycles { 0 };         // cylinder cycles that misfired, to sync
     int misfiredCylinders { 0 };      // how many cylinders took part
+    double stalledSeconds { 0.0 };    // longest the falling engine made no new low
 };
 
 UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftStyle style,
@@ -157,6 +183,7 @@ UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftSty
         advanceBefore += tick.state.ignitionAdvanceDegrees / beforeSteps;
     }
     const auto expectedAfter = before * rig->gearRatio(1) / rig->gearRatio(0);
+    const auto rpmAtShift = rig->rpm();
     rig->driveline().shiftUp();
     UpshiftResult result;
     result.advanceBefore = advanceBefore;
@@ -164,9 +191,19 @@ UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftSty
     const auto lockBand = 2.0 * config.transmission.clutchLockSpeedRpm;
     std::array<bool, 32> wasMisfiring {};
     std::array<bool, 32> tookPart {};
+    auto lowestRpm = 1.0e9;
+    auto lowestAt = -1;
     for (int index = 0; index < static_cast<int>(1.0 / stepSeconds); ++index) {
         const auto tick = rig->step(1.0, 1.0);
         if (result.syncSeconds < 0.0) {
+            // From the first fall (the engine still climbs for a moment) until
+            // the speeds have all but met: from there it follows the car.
+            if (tick.state.rpm < lowestRpm) {
+                lowestRpm = tick.state.rpm;
+                lowestAt = index;
+            } else if (lowestRpm < 0.97 * rpmAtShift && tick.drive.clutchSlipRpm > 300.0) {
+                result.stalledSeconds = std::max(result.stalledSeconds, (index - lowestAt) * stepSeconds);
+            }
             const auto count = std::min<std::size_t>(
                 tick.state.cylinderStateCount, wasMisfiring.size());
             for (std::size_t cylinder = 0; cylinder < count; ++cylinder) {
@@ -201,12 +238,12 @@ UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftSty
         std::count(tookPart.begin(), tookPart.end(), true));
     std::printf("  %-34s %-11s cut %5.1f ms spark-off %d gap %5.1f ms sync %6.1f ms"
                 " wheel %5.2f-%5.2f push %5.1f ms sync err %5.3f advance %5.1f -> %5.1f deg"
-                " misfired %d cycles on %d cylinders\n",
+                " misfired %d cycles on %d cylinders, stalled %4.1f ms\n",
         config.name.c_str(), enginelab::shiftStyleName(style), result.cutSeconds * 1000.0,
         result.sparkCutSeen ? 1 : 0, result.gapSeconds * 1000.0, result.syncSeconds * 1000.0,
         result.minimumWheelShare, result.peakWheelShare, result.pushImpulse * 1000.0, result.syncErrorShare,
         result.advanceBefore,
-        result.lowestAdvance, result.misfiredCycles, result.misfiredCylinders);
+        result.lowestAdvance, result.misfiredCycles, result.misfiredCylinders, result.stalledSeconds * 1000.0);
     return result;
 }
 
@@ -308,6 +345,73 @@ void checkDualClutchCreep(enginelab::EngineConfig config,
     require(lowestRpm > 0.6 * config.idleRpm, "a dual clutch never stalls the engine");
 }
 
+/** Launch control on a gearbox that works its own clutch: brake and throttle
+ * together on the line hold the launch speed with the clutch open; the brake
+ * let go, the car starts on it and the clutch locks. */
+void checkPilotedLaunch(enginelab::EngineConfig config, enginelab::ShiftStyle style, double type) {
+    config.transmission.shiftStyle = style;
+    config.transmission.automaticShifting = false;
+    const auto launchRpm = 4'000.0;
+    auto rig = std::make_unique<Rig>(config);
+    rig->fitLaunchControl(launchRpm, type);
+    rig->driveline().requestGear(-1);
+    for (int index = 0; index < static_cast<int>(6.0 / stepSeconds); ++index)
+        rig->step(0.0, 0.0, rig->rpm() < config.idleRpm * 0.85 && index * stepSeconds < 3.0);
+    rig->driveline().requestGear(0);
+    for (int index = 0; index < static_cast<int>(1.0 / stepSeconds); ++index) rig->step(0.0, 1.0, false, 1.0);
+    // Three seconds on the line, the last one read.
+    const auto holdSteps = static_cast<int>(3.0 / stepSeconds);
+    const auto readSteps = static_cast<int>(1.0 / stepSeconds);
+    double meanRpm = 0.0;
+    double meanAdvance = 0.0;
+    double lowRpm = 1.0e9;
+    double highRpm = 0.0;
+    double highAdvance = -90.0;
+    auto sparkCut = false;
+    double lineSpeed = 0.0;
+    for (int index = 0; index < holdSteps; ++index) {
+        const auto tick = rig->step(1.0, 1.0, false, 1.0);
+        lineSpeed = std::max(lineSpeed, std::abs(tick.drive.vehicleSpeedMps));
+        if (index < holdSteps - readSteps) continue;
+        meanRpm += tick.state.rpm / readSteps;
+        meanAdvance += tick.state.ignitionAdvanceDegrees / readSteps;
+        lowRpm = std::min(lowRpm, tick.state.rpm);
+        highRpm = std::max(highRpm, tick.state.rpm);
+        highAdvance = std::max(highAdvance, tick.state.ignitionAdvanceDegrees);
+        sparkCut = sparkCut || !tick.state.ecuSparkEnabled || tick.state.ecuAlternatingSparkCutActive;
+    }
+    // The brake let go: the car leaves, and the clutch locks.
+    double leftSeconds = -1.0;
+    double lockedSeconds = -1.0;
+    double bogRpm = 1.0e9;
+    for (int index = 0; index < static_cast<int>(6.0 / stepSeconds) && lockedSeconds < 0.0; ++index) {
+        const auto tick = rig->step(1.0, 1.0);
+        const auto seconds = (index + 1) * stepSeconds;
+        bogRpm = std::min(bogRpm, tick.state.rpm);
+        if (leftSeconds < 0.0 && tick.drive.vehicleSpeedMps > enginelab::launchControlReleaseSpeedMps)
+            leftSeconds = seconds;
+        if (tick.drive.clutchPressure > 0.99 && tick.drive.vehicleSpeedMps > 1.0
+                && std::abs(tick.drive.clutchSlipRpm) < 2.0 * config.transmission.clutchLockSpeedRpm)
+            lockedSeconds = seconds;
+    }
+    std::printf("  %-34s %-16s %s: held %5.0f rpm (%5.0f-%5.0f), %5.1f deg; 5 km/h after %.2f s, locked after"
+                " %.2f s, lowest %5.0f rpm\n",
+        config.name.c_str(), enginelab::shiftStyleName(style), type > 0.5 ? "retard" : "cut", meanRpm, lowRpm,
+        highRpm, meanAdvance, leftSeconds, lockedSeconds, bogRpm);
+    require(std::abs(meanRpm - launchRpm) < 0.10 * launchRpm,
+        "brake and throttle on the line hold the engine at the launch speed");
+    require(lineSpeed < 0.1, "the car stands while it is held");
+    if (type > 0.5) {
+        require(!sparkCut, "held by its retard, no firing is cut");
+        require(meanAdvance < -10.0 && highAdvance < 0.0, "and the spark is late and stays so");
+    } else {
+        require(sparkCut, "held by its cuts, firings are cut (control)");
+    }
+    require(leftSeconds > 0.0 && leftSeconds < 1.5, "the brake let go, the car leaves");
+    require(lockedSeconds > 0.0, "and the clutch locks");
+    require(bogRpm > 0.5 * launchRpm, "without pulling the engine down");
+}
+
 /** Second gear high in the revs, first requested: a dual clutch refuses a
  * downshift that would over-rev the engine; a manual box lets the driver do
  * it (the money shift). Returns the gear engaged after the request. */
@@ -403,8 +507,14 @@ int main() {
         std::printf("dual-clutch upshift 1 -> 2 at 85 %% of redline, spark retard 20 and 0 deg, no cut\n");
         const auto jzRetard = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 20.0, 0.85, 0.0);
         const auto jzNoRetard = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 0.0, 0.85, 0.0);
-        std::printf("and with the default injection cut on top of the retard\n");
-        const auto jzCut = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 20.0, 0.85);
+        std::printf("and with an injection cut of 0.76 on top of the retard\n");
+        const auto jzCut = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 20.0, 0.85, 0.76);
+        const auto i5Cut = measureUpshift(findEngine(catalog, "I5"), enginelab::ShiftStyle::dualClutch, 20.0, 0.85,
+                                          0.76);
+        std::printf("the default intervention\n");
+        const auto jzDefault = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, -1.0, 0.85);
+        const auto i5Default = measureUpshift(findEngine(catalog, "I5"), enginelab::ShiftStyle::dualClutch, -1.0,
+                                              0.85);
 
         // Quickshifter: the ignition is cut for the authored length (one
         // frame of rounding), the ECU really drops the spark, and the drive
@@ -436,11 +546,22 @@ int main() {
             "the spark retard must shorten the push the wheel feels");
         require(jzNoRetard.gapSeconds == 0.0 && jzNoRetard.syncErrorShare < 0.03,
             "without it the hand-over still completes with no gap");
-        // Past the retard's floor the ECU cuts injection on a share of the
-        // firings, spread over the cylinders in firing order: those cycles
-        // misfire (the "DSG fart"), and the engine, making less torque
-        // still, pushes the wheel for less time.
+        // By default every firing is kept and lit past the map's -10 deg
+        // floor, one steady sound, and the engine falls in one go.
+        for (const auto* shift : { &jzDefault, &i5Default }) {
+            require(shift->misfiredCycles == 0, "a dual clutch's default upshift keeps every firing");
+            require(shift->lowestAdvance < -10.5, "and lights them past the map's floor");
+            require(shift->stalledSeconds < 0.0125, "and the engine falls to the new gear in one go");
+            require(shift->gapSeconds == 0.0 && shift->syncSeconds > 0.0 && shift->syncErrorShare < 0.03,
+                "with no gap, ending at the new gear's speed");
+        }
+        // Asked to, the ECU cuts injection on a share of the firings, spread
+        // over the cylinders in firing order: those cycles misfire, and the
+        // engine, making less torque still, pushes the wheel for less time.
         require(jzRetard.misfiredCycles == 0, "the retard alone must not misfire (control)");
+        // The clutch once followed the torque the cut had taken away and let
+        // go: the I5's speed stood still half-way (user report 2026-12-26).
+        require(i5Cut.stalledSeconds < 0.0125, "with firings cut, the engine still falls in one go");
         require(jzCut.misfiredCycles >= 4 && jzCut.misfiredCylinders >= 3,
             "a dual-clutch upshift's injection cut must drop firings across the cylinders");
         require(jzCut.pushImpulse < jzRetard.pushImpulse,
@@ -465,6 +586,13 @@ int main() {
             "a dual clutch must refuse a downshift that over-revs the engine");
         require(overRevDownshift(jz, enginelab::ShiftStyle::manual) == 0,
             "a manual box lets the driver over-rev on a downshift");
+
+        std::printf("launch control without a clutch pedal, 4,000 rpm\n");
+        const auto& k20 = findEngine(catalog, "K20");
+        for (const auto style : { enginelab::ShiftStyle::dualClutch, enginelab::ShiftStyle::automatedManual,
+                                  enginelab::ShiftStyle::cvt })
+            checkPilotedLaunch(k20, style, 0.0);
+        checkPilotedLaunch(k20, enginelab::ShiftStyle::dualClutch, 1.0);
 
         // An automated manual: one clutch, worked by the gearbox. It
         // ignores the pedal and starts on its own clutch, as a dual clutch

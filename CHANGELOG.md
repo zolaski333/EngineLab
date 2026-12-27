@@ -15,9 +15,20 @@ file formats, always with an in-memory migration).
 - **The turbo is connected.** The 3-D view draws the charge pipe from the
   compressor to the intake, through an intercooler when the engine has one.
   These pipes are a drawing: the simulator holds the charge as one volume.
+- **Launch control without a clutch pedal**: on a dual clutch, an automated
+  manual or a wet-clutch CVT, hold the brake and the throttle, then let the
+  brake go. These gearboxes used to load the engine far below its launch speed.
+- **Two types of launch control** (*Equipment* and the ECU tuner's *Limits*,
+  `limits.launch_type`): *Cut*, the limiter's hard stammer as before and still
+  the default, or *Retard*, every firing kept and lit late.
 
 ### Changed
 
+- **A dual clutch's upshift keeps every firing**: the spark goes up to 40°
+  after top dead centre in place of cutting three injections in four, and the
+  engine falls to the new gear in one go. An engine already saved keeps its
+  own figures: for the new shift, set *Upshift retard* to 40° and *Upshift
+  torque cut* to 0 % in its gearbox.
 - **The engine looks cast, not cut out of boxes** (*Solid* view): rounded
   blocks, heads and covers, ribs, cooling fins on the air-cooled engines,
   bolted timing covers and sumps.

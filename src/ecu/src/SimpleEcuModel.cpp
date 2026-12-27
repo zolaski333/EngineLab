@@ -166,6 +166,17 @@ double launchControlRpm(const calibration::CalibrationSnapshot& calibration) noe
         0.0, calibration::ecuLimits::maximumRevLimitRpm);
 }
 
+bool launchControlRetards(const EngineConfig& config,
+                          const calibration::CalibrationSnapshot& calibration) noexcept {
+    if (config.fuel == FuelType::diesel || calibration.scalarOr(calibration::keys::launchType, 0.0) < 0.5)
+        return false;
+    const auto antiLagLaunches = config.forcedInduction.enabled
+        && config.forcedInduction.type == ForcedInductionType::turbocharger
+        && calibration.scalarOr(calibration::keys::antiLagEnabled, 0.0) >= 0.5
+        && calibration.scalarOr(calibration::keys::antiLagMode, 0.0) >= 0.5;
+    return !antiLagLaunches;
+}
+
 double overboostCutMarginKpa(const calibration::CalibrationSnapshot& calibration) noexcept {
     return std::clamp(calibration.scalarOr(calibration::keys::overboostCut,
                                            calibration::ecuLimits::defaultOverboostCutMarginKpa),
@@ -213,7 +224,13 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     const auto launchRpm = launchControlRpm(*calibrationSnapshot);
     const auto launchActive = launchRpm > 0.0 && state.gear >= 0
         && state.vehicleSpeedMps < launchControlReleaseSpeedMps && controls.throttle > 0.5;
-    const auto cutRpm = launchActive ? std::min(revLimit, launchRpm) : revLimit;
+    // Held by its retard, the limiter only stands behind it: its band starts
+    // 180 rpm above the launch speed instead of 220 below (less on a slow
+    // engine).
+    const auto launchRetards = launchActive && launchControlRetards(config, *calibrationSnapshot);
+    const auto launchBandScale = std::min(1.0, launchRpm / 2'450.0);
+    const auto cutRpm = !launchActive ? revLimit
+        : std::min(revLimit, launchRetards ? launchRpm + 400.0 * launchBandScale : launchRpm);
     // The limiter's bands are a car's 220 and 180 rpm, the radial's 9 % and
     // 7 % of its 2,450 below that: a 750 rpm marine six cut fuel from 530 rpm
     // and sat on its limiter at its full-load speed (journal 2026-10-30).
@@ -584,10 +601,54 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     knockRetardShare_.store(knockRetardShare, std::memory_order_relaxed);
     const auto knockRetardDegrees = knockRetardShare * knockRetardGainDegrees(*calibrationSnapshot);
     mappedAdvance = std::clamp(mappedAdvance - knockRetardDegrees
-        - std::max(0.0, controls.shiftSparkRetardDegrees)
         - std::max(0.0, state.coolantTemperatureC - 108.0) * 0.20,
         calibration::ecuLimits::minimumIgnitionAdvanceDegrees,
         calibration::ecuLimits::maximumIgnitionAdvanceDegrees);
+    // A dual clutch's upshift goes past the map's floor: held at -10 deg, the
+    // spark left so much torque that three firings in four had to be cut.
+    if (controls.shiftSparkRetardDegrees > 0.0 && config.fuel != FuelType::diesel)
+        mappedAdvance = std::max(mappedAdvance - controls.shiftSparkRetardDegrees,
+                                 -calibration::ecuLimits::maximumShiftSparkAtdcDegrees);
+    // Launch control by retard, as an electronic throttle's ECU does it: every
+    // firing kept. The spark is the fast hand (from the map's advance under
+    // the launch speed to launchSparkAtdcDegrees over it), the plate the slow
+    // one: it closes until the engine sits on the launch speed with the spark
+    // near its latest, which makes the sound. The speed is read ahead by its
+    // rate, for the plate and the manifold's lag.
+    auto launchRetardHolding = launchRetards && !controls.starterEngaged && controls.ignitionEnabled
+        && launchRetardHolding_.load(std::memory_order_relaxed);
+    auto launchRetardAir = launchRetardAir_.load(std::memory_order_relaxed);
+    auto launchRetardDegrees = 0.0;
+    if (launchRetards && !controls.starterEngaged && controls.ignitionEnabled) {
+        constexpr double leadSeconds = 0.10;
+        constexpr double holdingAirShare = 0.12;   // the plate's first guess
+        constexpr double minimumAirShare = 0.03;
+        constexpr double holdingSparkShare = 0.10; // of the map's advance, on the speed
+        // The plate moves by a share of itself: 0.05 to 0.11 of it holds a
+        // free engine, and a fixed rate drove it shut and open again, the
+        // spark swinging over 50 deg with it (journal 2026-12-27).
+        constexpr double airGainPerSecond = 1.5;
+        const auto band = 500.0 * launchBandScale;
+        const auto shortfall = (std::min(revLimit, launchRpm) - state.rpm - idleRpmRatePerSecond * leadSeconds) / band;
+        if (!launchRetardHolding && shortfall <= 1.0) {
+            launchRetardHolding = true;
+            launchRetardAir = holdingAirShare;
+        } else if (launchRetardHolding && shortfall >= 1.3) {
+            // The clutch has taken the engine down: it gets all its torque.
+            launchRetardHolding = false;
+        }
+        if (launchRetardHolding) {
+            launchRetardAir = std::clamp(
+                launchRetardAir * std::exp(airGainPerSecond * std::clamp(shortfall, -1.0, 1.0) * idleDt),
+                minimumAirShare, 1.0);
+            const auto sparkShare = std::clamp(holdingSparkShare + shortfall, 0.0, 1.0);
+            const auto held = std::lerp(-calibration::ecuLimits::launchSparkAtdcDegrees, mappedAdvance, sparkShare);
+            launchRetardDegrees = std::max(0.0, mappedAdvance - held);
+        }
+    }
+    if (!launchRetardHolding) launchRetardAir = 1.0;
+    launchRetardHolding_.store(launchRetardHolding, std::memory_order_relaxed);
+    launchRetardAir_.store(launchRetardAir, std::memory_order_relaxed);
     // A cranking-retard clamp (`rpm < 500 -> advance <= 4 deg`) was tried here
     // to cure the radial R5's start kickback and is deliberately NOT kept: the
     // real cause was starter sizing (see EngineSimulator), and measured with
@@ -948,6 +1009,13 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
              lambdaLearningAllowed,
              decelerationFuelResumeEvent };
     command.revLimitRpm = revLimit;
+    command.launchControlRpm = launchRpm > 0.0 ? std::min(revLimit, launchRpm) : 0.0;
+    if (launchRetardHolding) {
+        command.ignitionAdvanceDegrees = mappedAdvance - launchRetardDegrees;
+        command.effectiveThrottle *= launchRetardAir;
+        // The plate moves all the time: no settled mixture to learn from.
+        command.lambdaLearningAllowed = false;
+    }
     // Telemetry only: the maps' values and each correction above.
     const auto coolantExcessC = std::max(0.0, state.coolantTemperatureC - 108.0);
     const auto fuelAfrScale = config.fuel == FuelType::diesel ? 1.0
@@ -969,6 +1037,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
         .coolantEnrichmentAfr = coolantExcessC * 0.025 * fuelAfrScale,
         .fuelCorrection = fuelCorrection,
         .boostTargetGaugeKpa = -1.0,
+        .launchRetardDegrees = launchRetardDegrees,
     };
     command.softLimiterDeeperCut = deeperCut;
     // A dual clutch's upshift asks for less torque than the retard floor
@@ -1176,7 +1245,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
             ? static_cast<std::uint32_t>(ActiveLimit::knockRetard) : 0U)
         | (state.coolantTemperatureC > 108.0
             ? static_cast<std::uint32_t>(ActiveLimit::coolantProtection) : 0U)
-        | (launchActive && (softLimit || limiterActive)
+        | (launchActive && (softLimit || limiterActive || launchRetardHolding)
             ? static_cast<std::uint32_t>(ActiveLimit::launchControl) : 0U)
         | (overboostActive ? static_cast<std::uint32_t>(ActiveLimit::overboostCut) : 0U);
     return command;

@@ -47,10 +47,12 @@ constexpr std::string_view minusSign = "\xe2\x88\x92";
     if (state.antiLagActive) return line + ": anti-lag sets the spark";
     if (state.exhaustAfterfireOverrunActive) return line + ": pops and bangs set the spark";
     const auto corrections = read.sparkTrimDegrees - read.knockLimitRetardDegrees - read.knockControlRetardDegrees
-        - read.shiftRetardDegrees - read.coolantRetardDegrees - read.nitrousRetardDegrees;
+        - read.shiftRetardDegrees - read.coolantRetardDegrees - read.nitrousRetardDegrees
+        - read.launchRetardDegrees;
     const auto why = reasons({ { "the engine's knock limit", -read.knockLimitRetardDegrees },
                                { "knock control", -read.knockControlRetardDegrees },
                                { "gear change", -read.shiftRetardDegrees },
+                               { "launch control", -read.launchRetardDegrees },
                                { "hot coolant", -read.coolantRetardDegrees },
                                { "nitrous", -read.nitrousRetardDegrees },
                                { "live trim", read.sparkTrimDegrees },

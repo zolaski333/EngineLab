@@ -1002,11 +1002,29 @@ public:
         : TableSection(utf8("LAUNCH CONTROL"),
                        { { "Launch speed", " rpm", 0.0, calibration::ecuLimits::maximumRevLimitRpm, 100.0, 0,
                            "Standing in gear under throttle, the engine is held at this speed until the clutch "
-                           "bites: 0 is off." } },
-                       { calibration::keys::launchLimit }, { 1.0 }) {}
+                           "bites: 0 is off. A gearbox without a clutch pedal launches off the brake: hold it, open "
+                           "the throttle, then let it go." } },
+                       { calibration::keys::launchLimit }, { 1.0 }),
+          type_(juce::StringArray { "Cut", "Retard" }) {
+        type_.setOptionTooltip(0, utf8("Cut: the limiter cuts the spark and the fuel at the launch speed, a hard "
+                                       "stammer."));
+        type_.setOptionTooltip(1, utf8("Retard: every firing is kept and lit late, a steady deep note. With "
+                                       "anti-lag armed in launch mode, launch control cuts instead."));
+        type_.onChange = [this](int index) {
+            if (locked_ || !store_) return;
+            (void)EquipmentWindow::publishScalar(*store_, calibration::keys::launchType, index == 1 ? 1.0 : 0.0);
+            readTables(true);
+        };
+        addChildComponent(type_);
+    }
 
     [[nodiscard]] int preferredHeight() const override {
-        return headerHeight + (carried_ ? fields_.height() : 0);
+        return headerHeight + (carried_ ? fields_.height() + (typed_ ? 34 + rowGap : 0) : 0);
+    }
+
+    void setLocked(bool locked) override {
+        TableSection::setLocked(locked);
+        type_.setEnabled(!locked);
     }
 
     void setState(const EngineState& state) override {
@@ -1023,8 +1041,24 @@ public:
 
     void resized() override {
         auto area = body();
-        if (carried_) fields_.layout(area);
+        if (!carried_) return;
+        fields_.layout(area);
+        if (typed_) type_.setBounds(area.removeFromTop(34).removeFromLeft(220));
     }
+
+private:
+    void tablesChanged(const calibration::CalibrationSnapshot& snapshot) override {
+        // A diesel has no spark to retard: its tables carry no type.
+        const auto type = snapshot.scalar(calibration::keys::launchType);
+        type_.setSelected(type.value_or(0.0) >= 0.5 ? 1 : 0);
+        type_.setVisible(type.has_value());
+        if (type.has_value() == typed_) return;
+        typed_ = type.has_value();
+        layoutChanged();
+    }
+
+    ui::SegmentedControl type_;
+    bool typed_ { false };
 };
 
 } // namespace

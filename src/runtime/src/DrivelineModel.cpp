@@ -1,4 +1,5 @@
 #include <enginelab/runtime/DrivelineModel.hpp>
+#include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/runtime/ShiftSchedule.hpp>
 #include <enginelab/runtime/VariatorControl.hpp>
 #include <array>
@@ -152,8 +153,33 @@ double DrivelineModel::dualClutchLaunchPressure(const EngineState& engineState,
     else if (!launchClutchLocked_ && engagedGear_ >= 0 && launchClutchPressure_ > 0.9
              && engineState.rpm > 1.2 * idleRpm && std::abs(lastClutchSlipRpm_) < lockBandRpm)
         launchClutchLocked_ = true;
+    // Launch control: the brake and the throttle down together on the line
+    // hold the clutch open, so the engine rises to the ECU's launch speed;
+    // letting the brake go starts the car on it. Without it the clutch bit at
+    // once against the brake and the engine sat at 1,750 rpm (journal
+    // 2026-12-27). It arms where the ECU's does: a forward gear, the pedal
+    // past half, under its release speed.
+    const auto pedal = driverThrottle_ >= 0.0 ? driverThrottle_ : engineState.throttle;
+    const auto launchArmed = engineState.launchControlRpm > 0.0 && engagedGear_ >= 0 && pedal > 0.5;
+    const auto heldOnTheLine = launchArmed && brakePressure > 0.2
+        && std::abs(vehicleSpeedMps_) < launchControlReleaseSpeedMps;
+    if (heldOnTheLine) {
+        launchControlStart_ = true;
+        launchClutchLocked_ = false;
+    } else if (!launchArmed || launchClutchLocked_) {
+        launchControlStart_ = false;
+    }
     auto target = 1.0;
-    if (!launchClutchLocked_) {
+    if (heldOnTheLine) {
+        target = 0.0;
+    } else if (launchControlStart_) {
+        // It shuts between 0.7 of the launch speed and the launch speed: the
+        // engine settles where the clutch carries its torque, and climbs with
+        // the car from there. The ordinary law below shuts it fully from
+        // 38 % of the redline and would pull the engine down at once.
+        const auto bite = std::max(1.05 * idleRpm, 0.7 * engineState.launchControlRpm);
+        target = smoothStep((engineState.rpm - bite) / std::max(100.0, engineState.launchControlRpm - bite));
+    } else if (!launchClutchLocked_) {
         // The launch speed rises with the throttle, to about 38 % of the
         // redline at full throttle; the clutch is fully shut there.
         const auto throttle = std::clamp(engineState.throttle, 0.0, 1.0);
@@ -297,6 +323,9 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         resyncReferenceSlipRpm_ = 0.0;
         shiftAction_ = chooseShiftAction(clutchPedal);
         handOverReferenceSlipRadPerSecond_ = 0.0;
+        handOverCapacityNm_ = 0.0;
+        handOverProgress_ = 0.0;
+        handOverLoaded_ = shiftTargetGear_ > shiftFromGear_ && engineDriveTorque > 0.0;
         automatedTorqueGone_ = !(transmission.shiftStyle == ShiftStyle::automatedManual
             && shiftAction_ == ShiftAction::timed && shiftFromGear_ >= 0
             && shiftTargetGear_ > shiftFromGear_);
@@ -354,8 +383,7 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         // The oncoming clutch takes the drive at once: no torque gap. Its
         // pressure is held to carry the engine's torque plus what pulls the
         // engine down to the new gear's speed over shiftDurationSeconds; the
-        // engine's torque is not reduced meanwhile, so the wheel feels that
-        // released inertia as a push.
+        // wheel feels that released inertia as a push.
         shiftElapsedSeconds_ += dt;
         engagedGear_ = shiftTargetGear_;
         const auto slipOmega = engineOmega
@@ -367,21 +395,32 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
         const auto syncTorque = engineInertiaKgM2_ * handOverReferenceSlipRadPerSecond_
             / std::max(0.02, transmission.shiftDurationSeconds);
         const auto neededCapacity = std::abs(engineDriveTorque) + syncTorque;
+        // A loaded upshift, until the driver lifts. Its own intervention takes
+        // the torque away, a cycle late in engineDriveTorque: a clutch that
+        // followed it down let go of the engine half-way, whose speed then
+        // stood still and rose again (I5, 0.91 to 0.61 of its capacity,
+        // journal 2026-12-27). It keeps what it took at the start.
+        constexpr double liftedPedal = 0.05;
+        if ((driverThrottle_ >= 0.0 ? driverThrottle_ : engineState.throttle) < liftedPedal)
+            handOverLoaded_ = false;
+        handOverCapacityNm_ = handOverLoaded_ ? std::max(handOverCapacityNm_, neededCapacity) : neededCapacity;
         effectiveClutch = clutchPedal * std::clamp(
-            neededCapacity / std::max(1.0, transmission.maxClutchTorqueNm), 0.0, 1.0);
+            handOverCapacityNm_ / std::max(1.0, transmission.maxClutchTorqueNm), 0.0, 1.0);
         shiftProgress = std::clamp(
             1.0 - std::abs(slipOmega) / handOverReferenceSlipRadPerSecond_, 0.0, 1.0);
-        // A loaded upshift: the ECU retards the spark while the clutch pulls
-        // the engine down, and gives it back as the speeds meet, as a dual
-        // clutch's torque intervention does.
-        // Past the retard's floor the ECU meets the rest of the request by
-        // cutting injection on a share of the firings.
-        if (shiftTargetGear_ > shiftFromGear_ && engineDriveTorque > 0.0) {
-            const auto release = synchronisationTorqueRelease(1.0 - shiftProgress);
+        // The ECU retards the spark while the clutch pulls the engine down.
+        // The whole retard is held, one steady sound, until the speeds are
+        // heldShare met, then given back. The injection cut is all or
+        // nothing: a share that moves from frame to frame breaks its pattern
+        // over the firings.
+        if (handOverLoaded_) {
+            constexpr double heldShare = 0.7;
+            handOverProgress_ = std::max(handOverProgress_, shiftProgress);
+            const auto release = synchronisationTorqueRelease((1.0 - handOverProgress_) / (1.0 - heldShare));
             output.sparkRetardDegrees = std::max(0.0, transmission.dualClutchUpshiftRetardDegrees)
                 * release;
-            output.cylinderCutFraction = std::clamp(
-                transmission.dualClutchUpshiftCylinderCutFraction, 0.0, 1.0) * release;
+            output.cylinderCutFraction = handOverProgress_ < heldShare
+                ? std::clamp(transmission.dualClutchUpshiftCylinderCutFraction, 0.0, 1.0) : 0.0;
         }
         if (std::abs(slipOmega) <= lockBandOmega
                 || shiftElapsedSeconds_ >= 4.0 * transmission.shiftDurationSeconds) {

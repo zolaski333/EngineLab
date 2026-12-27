@@ -895,6 +895,25 @@ int main() {
             require(antiLag() == 0.0, "and one more click switches it off");
             equipment.setEngine(petrol->config, store);
         }
+        // Launch control's type: one click between its cut and its retard.
+        {
+            const auto type = [&store] {
+                return store->snapshot()->scalar(calibration::keys::launchType).value_or(-1.0);
+            };
+            // The window's last choice: only the engine brake, which has none,
+            // comes after launch control.
+            const auto choices = findAll(root, [](juce::Component& child) {
+                return dynamic_cast<enginelab::ui::SegmentedControl*>(&child) != nullptr;
+            });
+            require(!choices.empty(), "the window has its choices");
+            auto* choice = dynamic_cast<enginelab::ui::SegmentedControl*>(choices.back());
+            require(choice->isShowing() && choice->selected() == 0 && type() == 0.0,
+                    "launch control cuts by default");
+            choice->setSelected(1, juce::sendNotificationSync);
+            require(type() == 1.0, "one click holds it by a late spark");
+            choice->setSelected(0, juce::sendNotificationSync);
+            require(type() == 0.0, "and one more by the limiter's cuts");
+        }
         // The active valve, in one click: a bypass around the last silencer.
         button("Fit a bypass valve")->onClick();
         require(engines.size() == 1U && enginelab::exhaustValveFitted(engines.back()),

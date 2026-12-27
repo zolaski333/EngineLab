@@ -2723,6 +2723,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         state_.ecuSoftRevLimiterActive = ecuCommand.softRevLimiterActive;
         state_.ecuHardRevLimiterActive = ecuCommand.hardRevLimiterActive;
         state_.activeRevLimitRpm = ecuCommand.revLimitRpm;
+        state_.launchControlRpm = ecuCommand.launchControlRpm;
         state_.activeLimits = ecuCommand.activeLimits;
         state_.ecuMapReadout = ecuCommand.mapReadout;
         state_.ecuMapReadout.boostTargetGaugeKpa = ecuCommand.boostTargetGaugeKpa;

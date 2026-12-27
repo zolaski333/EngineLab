@@ -156,6 +156,16 @@ constexpr double seaLevelPressureKpa = 101.325;
     } };
 }
 
+/** How launch control holds its speed; the limiter's cut unless chosen. */
+[[nodiscard]] ScalarCalibration launchTypeSetting() {
+    return { metadata(std::string(keys::launchType), "Launch control type",
+                      "0 cut: the limiter cuts spark and fuel at the launch speed, a hard stammer. 1 retard: every "
+                      "firing is kept and lit late while the throttle plate is held part shut, a steady deep note. "
+                      "Anti-lag in launch mode brings its own late spark: launch control then cuts.",
+                      CalibrationUnit::dimensionless, 0.0, 1.0, 0),
+             0.0 };
+}
+
 /** The pops-and-bangs map's limits, all off: they bound the late-spark
     overrun strategy the Audio workshop switches on, and do nothing while it
     is off. */
@@ -330,6 +340,7 @@ CalibrationDraft makeDefaultEcuCalibration(const EngineConfig& config) {
                  CalibrationUnit::revolutionsPerMinute, 0.0, ecuLimits::maximumRevLimitRpm, 0),
         0.0
     });
+    if (!diesel) draft.set(launchTypeSetting());
     if (turbocharged(config)) {
         // The configuration's wastegate ratio is a sea-level ratio, so the
         // same gauge boost: flat, the controller holds what it always held.
@@ -406,6 +417,13 @@ bool syncEquipmentSettings(CalibrationDraft& draft, const EngineConfig& config) 
             }
         }
     }
+    // Launch control's type, cut: what tables saved before it did.
+    if (config.fuel == FuelType::diesel) {
+        changed = draft.erase(keys::launchType) || changed;
+    } else if (draft.find(keys::launchType) == nullptr) {
+        draft.set(launchTypeSetting());
+        changed = true;
+    }
     // The pops' limits, off: tables saved before them take them at zero,
     // which is the map they already ran.
     if (afterfireCapable(config)) {
@@ -435,6 +453,7 @@ bool equipmentSettingsInStep(const CalibrationSnapshot& snapshot, const EngineCo
     if (turbocharged(config)
         && (snapshot.find(keys::boostTargetGauge) == nullptr || snapshot.find(keys::overboostCut) == nullptr))
         return false;
+    if ((snapshot.find(keys::launchType) != nullptr) != (config.fuel != FuelType::diesel)) return false;
     const auto capable = antiLagCapable(config);
     for (const auto key : antiLagKeys)
         if ((snapshot.find(key) != nullptr) != capable) return false;

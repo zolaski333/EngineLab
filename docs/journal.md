@@ -5,6 +5,18 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — a user's report: the dual clutch's upshift stammers, no launch control on an automatic
+
+- `ShiftTransientHarness --style dual_clutch --dct-cut 0|0.76|1 --trace`, 0.17.0's code, first upshift at 86 % of redline. At the default 0.76 about three firings in four are lost, from 25-30 ms after the shift; a cut cylinder keeps ~30 of ~107 mg (port film) and misfires.
+- The cut share was ramped with the slip: replayed, the error diffusion then drops firings in no regular order (a constant 0.76 gives `X...X...`). Hand-over 141 / 150 / 154 ms on the I5 at 0 / 0.76 / 1, 79 / 87 / 100 on the K20, 54 / 63 / 54 on the 2JZ: the cut does not shorten it.
+- I5: the engine falls to ~5,000 rpm, stands ~20 ms and climbs (4,977 to 5,011), then falls again, the clutch's pressure following the averaged torque (0.909 to 0.61-0.66). Not clear on the K20 or the 2JZ.
+- Launch control at 4,000 rpm, K20A, first gear, brake and full throttle: manual and sequential hold 3,928 rpm (mean); dual clutch, automated manual and CVT stay at ~1,750, their own clutch loading the engine under the launch speed.
+- After: every firing kept, lit up to 40° after TDC and held to 70 % of the slip, the clutch keeping its capacity; the default cut goes from 0.76 (2026-11-06, one forum source) to 0. Hand-over, slip over: I5 108 ms (was 154), K20 79 (was 91), 2JZ 54 (was 67), no misfire, speed falling at every frame.
+- Launch control off the brake: K20A set at 4,000 holds 3,925 on the three gearboxes, clutch locked 1.6 s after the brake.
+- Launch by retard, dual clutch, 8 engines (1,500 to 6,000 rpm): held within 1.3 %, spread 13-58 rpm (57-74 by cuts on four), spark -21 to -25°, flare of 190-430 rpm before it settles. First gains: plate shut then open, spark from -30 to +19° (a fixed plate rate, a too wide first guess).
+- Its price: a free engine lit at -20° needs 28-47 kPa, so the plate stays at 5-11 % and a turbo builds no boost. I5: 8 dB quieter than by cuts, 44 km/h 2 s after the brake against 51; K20 +1 dB, 40 against 41. Anti-lag's launch mode is the way to boost.
+- 42 related tests of 153 run, not the full ctest. **Not listened to**; real time not measured; not tried in the application.
+
 ## 2026-12-26 — 3-D view: castings, intake, charge pipes, exhaust fittings, shadows
 
 - Drawn on the same solids: every duct of 17 of the 18 engines is where it was, to 0.01 mm; the 13B's moved, its ports being corrected. Route counts unchanged (2 clashes, 0 self, 0 engine, 15 tight bends, 2 stretched). No simulation or audio file changed.

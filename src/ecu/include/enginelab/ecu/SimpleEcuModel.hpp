@@ -30,6 +30,12 @@ namespace enginelab {
 [[nodiscard]] double knockRetardGainDegrees(const calibration::CalibrationSnapshot& calibration) noexcept;
 /** Launch control's rev limit (calibration `limits.launch_rpm`); 0 = off. */
 [[nodiscard]] double launchControlRpm(const calibration::CalibrationSnapshot& calibration) noexcept;
+/** Whether launch control holds its speed by a late spark (calibration
+ *  `limits.launch_type`) rather than by the limiter's cuts: a spark engine,
+ *  and not while anti-lag is armed in its launch mode, which brings its own
+ *  late spark and needs the plate open to build boost. */
+[[nodiscard]] bool launchControlRetards(const EngineConfig& config,
+                                        const calibration::CalibrationSnapshot& calibration) noexcept;
 /** The overboost cut's margin over the boost target, gauge kPa (calibration
  *  `limits.overboost_kpa`, 0 when the calibration has none); 0 = off. */
 [[nodiscard]] double overboostCutMarginKpa(const calibration::CalibrationSnapshot& calibration) noexcept;
@@ -64,6 +70,8 @@ public:
         lambdaLearningHoldSeconds_.store(0.0, std::memory_order_relaxed);
         limiterReleaseTime_.store(0.0, std::memory_order_relaxed);
         softLimiterSince_.store(-1.0, std::memory_order_relaxed);
+        launchRetardHolding_.store(false, std::memory_order_relaxed);
+        launchRetardAir_.store(1.0, std::memory_order_relaxed);
         previousThrottle_.store(0.0, std::memory_order_relaxed);
         accelerationFuelEnrichment_.store(0.0, std::memory_order_relaxed);
         idleIntegral_.store(0.0, std::memory_order_relaxed);
@@ -146,6 +154,10 @@ private:
     mutable std::atomic<double> limiterReleaseTime_ { 0.0 };
     /** When the soft limiter's cut last began; negative while it is off. */
     mutable std::atomic<double> softLimiterSince_ { -1.0 };
+    /** Launch control by retard: whether it holds the engine, and the share
+     *  of the driver's throttle it leaves open. */
+    mutable std::atomic<bool> launchRetardHolding_ { false };
+    mutable std::atomic<double> launchRetardAir_ { 1.0 };
     mutable std::atomic<double> previousThrottle_ { 0.0 };
     mutable std::atomic<double> accelerationFuelEnrichment_ { 0.0 };
     mutable std::atomic<double> idleIntegral_ { 0.0 };

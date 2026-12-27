@@ -16,6 +16,10 @@ inline constexpr std::string_view revLimit = "limits.rev_rpm";
 // Launch control (two-step): the rev limit while the vehicle stands in gear
 // under throttle. Zero: off.
 inline constexpr std::string_view launchLimit = "limits.launch_rpm";
+// How launch control holds that speed, on a spark engine: 0 cut (the limiter's
+// spark and fuel cuts), 1 retard (every firing kept, lit late). Absent (a
+// diesel, or tables saved before it): cut.
+inline constexpr std::string_view launchType = "limits.launch_type";
 // Turbocharged engines: the fuel is cut while the manifold's gauge pressure
 // runs this far past the boost target, and given back at half of it. Zero:
 // off. Absent (saved tables from before it): the default margin.
@@ -138,6 +142,12 @@ inline constexpr double antiLagMaximumCutFraction = 0.90;
 inline constexpr double antiLagDecoupledExitSeconds = 1.0;
 // Back above this driver's throttle, a timed-out anti-lag re-arms.
 inline constexpr double antiLagRearmThrottle = 0.30;
+// The latest spark a gear change's retard may ask for, past the map's floor
+// above: the flame is then still burning when the exhaust valve opens.
+inline constexpr double maximumShiftSparkAtdcDegrees = 40.0;
+// Launch control by retard: its latest spark, after top dead centre. A
+// choice: the makers' calibrations are not published.
+inline constexpr double launchSparkAtdcDegrees = 30.0;
 // The pops-and-bangs map's limits: a minute of pops on one lift, and a
 // coolant threshold up to a boiling pressurised system's.
 inline constexpr double maximumAfterfireSeconds = 60.0;

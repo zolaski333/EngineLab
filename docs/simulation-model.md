@@ -1240,18 +1240,20 @@ edit, taken live.
   with no torque gap. Its pressure carries the engine's torque plus what pulls
   the engine down to the new speed over `shift_duration_s`. Under drive, the
   ECU retards the spark by up to `dual_clutch_upshift_retard_deg` (default
-  20°, taken off the mapped advance within its -10° floor) while the clutch
-  pulls the engine down, and gives it back with the same speed-matched
-  release as a manual shift's torque cut. The engine, making less torque,
-  reaches the new speed sooner; the clutch's torque does not drop where it is
-  already at its capacity (the 2JZ at 70-85 % of redline), so the push keeps
-  its peak and is only shorter (journal). Production calibrations are not
-  published: the 20° is a choice. Past the retard's floor the ECU also cuts
-  injection on a share of the firings, `dual_clutch_upshift_cylinder_cut`
-  (default 0.76, released with the retard): that is the "DSG fart". A Bosch
-  ME7 asks for about 24 % of the torque during the shift and suppresses
-  injection where the latest spark still leaves too much (NefMoto forum,
-  "Launch control and DSG farts", one tuner's log). The simulator spreads the
+  40°, taken off the mapped advance, past the map's -10° floor and down to
+  40° after top dead centre) while the clutch pulls the engine down. The
+  retard is held whole until 70 % of the speed gap is gone, then given back
+  with the same speed-matched release as a manual shift's torque cut, and the
+  clutch keeps the most torque it has carried until the end: following the
+  torque an injection cut had just taken away, it let the engine stand still
+  half-way (journal 2026-12-27). Every firing is kept, which is meant to make
+  the "DSG fart" one steady sound. Production calibrations are not published:
+  the 40° and the 70 % are choices. On demand the ECU also cuts injection on a
+  share of the firings, `dual_clutch_upshift_cylinder_cut` (default 0; 0.76
+  up to 0.17.0, a constant share until the 70 %, then none). A Bosch ME7
+  asks for about 24 % of the torque during the shift and suppresses injection
+  where the latest spark still leaves too much (NefMoto forum, "Launch control
+  and DSG farts", one tuner's log). The simulator spreads the
   cut pulses over the engine as an error-diffusion sequence in firing order,
   each cylinder counting its own injection starts, decided at a cylinder's
   injection start for the whole cycle. The spark still fires, on air. A port
@@ -1260,15 +1262,19 @@ edit, taken live.
   gearbox runs its own launch clutch. At idle, foot off, it holds a creep
   torque (25 Nm, or 5 % of the clutch's capacity if lower), released on the
   brake. With the throttle open it closes with the engine's speed, fully at a
-  launch speed that rises with the throttle to 38 % of the redline. It opens
+  launch speed that rises with the throttle to 38 % of the redline. With
+  launch control set, brake and throttle held together on the line keep it
+  open and the engine at the launch speed; the brake let go, it closes between
+  0.7 of that speed and that speed, until it locks or the pedal lifts. It opens
   before the engine stalls, stays shut once in sync above 1.2 × idle, and
   opens again below 1.1 × idle. It fills in 0.10 s and dumps in 0.03 s (not
   measured). A downshift that would land the engine above the active rev
   limit goes only as far as the lowest gear that does not; a manual or
   sequential box lets the driver over-rev.
 - `automated_manual`: one clutch the gearbox works itself (an AMT: a
-  Selespeed, an SMG, a truck's). It has the dual clutch's own launch clutch,
-  creep and over-rev protection, and no pedal, but its upshift is the manual
+  Selespeed, an SMG, a truck's). It has the dual clutch's own launch clutch
+  (launch control included), creep and over-rev protection, and no pedal, but
+  its upshift is the manual
   way, with the controller cutting for the driver: fuel and spark are cut at
   the start with the clutch still shut (whatever `shift_torque_cut_fraction`
   says: the driver's foot stays down, and a part cut flared the engine onto
@@ -1365,10 +1371,10 @@ out over 20 ms, so the clutch stays locked as the ratio moves. Gearboxes with
 fixed ratios are bit-for-bit unchanged.
 
 It starts on its own clutch; the pedal does not reach it. A wet start clutch
-(default) is the dual clutch's launch clutch: it creeps at idle and stops on
-the brake. With `centrifugal_clutch: true` (a scooter's), the clutch is open
+(default) is the dual clutch's launch clutch, launch control included: it
+creeps at idle and stops on the brake. With `centrifugal_clutch: true` (a scooter's), the clutch is open
 at idle, bites at `centrifugal_clutch_engage_rpm` (0: 1.7 × idle) and is shut
-at 1.35 × that, a smooth step between. There is no torque converter. The
+at 1.35 × that, a smooth step between; launch control cannot hold it open. There is no torque converter. The
 parts `car_cvt` (2.5-0.4, final 5.0) and `scooter_cvt` (2.6-0.85, final 9.4)
 are typical ranges, not a specific unit's. Any gearbox can be switched to a
 CVT live from the gearbox inspector; the variator takes the gear's ratio.

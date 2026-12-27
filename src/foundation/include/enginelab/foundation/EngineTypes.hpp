@@ -1108,18 +1108,19 @@ struct TransmissionConfig final {
     double quickshifterCutSeconds { 0.065 };
     bool autoBlipper { true };
     /** A dual clutch's torque intervention on a loaded upshift: the ECU
-     * retards the spark by up to this much while the oncoming clutch pulls
-     * the engine down, released as the speeds meet (0 = none). Production
-     * calibrations are not published; the default is a choice. */
-    double dualClutchUpshiftRetardDegrees { 20.0 };
-    /** The rest of that intervention: the share of the engine's torque the
-     * gearbox asks to remove, which the ECU meets past its retard floor by
-     * suppressing injection on that share of the firings, spread in firing
-     * order (Bosch ME7: a dual clutch asks for ~24 % of the torque during
-     * an upshift, and the cut, not the retard, makes the "fart"; NefMoto
-     * forum, "Launch control and DSG farts", 2021). Released with the
-     * retard as the speeds meet. 0 = retard only. */
-    double dualClutchUpshiftCylinderCutFraction { 0.76 };
+     * retards the spark by this much while the oncoming clutch pulls the
+     * engine down, given back as the speeds meet (0 = none). Every firing is
+     * kept and burns late, into the opening exhaust valve: the "fart", at the
+     * firing rate. Production calibrations are not published; the default is
+     * a choice. */
+    double dualClutchUpshiftRetardDegrees { 40.0 };
+    /** On top of it, the share of the firings whose injection the ECU
+     * suppresses, spread in firing order, for as long as the retard is held.
+     * 0 (the default): none. Tuners hold that the cut makes the "fart"
+     * (NefMoto forum, "Launch control and DSG farts", 2021); at 0.76, three
+     * firings in four lost, a user heard a broken stammer instead of one
+     * steady note (2026-12-26). */
+    double dualClutchUpshiftCylinderCutFraction { 0.0 };
     /** A CVT's start clutch: centrifugal (a scooter's: open at idle, no
      * creep) rather than wet. It bites at centrifugalClutchEngageRpm (0:
      * 1.7 x idle) and is shut at 1.35 x that. */
@@ -1846,7 +1847,8 @@ struct EngineControls final {
      * (spark, and fuel too unless `ignition.limiter_keeps_fuel`). */
     bool shiftIgnitionCut { false };
     /** A dual clutch's upshift torque intervention: spark retard, degrees,
-     * taken off the mapped advance (within the ECU's advance limits). */
+     * taken off the mapped advance, past the map's own floor (down to
+     * `ecuLimits::maximumShiftSparkAtdcDegrees`). */
     double shiftSparkRetardDegrees { 0.0 };
     /** Its injection cut: the share of firings, 0-1, whose fuel the ECU
      * suppresses (the spark still fires, on air). */
@@ -2214,6 +2216,9 @@ struct EcuMapReadout final {
     double fuelCorrection { 1.0 };
     /** The boost map's target, gauge kPa; negative without one. */
     double boostTargetGaugeKpa { -1.0 };
+    /** Degrees launch control takes off the spark while it holds the engine
+     *  by its retard. */
+    double launchRetardDegrees { 0.0 };
 };
 
 struct EngineState final {
@@ -2559,6 +2564,9 @@ struct EngineState final {
     /** The rev limit the ECU applies now: its calibration's, else the
      *  authored `ignition.revLimitRpm`. */
     double activeRevLimitRpm { 0.0 };
+    /** The speed launch control holds on the line, no higher than the rev
+     *  limit; 0: not fitted. A gearbox that works its own clutch reads it. */
+    double launchControlRpm { 0.0 };
     /** Bitmask of `ActiveLimit`: what holds the engine back this frame. */
     std::uint32_t activeLimits { 0U };
     double indicatedWorkJoulesPerCycle { 0.0 };
@@ -2788,6 +2796,8 @@ struct EcuCommand final {
     double antiLagTargetTorqueNm { 0.0 };
     /** Telemetry only: how this command follows from the maps. */
     EcuMapReadout mapReadout {};
+    /** The speed launch control holds on the line; 0: not fitted. */
+    double launchControlRpm { 0.0 };
 };
 
 // Output of the mean-value model SimplifiedGasolinePhysics::evaluateCombustion.

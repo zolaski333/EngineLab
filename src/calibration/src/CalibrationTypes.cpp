@@ -264,6 +264,17 @@ void validateKnownEcuEntry(std::string_view id, const CalibrationEntry& entry,
             addIssue(issues, CalibrationErrorCode::invalidDimensions, std::string(path),
                      "Launch control must be a scalar calibration.");
         }
+    } else if (id == keys::launchType) {
+        const auto& metadata = metadataOf(entry);
+        if (metadata.unit != CalibrationUnit::dimensionless) {
+            addIssue(issues, CalibrationErrorCode::incompatibleUnit, std::string(path) + ".unit",
+                     "The launch control type is a number, 0 cut or 1 retard.");
+        }
+        validateCanonicalLimits(metadata, 0.0, 1.0, path, issues);
+        if (!std::holds_alternative<ScalarCalibration>(entry)) {
+            addIssue(issues, CalibrationErrorCode::invalidDimensions, std::string(path),
+                     "The launch control type must be a scalar calibration.");
+        }
     } else if (id == keys::boostTargetGauge) {
         validateRpmCurveEcuEntry(entry, CalibrationUnit::kilopascal,
             ecuLimits::minimumBoostTargetGaugeKpa,
