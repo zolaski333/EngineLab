@@ -410,17 +410,20 @@ DrivelineOutput DrivelineModel::advance(double dt, const EngineState& engineStat
             1.0 - std::abs(slipOmega) / handOverReferenceSlipRadPerSecond_, 0.0, 1.0);
         // The ECU retards the spark while the clutch pulls the engine down.
         // The whole retard is held, one steady sound, until the speeds are
-        // heldShare met, then given back. The injection cut is all or
-        // nothing: a share that moves from frame to frame breaks its pattern
-        // over the firings.
+        // heldShare met, then given back. With it every other firing goes
+        // unlit, until the retard is all but gone. An engine saved with an
+        // injection cut keeps that instead, all or nothing: a share that
+        // moves from frame to frame breaks its pattern over the firings.
         if (handOverLoaded_) {
             constexpr double heldShare = 0.7;
             handOverProgress_ = std::max(handOverProgress_, shiftProgress);
             const auto release = synchronisationTorqueRelease((1.0 - handOverProgress_) / (1.0 - heldShare));
             output.sparkRetardDegrees = std::max(0.0, transmission.dualClutchUpshiftRetardDegrees)
                 * release;
-            output.cylinderCutFraction = handOverProgress_ < heldShare
-                ? std::clamp(transmission.dualClutchUpshiftCylinderCutFraction, 0.0, 1.0) : 0.0;
+            const auto savedCut = std::clamp(transmission.dualClutchUpshiftCylinderCutFraction, 0.0, 1.0);
+            output.cylinderCutFraction = handOverProgress_ < heldShare ? savedCut : 0.0;
+            constexpr double spentRetardDegrees = 1.0;
+            output.alternateFiringCut = !(savedCut > 0.0) && output.sparkRetardDegrees >= spentRetardDegrees;
         }
         if (std::abs(slipOmega) <= lockBandOmega
                 || shiftElapsedSeconds_ >= 4.0 * transmission.shiftDurationSeconds) {

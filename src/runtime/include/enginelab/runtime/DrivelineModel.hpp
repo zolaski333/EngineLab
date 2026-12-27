@@ -43,6 +43,8 @@ struct DrivelineOutput final {
     double sparkRetardDegrees { 0.0 };
     /** And the share of firings whose injection it asks the ECU to cut. */
     double cylinderCutFraction { 0.0 };
+    /** Or that it leave every other firing unlit, fuel kept. */
+    bool alternateFiringCut { false };
     double brakePressure { 0.0 };
     double brakeForceN { 0.0 };
     double roadLoadForceN { 0.0 };

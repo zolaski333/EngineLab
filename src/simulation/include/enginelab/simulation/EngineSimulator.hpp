@@ -901,6 +901,12 @@ private:
     std::array<bool, 32> limiterCutPlanned_ {};
     std::array<bool, 32> limiterCycleLit_ {};
     std::array<bool, 32> limiterCycleWatched_ {};
+    /** A dual clutch's upshift: the sparks since its cut began, counted
+     *  after each cylinder pass (which may run in parallel). Counted per
+     *  cylinder and cycle instead, an odd cylinder count lost its turn. */
+    std::uint32_t alternateCutSparkCount_ {};
+    /** Until when that cut's charges burn in the exhaust. */
+    double alternateCutBurnUntilSeconds_ { -1.0 };
     std::array<double, 32> portPulseInventoryCreditMoles_ {};
     std::array<double, 32> portPulsePrimeDeficitMoles_ {};
     std::array<double, 32> portPulseAvailableFraction_ {};
@@ -994,6 +1000,17 @@ private:
     /** The first transition must be continuous: seed the high-load cell from
      *  the already learned low-load value, then let both regions diverge. */
     std::array<FlameEvent, 32> flameEvents_ {};
+    /** A dual clutch's upshift lights its charges after top dead centre: the
+     *  turbulence left there (`decayedTurbulenceShare`), and a flame that
+     *  goes on while its cylinder empties. */
+    struct LateFlame final {
+        double turbulenceShare { 1.0 };
+        double chamberHeightM { 0.0 };
+        /** The charge when the exhaust valve opened; 0 before. */
+        double openingMoles { 0.0 };
+        bool lit { false };
+    };
+    std::array<LateFlame, 32> lateFlames_ {};
     std::array<CompressionIgnitionState, 32> compressionIgnitionStates_ {};
     std::array<CompressionIgnitionResult, 32> compressionIgnitionResults_ {};
     std::array<FuelInjectionState, 32> injectionStates_ {};

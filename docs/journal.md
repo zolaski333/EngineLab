@@ -5,6 +5,16 @@ measured, how, and what was not. Anything that becomes a lasting rule goes into
 `.claude/CLAUDE.md`. Earlier history lives in the `archive/docs-2026-09` git tag
 (`docs/archive/`).
 
+## 2026-12-27 — the dual clutch's upshift loses every other firing, in the product
+
+- The owner took the scratch build of the entry below by ear; it is now the default of every petrol dual clutch, with no strength setting. 1->2 at 85-86 % of redline, `ShiftTransientHarness --style dual_clutch`.
+- Same sound as that build: K20 and 2JZ to the decibel in every band read (+3.9 and +4.9 dB over the slip, half-rate line +4 +12 +1 and +15 +17 +16 dB over the firing rate). I5 close, not equal: -1.8 dB for -1.2, half-rate +4 +5 +7 for +7 +3 +6, slip over 83 ms for 87.
+- Unlit in turn, never more than one off: 2JZ 14 of 28, I5 9 of 17, K20 11 of 21, LS3 15 of 29. Counted per cylinder and cycle the I5 is off by 3. Fuel burnt in the exhaust over 0.25 s: 205-284 mg.
+- Bit-identical before and after (`DriveScenarioHarness --builtin pull`): 9 engines on a manual box, 2JZ and I5 sequential, LS3 automated manual. Afterfire traces of 2JZ, LS3, I5 and K20 (wet limiter) too. Launch by retard: from reading the code, not measured before and after.
+- A step during the cut, of real time, for other full-throttle ones: Hayabusa 0.81 / 0.75, I5 0.78 / 0.55, 2JZ 0.76 / 0.59, LS3 0.71 / 0.58, 13B 0.69 / 0.59, EJ25 0.64 / 0.52 (worst of two runs, a temporary timer).
+- LS3: the clutch locks while its last unlit cylinders have not fired again, so the wheel reads 0.16 of its torque for one 4 ms frame.
+- 16 related tests run, not the full ctest. The product's own render not listened to, the application not tried.
+
 ## 2026-12-27 — a real DSG "fart" measured: every other firing, not a louder one
 
 - Three videos the owner picked by ear, analysed as they played, nothing saved: Golf R Mk7 stock (8JuzjnWgCQI), S3 8V (8Pa8qNlYIss), a louder Golf R Mk7.5 (yFENQg7suMM). 70 ms windows; recorders with unknown gain control, so levels are the weak part.

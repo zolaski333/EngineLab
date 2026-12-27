@@ -80,8 +80,8 @@ public:
     bool emitUnburnedPocket(std::uint32_t cylinderId, double fuelKg,
                             double oxygenKg, double temperatureK,
                             const ExhaustFuelReactionConfig& reaction) noexcept;
-    /** In the part holding the cylinder's port. */
-    void igniteUnburnedPockets(std::uint32_t cylinderId) noexcept;
+    /** In the part holding the cylinder's port, `everywhere` included. */
+    void igniteUnburnedPockets(std::uint32_t cylinderId, bool everywhere = false) noexcept;
     [[nodiscard]] std::size_t activeUnburnedPocketCount() const noexcept;
     /** Every part's, summed, with the pockets no part's port could take. */
     [[nodiscard]] UnburnedPocketCounters unburnedPocketCounters() const noexcept;

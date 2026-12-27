@@ -25,11 +25,14 @@ file formats, always with an in-memory migration).
 
 ### Changed
 
-- **A dual clutch's upshift keeps every firing**: the spark goes up to 40°
-  after top dead centre in place of cutting three injections in four, and the
-  engine falls to the new gear in one go. An engine already saved keeps its
-  own figures: for the new shift, set *Upshift retard* to 40° and *Upshift
-  torque cut* to 0 % in its gearbox.
+- **A dual clutch's upshift growls like a real one** (the "DSG fart"): every
+  other firing goes unlit, in turn, and its fuel burns in the exhaust, as
+  measured on two Golf R and an S3; the others are lit up to 40° after top
+  dead centre. It used to cut three injections in four, an uneven stammer, and
+  the engine now falls to the new gear in one go. An engine already saved
+  keeps its own figures: for the new shift, set *Upshift retard* to 40° and
+  *Upshift torque cut* to 0 % in its gearbox. The torque cut is no longer
+  offered on the others.
 - **The engine looks cast, not cut out of boxes** (*Solid* view): rounded
   blocks, heads and covers, ribs, cooling fins on the air-cooled engines,
   bolted timing covers and sumps.

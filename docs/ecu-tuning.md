@@ -293,7 +293,7 @@ settings (afterfire.*)*:
   fuel cut until the throttle opens past `overrun_maximum_throttle` again;
 - `afterfire.decay_s` (s, 0-60): past that time, the share of overrun
   firings that keep their fuel falls linearly from all to none over this
-  time, through the same injection cut a dual clutch's upshift uses
+  time, through the same injection cut a dual clutch's upshift used up to 0.17.0
   (`EcuCommand::cylinderCutFraction`, spread over the firings in order);
   alone, it starts at the map's first firing;
 - `afterfire.max_rpm` (rpm, 0-25,000): above it the map gives way to the

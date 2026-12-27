@@ -91,6 +91,20 @@ double FlamePhysicsModel::turbulentFlameSpeedMps(const FuelConfig& fuel,
                       laminar * 0.25, maximumFlameSpeedMps);
 }
 
+double FlamePhysicsModel::decayedTurbulenceShare(double share, double tdcIntensityMps, double boreM,
+                                                 double previousHeightM, double heightM,
+                                                 double dtSeconds) noexcept {
+    if (!(tdcIntensityMps > 0.0) || !(boreM > 0.0) || !(previousHeightM > 0.0) || !(heightM > 0.0))
+        return 1.0;
+    // The largest eddies fill the chamber: its height, half the bore at most.
+    const auto lengthM = std::min(heightM, 0.5 * boreM);
+    constexpr double leastShare = 0.02;
+    return std::clamp(share
+            - share * share * tdcIntensityMps / (3.0 * lengthM) * dtSeconds
+            + share / 3.0 * (previousHeightM / heightM - 1.0),
+        leastShare, 1.0);
+}
+
 double FlamePhysicsModel::ignitionDelaySeconds(const CombustionCalibrationConfig& calibration,
                                                 const FlameConditions& conditions) noexcept {
     const auto temperatureRatio = std::clamp(700.0 / std::max(250.0, conditions.temperatureK), 0.25, 3.0);

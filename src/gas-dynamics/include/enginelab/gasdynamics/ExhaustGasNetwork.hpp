@@ -496,8 +496,11 @@ public:
      * port element. Its burnt gas leaves at 2,000-2,200 K and sweeps the
      * primary at blowdown; a misfire's slug warms only by mixing otherwise,
      * and on an overrun never reached its ignition temperature whole
-     * (journal 2026-10-25). */
-    void igniteUnburnedPockets(std::uint32_t cylinderId) noexcept;
+     * (journal 2026-10-25). With `everywhere`, every pocket of the network,
+     * for a cut in which each fired cylinder has only its neighbours' unlit
+     * charges to light: they wait in the primaries beside its own and meet
+     * its gas at the collector, a contact the pockets do not resolve. */
+    void igniteUnburnedPockets(std::uint32_t cylinderId, bool everywhere = false) noexcept;
     [[nodiscard]] std::size_t activeUnburnedPocketCount() const noexcept;
     [[nodiscard]] UnburnedPocketCounters unburnedPocketCounters() const noexcept;
     /** Pockets one network (one part) can carry at once. */

@@ -1246,11 +1246,23 @@ edit, taken live.
   with the same speed-matched release as a manual shift's torque cut, and the
   clutch keeps the most torque it has carried until the end: following the
   torque an injection cut had just taken away, it let the engine stand still
-  half-way (journal 2026-12-27). Every firing is kept, which is meant to make
-  the "DSG fart" one steady sound. Production calibrations are not published:
-  the 40° and the 70 % are choices. On demand the ECU also cuts injection on a
-  share of the firings, `dual_clutch_upshift_cylinder_cut` (default 0; 0.76
-  up to 0.17.0, a constant share until the 70 %, then none). A Bosch ME7
+  half-way (journal 2026-12-27). Until the retard is under 1° every other
+  firing goes unlit with its fuel: the "DSG fart", whose strongest line is half
+  the firing rate on the two Golf R and the S3 measured (journal 2026-12-27).
+  The ECU asks (`EcuCommand::alternateFiringCutActive`; not on a diesel) and
+  the simulator counts the engine's sparks as they come, so the turn holds on
+  any cylinder count: on four cylinders the same two are lost, on five each in
+  turn. The unlit charges burn in the exhaust as the pops do (`physical-afterfire.md`,
+  "A dual clutch's upshift"), until 0.15 s after the last cut. The firings
+  kept are lit after top dead centre, where the chamber's turbulence decays
+  (`FlamePhysicsModel::decayedTurbulenceShare`; its length scale, the chamber's
+  height, half the bore at most, is a textbook form, not a measurement), and a
+  flame not yet across goes on after the exhaust valve opens. Launch control's
+  and anti-lag's late sparks still run the flame law without that decay.
+  Production calibrations are not published: the 40° and the 70 % are choices.
+  An engine saved with an injection cut, `dual_clutch_upshift_cylinder_cut`
+  (0.76 up to 0.17.0; 0 now), keeps that in place of the spark's, a constant
+  share until the 70 %, then none. A Bosch ME7
   asks for about 24 % of the torque during the shift and suppresses injection
   where the latest spark still leaves too much (NefMoto forum, "Launch control
   and DSG farts", one tuner's log). The simulator spreads the

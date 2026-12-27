@@ -66,6 +66,13 @@ public:
                                                        double burnedProductFraction) noexcept;
     [[nodiscard]] static double turbulentFlameSpeedMps(const FuelConfig& fuel,
                                                         const FlameConditions& conditions) noexcept;
+    /** After top dead centre nothing drives the chamber's turbulence any
+     * more: it dissipates over the chamber's height and thins as the charge
+     * expands, du'/dt = -u'^2 / (3 L) + (u' / 3) d(ln rho)/dt. Returns the
+     * share of `tdcIntensityMps` left after `dtSeconds`, from `share`. */
+    [[nodiscard]] static double decayedTurbulenceShare(double share, double tdcIntensityMps,
+                                                        double boreM, double previousHeightM,
+                                                        double heightM, double dtSeconds) noexcept;
     [[nodiscard]] static double combustionEfficiency(const FlameConditions& conditions) noexcept;
     [[nodiscard]] static double ignitionDelaySeconds(const CombustionCalibrationConfig&,
                                                       const FlameConditions&) noexcept;

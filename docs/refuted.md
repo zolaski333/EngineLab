@@ -178,7 +178,7 @@ page). Each measurement is in [the journal](journal.md) or the docs archive
 - **A louder dual-clutch upshift** (journal 2026-12-27): 25-50 % of the
   firings unlit and burning in the exhaust as launch control's do, slowly: no
   louder on the K20 or the 2JZ (the I5's cuts were out of turn: void). What
-  a real one does is lose every other firing, in turn. Nor
+  a real one does is lose every other firing, in turn, now the default. Nor
   does a realistic slow burn after TDC, still alight at exhaust opening
   (+0.1..0.3 dB): the flame law needs it for itself, not for this sound.
 - **Breathing**: the Big Twin's 3,500 rpm VE hump (+5.7 % of its +15.1 %)

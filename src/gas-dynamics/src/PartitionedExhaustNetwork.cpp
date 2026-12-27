@@ -293,9 +293,9 @@ UnburnedPocketCounters PartitionedExhaustNetwork::unburnedPocketCounters()
 }
 
 void PartitionedExhaustNetwork::igniteUnburnedPockets(
-    std::uint32_t cylinderId) noexcept {
+    std::uint32_t cylinderId, bool everywhere) noexcept {
     if (parts_.size() == 1) {
-        parts_.front()->igniteUnburnedPockets(cylinderId);
+        parts_.front()->igniteUnburnedPockets(cylinderId, everywhere);
         return;
     }
     const auto ports = layout_.cylinderPorts();
@@ -305,7 +305,7 @@ void PartitionedExhaustNetwork::igniteUnburnedPockets(
         });
     if (port == ports.end()) return;
     parts_[portAt_[static_cast<std::size_t>(port - ports.begin())].part]
-        ->igniteUnburnedPockets(cylinderId);
+        ->igniteUnburnedPockets(cylinderId, everywhere);
 }
 
 std::size_t PartitionedExhaustNetwork::activeUnburnedPocketCount()

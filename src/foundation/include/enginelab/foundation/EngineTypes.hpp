@@ -1109,17 +1109,17 @@ struct TransmissionConfig final {
     bool autoBlipper { true };
     /** A dual clutch's torque intervention on a loaded upshift: the ECU
      * retards the spark by this much while the oncoming clutch pulls the
-     * engine down, given back as the speeds meet (0 = none). Every firing is
-     * kept and burns late, into the opening exhaust valve: the "fart", at the
-     * firing rate. Production calibrations are not published; the default is
+     * engine down, given back as the speeds meet (0 = no intervention). With
+     * it every other firing goes unlit, its fuel burning in the exhaust: the
+     * "fart", half the firing rate, as three real ones were measured (journal
+     * 2026-12-27). Production calibrations are not published; the default is
      * a choice. */
     double dualClutchUpshiftRetardDegrees { 40.0 };
-    /** On top of it, the share of the firings whose injection the ECU
-     * suppresses, spread in firing order, for as long as the retard is held.
-     * 0 (the default): none. Tuners hold that the cut makes the "fart"
-     * (NefMoto forum, "Launch control and DSG farts", 2021); at 0.76, three
-     * firings in four lost, a user heard a broken stammer instead of one
-     * steady note (2026-12-26). */
+    /** The intervention up to 0.17.0, kept for the engines saved with it:
+     * the share of the firings whose injection the ECU suppresses while the
+     * retard is held, in place of every other spark. 0 (the default): not
+     * used. At 0.76, three firings in four lost, a user heard a broken
+     * stammer instead of one steady note (2026-12-26). */
     double dualClutchUpshiftCylinderCutFraction { 0.0 };
     /** A CVT's start clutch: centrifugal (a scooter's: open at idle, no
      * creep) rather than wet. It bites at centrifugalClutchEngageRpm (0:
@@ -1853,6 +1853,8 @@ struct EngineControls final {
     /** Its injection cut: the share of firings, 0-1, whose fuel the ECU
      * suppresses (the spark still fires, on air). */
     double shiftCylinderCutFraction { 0.0 };
+    /** Its spark cut: every other firing goes unlit, its fuel kept. */
+    bool shiftAlternateFiringCut { false };
     /** The gear the driveline has engaged (-1: none, as on the dyno) and the
      * road speed, m/s, as the ECU's wheel-speed and gear inputs: its launch
      * control reads them. The simulator's own state had neither, so launch
@@ -2799,6 +2801,10 @@ struct EcuCommand final {
     EcuMapReadout mapReadout {};
     /** The speed launch control holds on the line; 0: not fitted. */
     double launchControlRpm { 0.0 };
+    /** A dual clutch's upshift: every other firing of the engine, in the
+     *  order they fall, goes unlit with its fuel, which burns in the
+     *  exhaust. */
+    bool alternateFiringCutActive { false };
 };
 
 // Output of the mean-value model SimplifiedGasolinePhysics::evaluateCombustion.

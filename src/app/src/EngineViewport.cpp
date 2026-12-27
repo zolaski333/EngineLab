@@ -3171,9 +3171,12 @@ void EngineViewport::updateInspector() {
             if (style == ShiftStyle::dualClutch) {
                 field("Upshift retard", transmission.dualClutchUpshiftRetardDegrees, utf8("\xc2\xb0"), 0, 2.0, 1.0, 0.0,
                       40.0, [](Box& box, double value) { box.dualClutchUpshiftRetardDegrees = value; });
-                field("Upshift torque cut", std::round(100.0 * transmission.dualClutchUpshiftCylinderCutFraction), " %",
-                      0, 5.0, 1.0, 0.0, 100.0,
-                      [](Box& box, double value) { box.dualClutchUpshiftCylinderCutFraction = value / 100.0; });
+                // Only on an engine saved with it: at 0 % the upshift is today's.
+                if (transmission.dualClutchUpshiftCylinderCutFraction > 0.0)
+                    field("Upshift torque cut",
+                          std::round(100.0 * transmission.dualClutchUpshiftCylinderCutFraction), " %", 0, 5.0, 1.0,
+                          0.0, 100.0,
+                          [](Box& box, double value) { box.dualClutchUpshiftCylinderCutFraction = value / 100.0; });
             }
             if (style == ShiftStyle::manual || style == ShiftStyle::automatedManual)
                 field("Torque lift", std::round(100.0 * transmission.shiftTorqueCutFraction), " %", 0, 5.0, 1.0, 0.0,
@@ -3262,8 +3265,12 @@ void EngineViewport::updateInspector() {
                 about << "Clutch shift: the torque gap of an upshift. Torque lift: how much of the throttle is cut "
                          "meanwhile. ";
             else if (style == ShiftStyle::dualClutch)
-                about << "Hand-over: how long one clutch takes over from the other. Upshift retard and torque cut: "
-                         "how the ECU holds the engine back meanwhile (the crack of an upshift). ";
+                about << "Hand-over: how long one clutch takes over from the other. Upshift retard: how late the ECU "
+                         "lights the engine meanwhile, every other firing left to burn in the exhaust (the growl of "
+                         "an upshift); 0 turns both off. "
+                      << (transmission.dualClutchUpshiftCylinderCutFraction > 0.0
+                             ? "Upshift torque cut: the injections lost instead, from an older version; 0 % for "
+                               "today's upshift. " : "");
             else if (sequential)
                 about << (cuts ? "Ignition cut: the quickshifter's, on the way up. " : "")
                       << (cuts && transmission.autoBlipper ? "" : "Clutch shift: the time a shift made with the clutch "

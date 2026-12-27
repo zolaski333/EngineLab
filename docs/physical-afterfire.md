@@ -142,8 +142,9 @@ over its neighbours far faster than a pipe mixes it, and that spread mixture
 held a flame that never went out (LS3: 105 kW, 98 % of the overrun over
 1 kW). Under load, and in anti-lag, the cells' law is the one that runs.
 
-Pockets are emitted only while an overrun afterfire or a wet limiter is
-active, so a loaded engine is bit-identical with or without them.
+Pockets are emitted only while an overrun afterfire, a wet limiter or a dual
+clutch's upshift is active, so a loaded engine is bit-identical with or
+without them.
 
 A pocket is bookkeeping, not mass: `emitUnburnedPocket` writes only its slot,
 and the fuel and oxygen it tracks are already in the cells, which the
@@ -171,6 +172,18 @@ Most refusals were rich: the overrun charge left the cylinder at a mean
 equivalence ratio of 2.5-7.6, over the 1.8 rich limit, because it was fuelled
 for the retained charge (above). Since 2026-12-24 the refused ones, 5-15 %,
 are the fired cycles' own leftovers.
+
+### A dual clutch's upshift
+
+It leaves every other firing unlit (`docs/simulation-model.md`, shift styles)
+whether or not backfires are on, and its charges burn as pops do. An engine
+that never set its pops gets the measured profile's ignition temperature,
+mixing time and 3 ms front for it. On four cylinders the same two are cut, so
+the cylinder that fires never finds a charge in its own primary: here a fired
+cycle lights every pocket of its network (`igniteUnburnedPockets`,
+`everywhere`), and none in a pipe it does not join. That is a shortcut for the
+two gases meeting at the collector: the pockets it lights are 0.15-0.3 m down
+a neighbour's primary, 3-5 ms old (journal 2026-12-27).
 
 ## Physical conditions
 

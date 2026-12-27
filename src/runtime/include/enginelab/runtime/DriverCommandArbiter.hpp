@@ -40,6 +40,7 @@ struct VehicleStep final {
     double shiftSparkRetardDegrees { 0.0 };
     ThrottleAuthority throttleAuthority { ThrottleAuthority::driver };
     double shiftCylinderCutFraction { 0.0 };
+    bool shiftAlternateFiringCut { false };
     /** The engine brake's stage the engine receives: the driver's, or 0. */
     std::uint32_t engineBrakeStage { 0 };
 };

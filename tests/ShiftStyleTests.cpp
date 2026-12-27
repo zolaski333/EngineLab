@@ -6,8 +6,9 @@
 // and one shift is measured on its result, not on its implementation:
 //  - a quickshifter upshift cuts the ignition for its cut length, keeps the
 //    drive gap well below a clutch shift's, and lands synchronised;
-//  - a dual-clutch upshift has no torque gap at all, keeps every firing and
-//    lets the engine fall in one go;
+//  - a dual-clutch upshift has no torque gap at all, leaves every other
+//    firing unlit, in turn, its fuel burning in the exhaust, and lets the
+//    engine fall in one go;
 //  - a gearbox that works its own clutch launches on launch control: brake and
 //    throttle hold the launch speed, letting the brake go starts the car;
 //  - an auto-blipped downshift brings the engine to the new gear's speed
@@ -22,6 +23,7 @@
 #include <enginelab/ecu/SimpleEcuModel.hpp>
 #include <enginelab/events/FourStrokeEventGenerator.hpp>
 #include <enginelab/exhaust/ExhaustGraph.hpp>
+#include <enginelab/physics/FlamePhysicsModel.hpp>
 #include <enginelab/physics/SimplifiedGasolinePhysics.hpp>
 #include <enginelab/runtime/DriverCommandArbiter.hpp>
 #include <enginelab/runtime/DrivelineModel.hpp>
@@ -128,6 +130,7 @@ public:
 
     enginelab::DrivelineModel& driveline() { return driveline_; }
     double rpm() const { return simulator_.state().rpm; }
+    const enginelab::EngineState& state() const { return simulator_.state(); }
     const enginelab::EngineConfig& config() const { return config_; }
     double wheelOmega(const Tick& tick) const {
         return tick.drive.vehicleSpeedMps / config_.vehicle.tireRadiusM;
@@ -161,6 +164,10 @@ struct UpshiftResult final {
     int misfiredCycles { 0 };         // cylinder cycles that misfired, to sync
     int misfiredCylinders { 0 };      // how many cylinders took part
     double stalledSeconds { 0.0 };    // longest the falling engine made no new low
+    int cutSparks { 0 };              // sparks commanded while every other one is asked unlit
+    int cutUnlit { 0 };               // of them, those that lit nothing
+    int outOfTurn { 0 };              // furthest the unlit ones strayed from one in two
+    double exhaustBurnMg { 0.0 };     // fuel burnt in the exhaust over 0.25 s
 };
 
 UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftStyle style,
@@ -193,8 +200,19 @@ UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftSty
     std::array<bool, 32> tookPart {};
     auto lowestRpm = 1.0e9;
     auto lowestAt = -1;
+    auto sparks = rig->state().commandedSparkEventCount;
+    auto unlit = rig->state().misfireEventCount;
     for (int index = 0; index < static_cast<int>(1.0 / stepSeconds); ++index) {
         const auto tick = rig->step(1.0, 1.0);
+        if (tick.drive.alternateFiringCut) {
+            result.cutSparks += static_cast<int>(tick.state.commandedSparkEventCount - sparks);
+            result.cutUnlit += static_cast<int>(tick.state.misfireEventCount - unlit);
+            result.outOfTurn = std::max(result.outOfTurn, std::abs(2 * result.cutUnlit - result.cutSparks));
+        }
+        sparks = tick.state.commandedSparkEventCount;
+        unlit = tick.state.misfireEventCount;
+        if (index * stepSeconds < 0.25)
+            result.exhaustBurnMg += tick.state.exhaustAfterfireFuelBurnMgPerSecond * stepSeconds;
         if (result.syncSeconds < 0.0) {
             // From the first fall (the engine still climbs for a moment) until
             // the speeds have all but met: from there it follows the car.
@@ -238,12 +256,14 @@ UpshiftResult measureUpshift(enginelab::EngineConfig config, enginelab::ShiftSty
         std::count(tookPart.begin(), tookPart.end(), true));
     std::printf("  %-34s %-11s cut %5.1f ms spark-off %d gap %5.1f ms sync %6.1f ms"
                 " wheel %5.2f-%5.2f push %5.1f ms sync err %5.3f advance %5.1f -> %5.1f deg"
-                " misfired %d cycles on %d cylinders, stalled %4.1f ms\n",
+                " misfired %d cycles on %d cylinders, stalled %4.1f ms; %d of %d unlit in turn (off by %d),"
+                " %.0f mg burnt in the exhaust\n",
         config.name.c_str(), enginelab::shiftStyleName(style), result.cutSeconds * 1000.0,
         result.sparkCutSeen ? 1 : 0, result.gapSeconds * 1000.0, result.syncSeconds * 1000.0,
         result.minimumWheelShare, result.peakWheelShare, result.pushImpulse * 1000.0, result.syncErrorShare,
         result.advanceBefore,
-        result.lowestAdvance, result.misfiredCycles, result.misfiredCylinders, result.stalledSeconds * 1000.0);
+        result.lowestAdvance, result.misfiredCycles, result.misfiredCylinders, result.stalledSeconds * 1000.0,
+        result.cutUnlit, result.cutSparks, result.outOfTurn, result.exhaustBurnMg);
     return result;
 }
 
@@ -453,6 +473,49 @@ int overRevDownshift(enginelab::EngineConfig config, enginelab::ShiftStyle style
     return engaged;
 }
 
+/** After top dead centre the chamber's turbulence only fades: at constant
+ * volume du'/dt = -u'^2 / (3 L) leaves 1 / (1 + u0 t / (3 L)) of it. */
+void checkTurbulenceDecay() {
+    constexpr auto intensityMps = 10.0;
+    constexpr auto heightM = 0.010;
+    constexpr auto boreM = 0.086;
+    auto still = 1.0;
+    auto expanding = 1.0;
+    auto expandingHeightM = heightM;
+    for (int step = 0; step < 100; ++step) {
+        still = enginelab::FlamePhysicsModel::decayedTurbulenceShare(still, intensityMps, boreM, heightM, heightM,
+                                                                     1.0e-5);
+        const auto nextHeightM = expandingHeightM * 1.01;
+        expanding = enginelab::FlamePhysicsModel::decayedTurbulenceShare(expanding, intensityMps, boreM,
+                                                                         expandingHeightM, nextHeightM, 1.0e-5);
+        expandingHeightM = nextHeightM;
+    }
+    require(std::abs(still - 0.75) < 0.002, "turbulence must decay as its own dissipation sets it");
+    require(expanding < still, "and faster as the charge expands");
+}
+
+/** The ECU leaves every other firing unlit only where there is a spark. */
+void checkEcuAlternateCut(enginelab::EngineConfig config) {
+    enginelab::EngineState state;
+    state.rpm = config.redlineRpm * 0.8;
+    state.throttle = 1.0;
+    enginelab::EngineControls controls;
+    controls.ignitionEnabled = true;
+    controls.throttle = 1.0;
+    const auto command = [&] {
+        enginelab::SimpleEcuModel ecu;
+        return ecu.evaluate(config, state, controls);
+    };
+    require(!command().alternateFiringCutActive, "no upshift, no cut (control)");
+    controls.shiftAlternateFiringCut = true;
+    const auto cut = command();
+    require(cut.alternateFiringCutActive && cut.fuelEnabled && cut.sparkEnabled && cut.cylinderCutFraction == 0.0,
+        "an upshift's cut leaves the fuel and the other sparks");
+    require(!cut.lambdaLearningAllowed, "an unlit charge is no lambda observation");
+    config.fuel = enginelab::FuelType::diesel;
+    require(!command().alternateFiringCutActive, "a diesel has no spark to cut");
+}
+
 void checkSerialisation() {
     auto config = enginelab::makeDefaultInlineFour();
     config.transmission.shiftStyle = enginelab::ShiftStyle::sequential;
@@ -490,6 +553,8 @@ void checkSerialisation() {
 
 int main() {
     try {
+        checkTurbulenceDecay();
+        checkEcuAlternateCut(enginelab::makeDefaultInlineFour());
         checkSerialisation();
         const auto catalog = enginelab::loadEngineCatalog(std::filesystem::path(ENGINELAB_CATALOG_ROOT));
         require(catalog.errors.empty(), "the catalogue must load");
@@ -522,16 +587,21 @@ int main() {
         const auto cp2Quick = measureUpshift(cp2, enginelab::ShiftStyle::sequential);
         const auto jzManual = measureUpshift(jz, enginelab::ShiftStyle::manual);
         const auto jzDual = measureUpshift(jz, enginelab::ShiftStyle::dualClutch);
-        std::printf("dual-clutch upshift 1 -> 2 at 85 %% of redline, spark retard 20 and 0 deg, no cut\n");
+        std::printf("dual-clutch upshift 1 -> 2 at 85 %% of redline, spark retard 20 and 0 deg\n");
         const auto jzRetard = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 20.0, 0.85, 0.0);
         const auto jzNoRetard = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 0.0, 0.85, 0.0);
-        std::printf("and with an injection cut of 0.76 on top of the retard\n");
+        std::printf("and as an engine saved with an injection cut of 0.76\n");
         const auto jzCut = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, 20.0, 0.85, 0.76);
         const auto i5Cut = measureUpshift(findEngine(catalog, "I5"), enginelab::ShiftStyle::dualClutch, 20.0, 0.85,
                                           0.76);
         std::printf("the default intervention\n");
         const auto jzDefault = measureUpshift(jz, enginelab::ShiftStyle::dualClutch, -1.0, 0.85);
         const auto i5Default = measureUpshift(findEngine(catalog, "I5"), enginelab::ShiftStyle::dualClutch, -1.0,
+                                              0.85);
+        const auto k20Default = measureUpshift(findEngine(catalog, "K20"), enginelab::ShiftStyle::dualClutch, -1.0,
+                                               0.85);
+        // Eight cylinders run their pass on the worker threads.
+        const auto v8Default = measureUpshift(findEngine(catalog, "LS3"), enginelab::ShiftStyle::dualClutch, -1.0,
                                               0.85);
 
         // Quickshifter: the ignition is cut for the authored length (one
@@ -564,19 +634,29 @@ int main() {
             "the spark retard must shorten the push the wheel feels");
         require(jzNoRetard.gapSeconds == 0.0 && jzNoRetard.syncErrorShare < 0.03,
             "without it the hand-over still completes with no gap");
-        // By default every firing is kept and lit past the map's -10 deg
-        // floor, one steady sound, and the engine falls in one go.
-        for (const auto* shift : { &jzDefault, &i5Default }) {
-            require(shift->misfiredCycles == 0, "a dual clutch's default upshift keeps every firing");
-            require(shift->lowestAdvance < -10.5, "and lights them past the map's floor");
+        // Every other firing goes unlit, in turn whatever the cylinder count,
+        // as three real gearboxes sound (journal 2026-12-27: the exhaust's
+        // strongest line falls to half the firing rate); the others are lit
+        // past the map's -10 deg floor, and the engine falls in one go.
+        for (const auto* shift : { &jzDefault, &i5Default, &k20Default, &v8Default }) {
+            require(shift->cutSparks >= 8 && shift->outOfTurn <= 1,
+                "a dual clutch's upshift leaves every other firing unlit, in turn");
+            require(shift->exhaustBurnMg > 10.0, "and their fuel burns in the exhaust");
+            require(shift->lowestAdvance < -10.5, "and lights the others past the map's floor");
             require(shift->stalledSeconds < 0.0125, "and the engine falls to the new gear in one go");
-            require(shift->gapSeconds == 0.0 && shift->syncSeconds > 0.0 && shift->syncErrorShare < 0.03,
+            // One frame may read low: the clutch locks on an engine whose last
+            // unlit cylinders have not fired again yet (LS3).
+            require(shift->gapSeconds < 1.5 * stepSeconds && shift->syncSeconds > 0.0
+                    && shift->syncErrorShare < 0.03,
                 "with no gap, ending at the new gear's speed");
         }
-        // Asked to, the ECU cuts injection on a share of the firings, spread
-        // over the cylinders in firing order: those cycles misfire, and the
-        // engine, making less torque still, pushes the wheel for less time.
-        require(jzRetard.misfiredCycles == 0, "the retard alone must not misfire (control)");
+        // An engine saved with an injection cut keeps it, spread over the
+        // cylinders in firing order, and nothing else: those cycles misfire,
+        // and the engine, making less torque still, pushes the wheel for less
+        // time. Without a retard there is no intervention at all.
+        require(jzNoRetard.misfiredCycles == 0 && jzNoRetard.cutSparks == 0,
+            "without a retard every firing is kept (control)");
+        require(jzCut.cutSparks == 0 && i5Cut.cutSparks == 0, "a saved injection cut replaces the spark's");
         // The clutch once followed the torque the cut had taken away and let
         // go: the I5's speed stood still half-way (user report 2026-12-26).
         require(i5Cut.stalledSeconds < 0.0125, "with firings cut, the engine still falls in one go");

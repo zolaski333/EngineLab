@@ -1057,8 +1057,10 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     };
     command.softLimiterDeeperCut = deeperCut;
     // A dual clutch's upshift asks for less torque than the retard floor
-    // leaves: the rest is met by suppressing injection on a share of the
-    // firings. A cut cylinder's air is no lambda observation.
+    // leaves: the rest is met by leaving every other firing unlit, or, on an
+    // engine saved so, by suppressing injection on a share of them. A cut
+    // cylinder's air is no lambda observation.
+    command.alternateFiringCutActive = controls.shiftAlternateFiringCut && config.fuel != FuelType::diesel;
     command.cylinderCutFraction = std::isfinite(controls.shiftCylinderCutFraction)
         ? std::clamp(controls.shiftCylinderCutFraction, 0.0, 1.0) : 0.0;
     // The pops' decay: the same injection cut, on the share of overrun
@@ -1066,7 +1068,7 @@ EcuCommand SimpleEcuModel::evaluate(const EngineConfig& config, const EngineStat
     const auto shiftCylinderCutFraction = command.cylinderCutFraction;
     if (overrunAfterfireActive && popsFuelledShare < 1.0)
         command.cylinderCutFraction = std::max(command.cylinderCutFraction, 1.0 - popsFuelledShare);
-    if (command.cylinderCutFraction > 0.0)
+    if (command.cylinderCutFraction > 0.0 || command.alternateFiringCutActive)
         command.lambdaLearningAllowed = false;
     // VTEC: the ECU's switch over the high cam, read only from tables that
     // carry it. Without it the cams run as authored: on, at each camshaft's

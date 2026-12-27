@@ -2046,7 +2046,7 @@ bool ExhaustGasNetwork::emitUnburnedPocket(
     return true;
 }
 
-void ExhaustGasNetwork::igniteUnburnedPockets(std::uint32_t cylinderId) noexcept {
+void ExhaustGasNetwork::igniteUnburnedPockets(std::uint32_t cylinderId, bool everywhere) noexcept {
     const auto ports = layout_.cylinderPorts();
     const auto port = std::find_if(ports.begin(), ports.end(),
         [cylinderId](const CompiledCylinderPort& candidate) {
@@ -2056,8 +2056,8 @@ void ExhaustGasNetwork::igniteUnburnedPockets(std::uint32_t cylinderId) noexcept
     const auto& endpoint = port->networkEndpoint;
     const auto inJunction = endpoint.type == ExhaustEndpointType::junction;
     for (auto& pocket : unburnedPockets_)
-        if (pocket.active && pocket.inJunction == inJunction
-            && pocket.elementIndex == endpoint.elementIndex)
+        if (pocket.active && (everywhere || (pocket.inJunction == inJunction
+                && pocket.elementIndex == endpoint.elementIndex)))
             pocket.burning = true;
 }
 

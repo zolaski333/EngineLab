@@ -3920,7 +3920,9 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         // Nothing in the cylinder pass reads these, so applying them after a
         // cylinder (small engines) or after the whole pass, in cylinder order
         // (large engines), gives the same state.
+        auto sparkCommandedThisSubstep = false;
         const auto applyCylinderEvents = [&](const CylinderSubstepScratch& contribution) noexcept {
+            sparkCommandedThisSubstep = sparkCommandedThisSubstep || contribution.commandedSparkEvents > 0;
             state_.commandedSparkEventCount += contribution.commandedSparkEvents;
             if (contribution.misfired) {
                 ++state_.misfireEventCount;
@@ -4328,7 +4330,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // cycles misfired and nothing could light (journal 2026-12-24).
             const auto freshAirReference = !twoStroke
                 && (ecuCommand.antiLagActive || ecuCommand.sparkCutFraction > 0.0
-                    || ecuCommand.overrunAfterfireActive)
+                    || ecuCommand.alternateFiringCutActive || ecuCommand.overrunAfterfireActive)
                 && deliveredAirMgPerCycle_[cylinderIndex] > 0.0;
             const TrappedChargeReference chargeReference = twoStroke
                 ? TrappedChargeReference {
@@ -5142,6 +5144,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         || ecuCommand.alternatingSparkCutActive)
                         && sparkCutThisCycle_[cylinderIndex])
                     cylinderMisfires_[cylinderIndex] = true;
+                if (ecuCommand.alternateFiringCutActive && (alternateCutSparkCount_ & 1U) == 0U)
+                    cylinderMisfires_[cylinderIndex] = true;
                 if (cylinderMisfires_[cylinderIndex]) {
                     contribution.misfired = true;
                     contribution.misfireAirFuelRatio = mixtureAfr;
@@ -5166,6 +5170,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 ignitionDelayRemainingSeconds_[cylinderIndex] = ignitionPending_[cylinderIndex]
                     ? FlamePhysicsModel::ignitionDelaySeconds(config_.combustionCalibration, flameConditions) : 0.0;
                 flameEvents_[cylinderIndex] = {};
+                lateFlames_[cylinderIndex].openingMoles = 0.0;
+                lateFlames_[cylinderIndex].lit = false;
             }
             if (sparkCrossed)
                 sparkScheduleArmed_[cylinderIndex] = false;
@@ -5199,6 +5205,37 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 : subDt;
             const auto mixtureAfr = airFuelRatioForCell(cylinderGas_[cylinderIndex], config_.fuelProperties);
             const auto totalMoles = cylinderGas_[cylinderIndex].totalMoles();
+            const auto chamberTurbulenceRatio = config_.combustionCalibration.chamberTurbulenceIntensityRatio
+                * tumbleTurbulenceScale(config_, cylinder);
+            // The flame model stirs the charge as hard at any crank angle,
+            // which burns one lit after top dead centre too fast (journal
+            // 2026-12-27). Only a dual clutch's upshift is corrected here:
+            // launch control's and anti-lag's late sparks, and their sound,
+            // still run the uncorrected law.
+            auto& lateFlame = lateFlames_[cylinderIndex];
+            auto lateTurbulenceShare = 1.0;
+            if (ecuCommand.alternateFiringCutActive || lateFlame.lit) {
+                const auto tdcIntensityMps = 0.5 * chamberTurbulenceRatio
+                    * 2.0 * cylinder.strokeMm * 0.001 * state_.rpm / 60.0;
+                const auto boreM = cylinder.boreMm * 0.001;
+                const auto heightM = chamberVolume * 0.001 / (0.25 * std::numbers::pi * boreM * boreM);
+                if (cyclePhase >= strokeDegrees * 2.0 || cyclePhase < previousPhase
+                        || !(lateFlame.chamberHeightM > 0.0)) {
+                    lateFlame.turbulenceShare = 1.0;
+                    // The gas exchange is over: whatever still burns is gone.
+                    if (lateFlame.openingMoles > 0.0) flameEvents_[cylinderIndex].active = false;
+                } else {
+                    lateFlame.turbulenceShare = FlamePhysicsModel::decayedTurbulenceShare(
+                        lateFlame.turbulenceShare, tdcIntensityMps, boreM, lateFlame.chamberHeightM, heightM, subDt);
+                }
+                lateFlame.chamberHeightM = heightM;
+                constexpr double lateFromDegrees = 2.0;
+                if (ignitionPending_[cylinderIndex])
+                    lateFlame.lit = cyclePhase > lateFromDegrees && cyclePhase < strokeDegrees;
+                if (lateFlame.lit) lateTurbulenceShare = lateFlame.turbulenceShare;
+            } else if (lateFlame.chamberHeightM > 0.0) {
+                lateFlame = {};
+            }
             const FlameConditions flameConditions {
                 cylinder.boreMm * 0.001, chamberVolume * 0.001,
                 cylinderGas_[cylinderIndex].temperatureK(),
@@ -5208,8 +5245,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     ? cylinderGas_[cylinderIndex].mixture().burnedMoles / totalMoles : 0.0,
                 2.0 * cylinder.strokeMm * 0.001 * state_.rpm / 60.0,
                 state_.load, config_.combustionCalibration.residualDilutionSensitivity,
-                config_.combustionCalibration.chamberTurbulenceIntensityRatio
-                    * tumbleTurbulenceScale(config_, cylinder)
+                chamberTurbulenceRatio * lateTurbulenceShare
                     * combustionCycleMultiplier_[cylinderIndex],
                 config_.combustionCalibration.ignitionSiteCount,
                 config_.cycle == EngineCycle::fourStroke };
@@ -5295,11 +5331,14 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     pulse * fuelDeliveryRatio_[cylinderIndex];
                 if (burnAdvance > 0.0 && cylinderSparkCombustionAvailable
                         && !cylinderMisfires_[cylinderIndex]) {
+                    // Past the opening, only what has not left can burn.
+                    const auto chargeKept = lateFlame.openingMoles > 0.0
+                        ? std::min(1.0, totalMoles / lateFlame.openingMoles) : 1.0;
                     const auto reaction =
                         ConservativeGasSystem::reactFuelMoles(
                             cylinderGas_[cylinderIndex],
                             flameEvents_[cylinderIndex]
-                                .initialBurnableFuelMoles * burnAdvance,
+                                .initialBurnableFuelMoles * burnAdvance * chargeKept,
                             flameStep.efficiency,
                             config_.fuelProperties.lowerHeatingValueMjPerKg
                                 * 1'000'000.0);
@@ -5366,10 +5405,16 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                 // A premixed flame cannot propagate into the following
                 // gas-exchange strokes. Only the part of this integration
                 // interval preceding EVO was allowed to release heat above.
-                flameEvents_[cylinderIndex].active = false;
+                // A flame lit after top dead centre has not crossed the
+                // chamber yet: it goes on while the cylinder empties.
+                if (lateFlame.lit && config_.cycle == EngineCycle::fourStroke)
+                    lateFlame.openingMoles = cylinderGas_[cylinderIndex].totalMoles();
+                else
+                    flameEvents_[cylinderIndex].active = false;
                 ignitionPending_[cylinderIndex] = false;
                 ignitionDelayRemainingSeconds_[cylinderIndex] = 0.0;
-                if (config_.exhaustAfterfire.pocketMixingTimeSeconds > 0.0) {
+                if (config_.exhaustAfterfire.pocketMixingTimeSeconds > 0.0 || ecuCommand.alternateFiringCutActive
+                        || state_.simulationTimeSeconds < alternateCutBurnUntilSeconds_) {
                     const auto& exhausted = cylinderGas_[cylinderIndex].mixture();
                     auto& pocket = pendingUnburnedPockets_[cylinderIndex];
                     // Half burnt or more: hot enough to light what waits in
@@ -5821,6 +5866,8 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
         if (decoupleSharedVolumes)
             for (std::size_t index = 0; index < config_.cylinders.size(); ++index)
                 applyCylinderEvents(parallelState->scratch[index]);
+        if (!ecuCommand.alternateFiringCutActive) alternateCutSparkCount_ = 0;
+        else if (sparkCommandedThisSubstep) ++alternateCutSparkCount_;
 
         const auto requestedIntakeCouplingSeconds = std::clamp(
             options_.intakeCouplingIntervalSeconds.value_or(jointIntakeManifold() ? 0.0 : 400.0e-6),
@@ -7051,9 +7098,15 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
             // Anti-lag armed runs the reaction model too; working, it is
             // an afterfire window: its late flames and unlit charges burn in
             // the manifold, before the turbine. So do launch control's by
-            // retard, for as long as it cuts.
-            const auto cutChargesBurnInExhaust = ecuCommand.antiLagActive
-                || ecuCommand.sparkCutFraction > 0.0;
+            // retard, for as long as it cuts, and a dual clutch's upshift's,
+            // until the last has left the pipe.
+            constexpr double alternateCutTailSeconds = 0.15;
+            if (ecuCommand.alternateFiringCutActive)
+                alternateCutBurnUntilSeconds_ = state_.simulationTimeSeconds + alternateCutTailSeconds;
+            const auto deliberateLateBurning = ecuCommand.antiLagActive || ecuCommand.sparkCutFraction > 0.0;
+            const auto alternateCutBurns = !deliberateLateBurning
+                && state_.simulationTimeSeconds < alternateCutBurnUntilSeconds_;
+            const auto cutChargesBurnInExhaust = deliberateLateBurning || alternateCutBurns;
             const auto exhaustReactionModelEnabled =
                 afterfireRetainsFuel(config_.exhaustAfterfire.strategy)
                 || config_.ignition.limiterKeepsFuel
@@ -7120,11 +7173,22 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     config_.exhaustAfterfire.quenchTemperatureK;
                 reactionConfig.pocketMixingTimeSeconds =
                     config_.exhaustAfterfire.pocketMixingTimeSeconds;
-                // The front law is a pop's. Under load the cells go on
-                // oxidising the exhaust, and anti-lag burns in them.
+                // The front law is a pop's, and a dual clutch's upshift's.
+                // Under load the cells go on oxidising the exhaust, and
+                // anti-lag burns in them.
                 reactionConfig.burnDurationSeconds =
-                    exhaustReactionOperatingState && !cutChargesBurnInExhaust
+                    exhaustReactionOperatingState && !deliberateLateBurning
                     ? config_.exhaustAfterfire.burnDurationSeconds : 0.0;
+                // An engine whose pops were never set burns the upshift's
+                // charges as the measured ones.
+                if (alternateCutBurns && !(reactionConfig.burnDurationSeconds > 0.0
+                        && reactionConfig.pocketMixingTimeSeconds > 0.0)) {
+                    reactionConfig.ignitionTemperatureK = MeasuredBackfireProfile::ignitionTemperatureK;
+                    reactionConfig.reactionTimeConstantSeconds =
+                        MeasuredBackfireProfile::reactionTimeConstantSeconds;
+                    reactionConfig.pocketMixingTimeSeconds = MeasuredBackfireProfile::pocketMixingTimeSeconds;
+                    reactionConfig.burnDurationSeconds = MeasuredBackfireProfile::burnDurationSeconds;
+                }
                 for (std::size_t index = 0; index < std::min(
                          config_.cylinders.size(), pendingUnburnedPockets_.size());
                      ++index) {
@@ -7133,7 +7197,7 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                         pocket.lightsResident = false;
                         if (exhaustReactionOperatingState)
                             physicalExhaustNetwork.igniteUnburnedPockets(
-                                config_.cylinders[index].id);
+                                config_.cylinders[index].id, alternateCutBurns);
                     }
                     if (!pocket.pending) continue;
                     pocket.pending = false;
@@ -7175,6 +7239,13 @@ SimulationFrame EngineSimulator::step(double dtSeconds, const EngineControls& co
                     // starts from the physical inventory that actually remains.
                     exhaustFuelReaction = {};
                 }
+            }
+            // The upshift's window has shut: a charge exhausted at its very
+            // end must not wait for the next one.
+            if (alternateCutBurnUntilSeconds_ > 0.0
+                    && state_.simulationTimeSeconds >= alternateCutBurnUntilSeconds_) {
+                alternateCutBurnUntilSeconds_ = -1.0;
+                pendingUnburnedPockets_.fill({});
             }
 
             // Boundary/media states are consumed only at the renderer's block
@@ -9048,6 +9119,9 @@ void EngineSimulator::reset() noexcept {
     limiterCutPlanned_.fill(false);
     limiterCycleLit_.fill(false);
     limiterCycleWatched_.fill(false);
+    alternateCutSparkCount_ = 0U;
+    alternateCutBurnUntilSeconds_ = -1.0;
+    lateFlames_.fill({});
     engineBrakeHeld_ = false;
     state_.engineBrakeCylinders = 0U;
     exhaustValveStarted_ = false;

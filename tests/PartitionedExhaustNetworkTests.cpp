@@ -298,6 +298,38 @@ void aFiredExhaustLightsTheSlugInItsOwnPipe() {
     require(burnFor(10) > 25.0, "the other cylinder's slug waits for its own fired exhaust");
 }
 
+// A dual clutch's upshift cuts every other firing: on four cylinders the same
+// two, whose charges only their neighbours' exhaust can light. It does so
+// through the collector they share, not in another pipe.
+void aNeighboursExhaustLightsThroughTheCollector() {
+    auto config = rigConfig();
+    config.initialTemperatureK = 450.0;
+    config.initialComposition.massFractions = { 0.216, 0.724, 0.030, 0.030 };
+    ExhaustFuelReactionConfig reaction;
+    reaction.ignitionTemperatureK = 800.0;
+    reaction.reactionTimeConstantSeconds = 0.0005;
+    reaction.pocketMixingTimeSeconds = 0.040;
+    const auto joined = ExhaustNetworkLayout::assemble({ b0(), duct(21, 0.25, 0.030, 3), b1() }, { junction() },
+        { face({ ExhaustEndpointType::ductOutlet, 0, 11 }, { ExhaustEndpointType::junction, 0, 15 }),
+          face({ ExhaustEndpointType::ductOutlet, 1, 21 }, { ExhaustEndpointType::junction, 0, 15 }),
+          face({ ExhaustEndpointType::junction, 0, 15 }, { ExhaustEndpointType::ductInlet, 2, 12 }) },
+        { port(2, 0, 11, 0.032), port(1, 1, 21, 0.030) }, { outlet(13, 2, 12, 0.045) });
+    const auto releasedJ = [&](const ExhaustNetworkLayout& layout, std::size_t parts, bool everywhere) {
+        PartitionedExhaustNetwork network;
+        require(network.configure(layout, config, true) && network.partCount() == parts,
+            "the pipes must configure");
+        require(network.emitUnburnedPocket(2, 1.0e-6, 4.0e-6, 450.0, reaction), "the slug must enter its primary");
+        network.igniteUnburnedPockets(1, everywhere);
+        auto totalJ = 0.0;
+        for (std::size_t step = 0; step < 10; ++step)
+            totalJ += network.reactUnburnedFuel(stepSeconds, reaction).releasedEnergyJoules;
+        return totalJ;
+    };
+    require(releasedJ(joined, 1, false) < 0.1, "alone, a cylinder's exhaust lights its own primary (control)");
+    require(releasedJ(joined, 1, true) > 25.0, "everywhere, it lights its neighbour's slug");
+    require(releasedJ(wholeLayout(false), 2, true) < 0.1, "but not one in a pipe it does not join");
+}
+
 // The pocket counters say what happened to every pocket the cylinders hand
 // over: taken, or refused and why. Cylinder 1 exhausts straight into a
 // junction that splits into two tailpipes, so every pocket taken leaves it by
@@ -415,6 +447,7 @@ int main() {
     aSharedCylinderJoinsThePipes();
     aFiredExhaustLightsTheSlugInItsOwnPipe();
     aPocketBurnsAsAFrontAndTheCellsDoNot();
+    aNeighboursExhaustLightsThroughTheCollector();
     thePocketCountersSayWhatHappened();
     std::cout << "PartitionedExhaustNetwork: all checks passed\n";
     return EXIT_SUCCESS;

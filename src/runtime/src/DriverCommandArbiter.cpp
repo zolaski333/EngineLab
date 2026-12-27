@@ -27,6 +27,7 @@ void DriverCommandArbiter::arbitrate(const DriverInputs& inputs, VehicleStep& st
     step.shiftIgnitionCut = step.drive.ignitionCut;
     step.shiftSparkRetardDegrees = step.drive.sparkRetardDegrees;
     step.shiftCylinderCutFraction = step.drive.cylinderCutFraction;
+    step.shiftAlternateFiringCut = step.drive.alternateFiringCut;
     // Neutral is -1: a forward gear or reverse is engaged.
     const auto inGear = step.drive.engagedGear >= 0 || step.drive.engagedGear == -2;
     step.engineBrakeStage = inGear && step.drive.clutchPressure >= engineBrakeMinimumClutch
@@ -54,6 +55,7 @@ void applyVehicleStep(EngineControls& controls, const VehicleStep& step) noexcep
     controls.shiftIgnitionCut = step.shiftIgnitionCut;
     controls.shiftSparkRetardDegrees = step.shiftSparkRetardDegrees;
     controls.shiftCylinderCutFraction = step.shiftCylinderCutFraction;
+    controls.shiftAlternateFiringCut = step.shiftAlternateFiringCut;
     controls.engineBrakeStage = step.engineBrakeStage;
     controls.engagedGear = step.drive.engagedGear;
     controls.vehicleSpeedMps = std::abs(step.drive.vehicleSpeedMps);
