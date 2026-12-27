@@ -5,17 +5,25 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 ![Platform: Windows x64 | Linux x64](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64-lightgrey)
 
-**An engine simulator whose sound comes from the simulated gas dynamics, not
-from samples.** Written in C++20 with JUCE.
+**Build any engine. Hear it run. The sound is computed from the gas in its
+pipes, not played from samples.**
 
-EngineLab simulates an engine cycle by cycle — induction, combustion, exhaust —
-and makes that simulation *audible*: the exhaust sound is the pressure actually
-computed at the valves, propagated through a quasi-1-D duct network out to the
-tailpipe and radiated to a pair of virtual microphones.
+![EngineLab: an LS3-like crossplane V8 on the dyno near its redline, with its torque and power curves over a turbo six's](docs/media/main-window.jpg)
 
-Design an engine, draw its exhaust system, put it on the dyno, listen to it.
+EngineLab simulates an engine cycle by cycle — air in, combustion, exhaust
+out — and what you hear is the pressure it computes at the valves, carried
+down the pipes to the tailpipe. Lengthen a header, change the firing order or
+fit a turbo, and the sound, the torque curve and the 3-D view all follow.
 
-![EngineLab main window: the 2JZ-like turbo six in X-ray after a dyno run, with its torque and power curves, the tachometer and live channels](docs/media/main-window.png)
+- **Design** almost anything: a single, a V8, a W16, a radial, a two-stroke, a
+  rotary, a diesel, up to 32 cylinders.
+- **Tune** it while it runs: spark, fuel, boost, cams, exhaust, gearbox.
+- **Measure** it on the dyno and **drive** it through the gears.
+- **Take the sound with you**: WAV files, or a loop pack for games.
+
+Free, open source (MIT), for Windows and Linux.
+**[Download the latest version](https://github.com/zolaski333/EngineLab/releases)**
+· [User guide](docs/user-guide.md) · [What's new](CHANGELOG.md)
 
 > **Project status: early.** The physics, tooling and real-time pipeline are
 > solid and heavily tested. The sound is not there yet: in blind listening
@@ -62,148 +70,119 @@ window, from the first start to the designer, the ECU tables and sound export.
 
 ---
 
-## What EngineLab does
+## What you can do with it
 
-### Physics
+### Start from 18 engines, or from nothing
 
-- **Control-volume gas network** coupled to slider-crank kinematics, injection,
-  flame propagation, torque derived from cylinder pressure, friction and pumping
-  losses, turbocharging, and the driveline all the way to the vehicle.
-- **Conservative quasi-1-D intake and exhaust**: every duct is meshed and
-  solved, with signed SI mass flow at the valves, characteristic waveguides, a
-  thermal wall model, and a passive radiation load at the outlet.
-- **Physical exhaust elements**: primaries, collectors, junctions, X-pipes,
-  H-pipes, resonators, expansion chambers (Munjal), porous packing (Delany-Bazley),
-  catalysts and multiple outlets.
-- **Emergent cycle-to-cycle variability**: the coupling between gas dynamics,
-  fuel film, wave action and the ECU makes consecutive cycles genuinely
-  different, with no authored random dispersion.
-- **Exhaust afterfire**, switched on in the Audio workshop: on overrun the ECU
-  cuts most sparks with the fuel kept, and the next fired cycle's exhaust
-  lights the unburnt charge waiting in the pipe: separate, irregular pops,
-  whose rate, force and sharpness are the user's.
-- **Petrol and diesel, four-stroke and two-stroke, and the rotary**: port
-  injection, direct injection or a carburettor on either cycle, a common-rail
-  diesel whose burn follows its rail pressure, piston-ported two-strokes
-  pumped by their crankcase, and Wankel rotaries whose three faces a rotor
-  share its ports.
-- **Forced induction**: one to four turbochargers on a compressor map, each
-  driven by the exhaust paths that feed it, an optional intercooler, an ECU
-  boost table, compressor surge (off by default) and a blow-off valve; or a
-  supercharger: a Roots with its displacement, leak and bypass, or a
-  centrifugal one on its map. A turbo can be fitted to any four-stroke engine
-  and is sized for it.
-- **Limits that bite**: knock and its ECU retard, peak firing pressure against
-  the block's limit, over-revving damage, coolant and oil temperatures with a
-  thermostat and fan, the altitude and temperature of the air.
-- **Vehicle dynamics**: manual, sequential (quickshifter, auto-blipper),
-  dual-clutch (with its fart on a loaded upshift), automated manual,
-  automatic and CVT gearboxes of 1 to 16 gears, a stick/slip clutch, and
-  longitudinal load transfer driven by wheelbase, centre-of-gravity height and
-  driven axle. A truck can carry an engine brake.
+![Six catalogue engines in the 3-D view: an inline-four, a crossplane V8, a turbocharged flat-four, a supercharged V12, a five-cylinder radial and a twin-rotor Wankel](docs/media/engines.jpg)
 
-### Audio
+The catalogue has naturally aspirated and turbocharged fours, a V8, a
+flat-six, a supercharged V12, motorcycle twins, triples and fours, an inline
+five, a TDI diesel, a radial, a two-stroke twin and a twin-rotor 13B, all in
+readable, editable YAML.
 
-- **The exhaust path is driven entirely by simulated pressure.** No preset,
-  noise source or blowdown oscillator is mixed into that physical path.
-- Separate, individually soloable layers for intake, structure, the starter and
-  forced induction (compressor, turbine, wastegate, dump valve).
-- **Structural NVH modes** of the head and block, estimated per engine family or
-  configured from measured, sourced data.
-- The real-time audio callback performs **no allocation, no locking and no file
-  access**; physics telemetry crosses lock-free SPSC queues.
-- **Declarative, hot-reloadable voicing** (`voicing/*.yaml`): the mix is data,
-  not code.
+**New engine…** builds yours: four-stroke, two-stroke or rotary, petrol or
+diesel, inline, V, flat, W or radial, up to 32 cylinders or 10 rotors, from
+10 cc up. Give a bore and stroke or a displacement; every other value (cams,
+pipes, crank, firing order, gearing…) follows from rules fitted to real
+engines, each shown with its rule, and you can override any of them.
 
-### Driving
+![The New engine window: an inline seven, with every value and the rule that set it](docs/guide/window-designer.png)
 
-- A **Drive** section with speedometer, gear, consumption and a trip computer;
-  a progressive brake, cruise control, launch control and an automatic
-  gearbox for any engine.
-- A **datalogger** records the main channels and the active limits to CSV,
-  and a **datalog viewer** (Test > Open a datalog) plots them against time:
-  pick the channels, zoom, pan and read them at the cursor.
-- Display **units** chosen per quantity or from a preset (metric, US, UK).
-- A **Vehicle** window (mass, drag, tyres, grip, wheelbase, brakes, driven
-  axles) and a **Fuel** window (the fuel, its octane, stoichiometric ratio and
-  heating value), both taken by the running engine.
-- A **pass-by run**: a scripted driver takes the car past a trackside
-  microphone (delay, Doppler, air absorption, ground reflection, real level),
-  and **Record WAV** saves it as heard.
+### See inside it
 
-### Equipment
+| X-ray | Gas flow |
+|---|---|
+| ![A turbocharged inline-six in X-ray: camshafts, valves, pistons, crankshaft, turbocharger and charge pipe](docs/media/x-ray.jpg) | ![The gas-flow layer: exhaust pipes coloured by the strength of the pressure pulses inside them](docs/media/gas-flow.jpg) |
 
-Every optional part is fitted in one click from the **Equipment** window, its
-settings on one page and a line saying what it is doing or waiting for. All
-are off by default; an engine without them sounds and runs as before.
+Pistons, rods, valves and flames are placed by the simulator itself: 4,000 rpm
+on the tachometer is 4,000 rpm on screen. Slow the simulation down (the sound
+slows too), strobe or freeze the picture, look at the combustion, the
+mechanics or the gas alone, solid or in X-ray, with shadows if you want them.
+The intake and exhaust are laid out from the engine's own lengths, diameters
+and volumes, turbo, charge pipe and intercooler included.
 
-- **Nitrous**, wet or dry, with its bottle, heater, speed window and push
-  button: real oxygen in the charge, so knock and cylinder pressure still
-  apply.
-- **Anti-lag** on a turbocharged petrol engine, *Rally* or *Launch*: the cut
-  charges burn before the turbine to keep the boost up.
-- **An active exhaust valve**: a bypass around the silencer with its own
-  tailpipe, automatic, shut or open.
-- **VTEC** cams, fitted and switched on any four-stroke or rotary while it
-  runs.
-- **Launch control.**
+**Click a part to change it while the engine runs**: exhaust sizes, bore,
+stroke and rods, cams, flywheel, injectors, turbo, gearbox, the air. An
+**A/B** button keeps two versions to compare by ear.
 
-### Tooling
+### Draw its exhaust
 
-- **A 3-D engine view rendered on the GPU** (OpenGL 3.2): pistons, rods, crank
-  throws, valves and flames placed by the simulator's own kinematics, so
-  4,000 rpm on the tachometer is 4,000 rpm on screen. X-ray or solid block,
-  layers (all, combustion, mechanical, gas flow), front / side / three-quarter
-  views, a 0.25x or 0.5x simulation speed (the sound slows too) and a 1:50 or
-  1:250 stroboscope or a freeze (the picture only), motion blur and a frame-rate cap from 30
-  fps to unlimited. The exhaust and intake are laid out from the engine's own
-  configuration — the component graph with its real lengths, diameters and
-  volumes (4-2-1, X-pipe, twin mufflers…), runners, plenum, throttle bores,
-  airbox and inlet duct — and an *Exhaust* view frames the whole system. A
-  pipe too short to reach between the parts it joins is drawn longer, and
-  its inspector shows the drawn length beside the simulated one. A
-  2-D cutaway remains for machines without OpenGL 3.2.
-- **A catalogue of 18 engines** — naturally aspirated and turbocharged I4s, a
-  V8, a flat-six, a supercharged V12, motorcycle twins and triples, an inline
-  five, a TDI diesel, a five-cylinder radial, a two-stroke twin, a twin-rotor
-  13B — all in readable, editable YAML.
-- **Exhaust designer**, a validated graph editor for exhaust systems: it rejects
-  cycles, incomplete branches and inconsistent cardinalities, and reports the
-  solver cost of an unusual geometry before applying it. Parts are connected
-  by dragging one onto another, with undo and redo; **+ H-PIPE** and
-  **+ X-PIPE** join the banks' two pipes in one click.
-- **Live editing**: click a part in the 3-D view to change it while the engine
-  runs — exhaust sizes, bore, stroke and rods, cams, flywheel, injectors,
-  turbo, gearbox, the air. An **A/B** button keeps two versions of the engine
-  to switch between by ear.
-- **New engine…** designs an engine from nothing: four- or two-stroke or
-  rotary, petrol or diesel, inline, V, flat, W or radial, up to 32 cylinders
-  or 10 rotors of any size from
-  10 cc up, a bore and stroke or a displacement, natural, turbocharged or
-  supercharged, injected or carburetted, through an airbox, a pod filter or
-  open trumpets. Its Exhaust page sets the system (single, dual, H-pipe,
-  X-pipe) and every length and bore before the engine is built. Every other value (redline,
-  cams, pipes, crank and firing order, gearing…) follows from rules fitted to
-  real engines, each shown with its rule; *Advanced* sets any of them by hand.
-  The design is run for a few seconds first, to check that this computer keeps
-  it in real time.
-- **ECU tuner**: AFR, spark and boost tables with their 3-D relief, in the main
-  window under the engine or in a window of its own, edited cell by cell or in
-  blocks with undo, also while the dyno holds a speed; plus the rev limit,
-  launch control, knock retard, VTEC, anti-lag and an overboost cut, applied live
-  through a transactional snapshot — the engine keeps running and keeps its
-  thermal state.
-- **`.els` DSL**, declarative and unit-typed, hot-reloaded on save; an invalid
-  save keeps the last valid configuration running and shows the diagnostics.
-- **Audio workshop**: mute/solo, JSON scenarios, and WAV export at 48/96/192 kHz in
-  24-bit PCM or 32-bit float, with optional stems.
-- **A loop pack for games** (Audio workshop): seamless engine and exhaust
-  loops from idle to the redline, on and off throttle, laid out for BeamNG's
-  sound configuration.
-- **One engine file** (JSON or YAML) carries its ECU maps; drop an engine
-  file, an `.els` script or ECU maps on the window to open them.
-- **Automatic dyno**, stepped or as a continuous ramp, with history, curves and
-  CSV export.
+![The exhaust designer: four cylinders into a collector, a pipe, a muffler and an outlet](docs/guide/window-exhaust.png)
+
+Drag pipes, collectors, resonators, mufflers, catalysts and X- or H-pipes onto
+one another. The system is checked before it reaches the engine (no loops, no
+loose ends), and an unusual geometry's cost in computing time is shown first.
+
+### Tune its ECU live
+
+![The ECU tuner docked under the 3-D view: the spark map as a table and as a 3-D surface](docs/media/ecu-tuner.jpg)
+
+Spark, mixture and boost maps, with their 3-D surface and the point the engine
+is running at; rev limit, launch control, knock retard, VTEC, anti-lag, pops
+and bangs. Edits apply without stopping the engine, also while the dyno holds
+a speed, and the tuner then says what each one did to the torque.
+
+### Put it on the dyno, then drive it
+
+![The gearbox view in X-ray: the gears of a manual gearbox, the clutch and flywheel, and the pistons above](docs/media/gearbox.jpg)
+
+- **Automatic dyno**, stepped or as a continuous ramp, with saved runs, curves
+  and CSV export.
+- **The gearbox you want**: manual, sequential (quickshifter, auto-blipper), dual-clutch
+  (with its "fart" on a loaded upshift), automated manual, automatic, and a
+  car's or a scooter's CVT, with 1 to 16 gears where there are gears.
+- **Launch control of two types**, *Cut* (a hard stammer) or *Retard* (a deep
+  growl), with or without a clutch pedal.
+- **A vehicle around it**: mass, drag, tyres, grip, load transfer, brakes,
+  driven axles, speedometer, trip computer and cruise control.
+- **A datalogger** to CSV and a viewer to plot it, in the units you choose.
+
+### Bolt parts on
+
+One click each in the **Equipment** window, all off by default: nitrous (wet or
+dry, with its bottle and heater), anti-lag, an active exhaust valve, VTEC cams,
+individual throttles, a truck's engine brake and launch control. One to four
+turbochargers, a Roots or a centrifugal supercharger, an intercooler, a
+blow-off valve. Pushed too far, it knocks, overheats or breaks its own limits.
+
+### Take the sound with you
+
+- **WAV export** at 48, 96 or 192 kHz, 24-bit or 32-bit float, with separate
+  stems if you want them.
+- **A loop pack for games**: seamless engine and exhaust loops from idle to the
+  redline, on and off throttle, laid out for BeamNG's sound configuration.
+- **A pass-by run**: the car drives past a trackside microphone, with delay,
+  Doppler, air absorption and ground reflection, recorded as heard.
+- **One engine file** (JSON or YAML) carries the engine and its ECU maps: send
+  it, or drop one on the window to open it.
+
+---
+
+## How it works
+
+- **Gas dynamics first.** Every intake and exhaust duct is meshed and solved in
+  quasi-1-D, with signed mass flow at the valves, a thermal wall model and a
+  radiation load at the outlet: collectors, junctions, expansion chambers
+  (Munjal), porous packing (Delany-Bazley) and catalysts included.
+- **The exhaust sound is that pressure**, driven entirely by the simulation: no
+  preset, noise source or blowdown oscillator is mixed into that path. Intake,
+  structure and forced induction are separate layers you can solo.
+- **No two cycles are alike**, and nothing is random: gas dynamics, fuel film,
+  wave action and the ECU disturb each other from one cycle to the next.
+- **Torque comes from cylinder pressure**, less friction and pumping, on through
+  the turbo, the clutch and the gearbox to the wheels. Knock, peak firing
+  pressure, over-revving, coolant and oil temperature, altitude and air
+  temperature all count.
+- **Real time.** The audio callback performs no allocation, no locking and no
+  file access; physics telemetry crosses lock-free queues.
+- **Scriptable.** The unit-typed `.els` language reloads on save, and the audio
+  mix is data (`voicing/*.yaml`), not code. An invalid save keeps the last
+  valid engine running.
+
+The details are in the [simulation model](docs/simulation-model.md) and the
+[thermoacoustic architecture](docs/thermoacoustic-architecture.md); what it
+does not model is in [Known limitations](#known-limitations).
 
 ---
 

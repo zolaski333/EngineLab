@@ -7,6 +7,8 @@ file formats, always with an in-memory migration).
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-27
+
 ### Added
 
 - **Shadows in the 3-D view** (view settings, *Shadows*; off by default). The

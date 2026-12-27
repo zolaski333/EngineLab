@@ -16,9 +16,9 @@ in the tag `archive/docs-2026-09`: `git show archive/docs-2026-09:docs/archive/
 The only place where the priority is written: nothing else without the owner's
 explicit agreement. Past priorities are in `CHANGELOG.md` and `docs/journal.md`.
 
-**State 2026-12-26**: 0.17.0 released: the ECU tuner rework, the remade
-backfires, the gearbox drawings, the rev limiter, the crash safety. The owner had
-not tried the tuner and the gearboxes when it went out. Held out: the two-stage
+**State 2026-12-27**: 0.18.0 prepared, not tagged: the 3-D view (castings, charge
+pipes, shadows), the dual clutch's upshift, two launch controls, all accepted by
+the owner. No verdict yet on 0.17.0's ECU tuner and gearbox drawings. Held out: the two-stage
 intake runner (S28, `claude/hungry-burnell-06ae8e`: its switched curve still
 reads under both fixed paths, journal). A release is the owner's call. Old
 experiments: `archive/*` tags. Paid sources (never committed): `EngineLab-essais/documents`.
